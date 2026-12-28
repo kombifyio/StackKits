@@ -242,12 +242,6 @@ Package: foundation.#UseCasePackage & {
 			requiresApproval: true
 			evidence:         "Owner-approved native Home Assistant config-flow and application_credentials setup with post-action readback; never automates personal logins or writes to Loxone."
 		}
-		"loxone-structure-import": {
-			mode:      "read"
-			authority: "read-only"
-			source:    "stackkit-mcp"
-			evidence:  "Direct read-only Loxone Miniserver LoxAPP3.json import into the household home graph via node-local custody."
-		}
 	}
 
 	setup: {
@@ -334,10 +328,6 @@ Package: foundation.#UseCasePackage & {
 			alternatives: ["home-assistant"]
 			command:      "stackkit setup smart-home-integrations configure --credentials-file .stackkit/setup/home-assistant-owner.json --integration-file <file> --owner-approve --json"
 			purpose:      "Run an owner-approved native Home Assistant integration setup step (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) with verified readback."
-		}, {
-			alternatives: ["home-assistant"]
-			command:      "stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file <file> --json"
-			purpose:      "Read the Loxone Miniserver structure file (LoxAPP3.json) read-only and merge its rooms and controls into the household home graph."
 		}, {
 			alternatives: ["openhab"]
 			command:      "stackkit setup smart-home --credentials-file .stackkit/setup/openhab-owner.json --owner-approve --json"

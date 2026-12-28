@@ -96,70 +96,9 @@ func (e Envelope) MarshalJSON() ([]byte, error) {
 // checked and removed by Parse before this boundary.
 func parseEnvelope(data []byte) (Envelope, error) {
 	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return Envelope{}, ErrInvalidEnvelope
-	}
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &probe); err != nil {
-		return Envelope{}, ErrInvalidEnvelope
-	}
-	if !onlyFields(probe, "error_code", "reason_code", "request_id", "capability", "provider_id", "required_features", "missing_features", "cause", "retry_after_ms", "reset_at", "actions", "retryable", "user_guidance", "remediation", "support_context") {
-		return Envelope{}, ErrInvalidEnvelope
-	}
-	rawGuidance, ok := probe["user_guidance"]
-	if !ok || len(bytes.TrimSpace(rawGuidance)) == 0 {
-		return Envelope{}, ErrGuidanceObject
-	}
-	if bytes.TrimSpace(rawGuidance)[0] != '{' {
-		return Envelope{}, ErrGuidanceObject
-	}
-	for _, key := range []string{"error_code", "reason_code", "retryable", "user_guidance"} {
-		if _, present := probe[key]; !present {
-			return Envelope{}, ErrInvalidEnvelope
-		}
-	}
-	for key, value := range probe {
-		if key != "retry_after_ms" && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return Envelope{}, ErrInvalidEnvelope
-		}
-	}
-	for _, key := range []string{"request_id", "provider_id", "capability", "reset_at", "remediation", "cause"} {
-		if raw, present := probe[key]; present {
-			var text string
-			if json.Unmarshal(raw, &text) != nil || text == "" {
-				return Envelope{}, ErrInvalidEnvelope
-			}
-		}
-	}
-	var guidanceProbe map[string]json.RawMessage
-	if json.Unmarshal(rawGuidance, &guidanceProbe) != nil || !onlyFields(guidanceProbe, "title", "body", "next_steps", "localization") {
-		return Envelope{}, ErrGuidanceObject
-	}
-	if raw, present := guidanceProbe["localization"]; present {
-		var localizationProbe map[string]json.RawMessage
-		if json.Unmarshal(raw, &localizationProbe) != nil || localizationProbe == nil || !onlyFields(localizationProbe, "title_message_id", "body_message_id", "next_step_message_ids", "message_params") {
-			return Envelope{}, ErrGuidanceObject
-		}
-		if params, present := localizationProbe["message_params"]; present && bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
-			return Envelope{}, ErrGuidanceObject
-		}
-	}
-	var actionProbe []map[string]json.RawMessage
-	if raw, present := probe["actions"]; present {
-		if json.Unmarshal(raw, &actionProbe) != nil {
-			return Envelope{}, ErrInvalidEnvelope
-		}
-		for _, action := range actionProbe {
-			if !onlyFields(action, "kind", "model_id", "provider_id", "endpoint_id") {
-				return Envelope{}, ErrInvalidEnvelope
-			}
-			for _, field := range action {
-				var text string
-				if json.Unmarshal(field, &text) != nil || text == "" {
-					return Envelope{}, ErrInvalidEnvelope
-				}
-			}
-		}
+	probe, err := probeEnvelope(trimmed)
+	if err != nil {
+		return Envelope{}, err
 	}
 	var envelope Envelope
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
@@ -176,6 +115,106 @@ func parseEnvelope(data []byte) (Envelope, error) {
 		return Envelope{}, err
 	}
 	return envelope, nil
+}
+
+// probeEnvelope checks the exact field names and JSON kinds that decoding into
+// Envelope would silently accept.
+func probeEnvelope(trimmed []byte) (map[string]json.RawMessage, error) {
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, ErrInvalidEnvelope
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &probe); err != nil {
+		return nil, ErrInvalidEnvelope
+	}
+	if !onlyFields(probe, "error_code", "reason_code", "request_id", "capability", "provider_id", "required_features", "missing_features", "cause", "retry_after_ms", "reset_at", "actions", "retryable", "user_guidance", "remediation", "support_context") {
+		return nil, ErrInvalidEnvelope
+	}
+	rawGuidance, ok := probe["user_guidance"]
+	if !ok || len(bytes.TrimSpace(rawGuidance)) == 0 || bytes.TrimSpace(rawGuidance)[0] != '{' {
+		return nil, ErrGuidanceObject
+	}
+	if err := probeValues(probe); err != nil {
+		return nil, err
+	}
+	if err := probeGuidance(rawGuidance); err != nil {
+		return nil, err
+	}
+	if err := probeActions(probe); err != nil {
+		return nil, err
+	}
+	return probe, nil
+}
+
+// probeValues requires the mandatory fields, admits null only for the unknown
+// retry delay and refuses empty optional texts.
+func probeValues(probe map[string]json.RawMessage) error {
+	for _, key := range []string{"error_code", "reason_code", "retryable", "user_guidance"} {
+		if _, present := probe[key]; !present {
+			return ErrInvalidEnvelope
+		}
+	}
+	for key, value := range probe {
+		if key != "retry_after_ms" && isNull(value) {
+			return ErrInvalidEnvelope
+		}
+	}
+	for _, key := range []string{"request_id", "provider_id", "capability", "reset_at", "remediation", "cause"} {
+		if raw, present := probe[key]; present && !nonEmptyString(raw) {
+			return ErrInvalidEnvelope
+		}
+	}
+	return nil
+}
+
+func probeGuidance(rawGuidance json.RawMessage) error {
+	var guidance map[string]json.RawMessage
+	if json.Unmarshal(rawGuidance, &guidance) != nil || !onlyFields(guidance, "title", "body", "next_steps", "localization") {
+		return ErrGuidanceObject
+	}
+	raw, present := guidance["localization"]
+	if !present {
+		return nil
+	}
+	var localization map[string]json.RawMessage
+	if json.Unmarshal(raw, &localization) != nil || localization == nil || !onlyFields(localization, "title_message_id", "body_message_id", "next_step_message_ids", "message_params") {
+		return ErrGuidanceObject
+	}
+	if params, present := localization["message_params"]; present && isNull(params) {
+		return ErrGuidanceObject
+	}
+	return nil
+}
+
+func probeActions(probe map[string]json.RawMessage) error {
+	raw, present := probe["actions"]
+	if !present {
+		return nil
+	}
+	var actions []map[string]json.RawMessage
+	if json.Unmarshal(raw, &actions) != nil {
+		return ErrInvalidEnvelope
+	}
+	for _, action := range actions {
+		if !onlyFields(action, "kind", "model_id", "provider_id", "endpoint_id") {
+			return ErrInvalidEnvelope
+		}
+		for _, field := range action {
+			if !nonEmptyString(field) {
+				return ErrInvalidEnvelope
+			}
+		}
+	}
+	return nil
+}
+
+func isNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func nonEmptyString(raw json.RawMessage) bool {
+	var text string
+	return json.Unmarshal(raw, &text) == nil && text != ""
 }
 
 func codeOK(value string) bool {

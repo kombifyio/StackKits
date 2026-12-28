@@ -1483,13 +1483,6 @@
         },
         {
           "alternatives": [
-            "home-assistant"
-          ],
-          "command": "stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file \u003cfile\u003e --json",
-          "purpose": "Read the Loxone Miniserver structure file (LoxAPP3.json) read-only and merge its rooms and controls into the household home graph."
-        },
-        {
-          "alternatives": [
             "openhab"
           ],
           "command": "stackkit setup smart-home --credentials-file .stackkit/setup/openhab-owner.json --owner-approve --json",

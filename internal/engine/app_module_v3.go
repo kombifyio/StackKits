@@ -126,6 +126,7 @@ type AppModuleV3CatalogMeta struct {
 	RouteRequiredOnOIDC      bool                  `json:"routeRequiredOnOIDC,omitempty"`
 	OriginOptional           bool                  `json:"originOptional,omitempty"`
 	OriginUnsetAdmitted      bool                  `json:"originUnsetAdmitted,omitempty"`
+	RenderEntrypoint         bool                  `json:"renderEntrypoint,omitempty"`
 	SchemaFormat             string                `json:"schemaFormat,omitempty"`
 	SchemaBoundary           string                `json:"schemaBoundary,omitempty"`
 	SupportedSiteKinds       []string              `json:"supportedSiteKinds,omitempty"`

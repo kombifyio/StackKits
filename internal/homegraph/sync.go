@@ -11,7 +11,7 @@ import (
 // Wire schema ids of the node sync (StackKits operation
 // application.home-graph.sync).
 const (
-	SyncRequestSchema = "stackkit.home-graph-sync-request/v1"
+	SyncRequestSchema = "stackkit.home-graph-sync-request/v2"
 	SyncResultSchema  = "stackkit.home-graph-sync-result/v1"
 
 	// MaxSyncDocumentBytes bounds the request and the result document.
@@ -34,6 +34,21 @@ func clip(s string) string {
 
 var ErrAdoptionRequired = errors.New("homegraph: existing Home Assistant requires confirmed adoption")
 
+// PartialSyncError ends an admitted run that stopped after its writes to Home
+// Assistant had started. The mapping returned with it holds the links made so
+// far in the bound installation, and the caller stores it so the next run
+// resumes. No other error of Sync leaves anything to store.
+type PartialSyncError struct {
+	// Confirmed is set when Home Assistant still proved the bound installation
+	// after the run stopped. It is unset when it could not be asked again.
+	Confirmed bool
+	Err       error
+}
+
+func (e *PartialSyncError) Error() string { return e.Err.Error() }
+
+func (e *PartialSyncError) Unwrap() error { return e.Err }
+
 // Sync statuses.
 const (
 	StatusApplied  = "applied"
@@ -42,12 +57,20 @@ const (
 
 // SyncRequest is the document Cloud hands to a node through Homelab.
 type SyncRequest struct {
-	SchemaVersion string    `json:"schemaVersion"`
-	Graph         Graph     `json:"graph"`
-	Restore       []Restore `json:"restore"`
+	// AdoptionDigest identifies the apply whose result Cloud committed.
+	AdoptionDigest string          `json:"adoptionDigest,omitempty"`
+	Installation   InstallationRef `json:"installation"`
+	SchemaVersion  string          `json:"schemaVersion"`
+	Graph          Graph           `json:"graph"`
+	Restore        []Restore       `json:"restore"`
+	// ReportUnusedAreas asks for unusedAreas in the result; an orchestrator
+	// that does not know that field never sets it.
+	ReportUnusedAreas bool `json:"reportUnusedAreas,omitempty"`
+	// RemoveAreas names unused areas the person asked to remove.
+	RemoveAreas []string `json:"removeAreas,omitempty"`
 }
 
-// Validate checks the schema id, the graph and the restore list.
+// Validate checks the schema id, the graph, the restore and the removal list.
 func (r SyncRequest) Validate() error {
 	if r.SchemaVersion != SyncRequestSchema {
 		return fmt.Errorf("schemaVersion must be %q", SyncRequestSchema)
@@ -55,8 +78,14 @@ func (r SyncRequest) Validate() error {
 	if err := r.Graph.Validate(); err != nil {
 		return err
 	}
+	if !r.Installation.admitsReceipt(r.AdoptionDigest) {
+		return ErrInstallationUnproven
+	}
 	if len(r.Restore) > maxRestore {
 		return fmt.Errorf("restore: at most %d items", maxRestore)
+	}
+	if err := validateRemoveAreas(r.RemoveAreas); err != nil {
+		return err
 	}
 	fields := map[string]map[string]bool{
 		"floor":  setOf("name", "level"),
@@ -114,6 +143,10 @@ type InventoryArea struct {
 
 // SyncInventory lists floors and areas; devices are only counted.
 type SyncInventory struct {
+	// Installation names the Home Assistant installation the inventory was read
+	// from, as the kombify integration names it. Absent means the installation
+	// is unproven, never that it is the one read before.
+	Installation    string           `json:"installation,omitempty"`
 	Floors          []InventoryFloor `json:"floors"`
 	Areas           []InventoryArea  `json:"areas"`
 	UnmappedDevices int              `json:"unmappedDevices"`
@@ -131,86 +164,208 @@ type SyncResult struct {
 	Inventory     SyncInventory `json:"inventory"`
 	SyncedAt      string        `json:"syncedAt"`
 	Graph         *Graph        `json:"graph"`
+	UnusedAreas   []UnusedArea  `json:"unusedAreas,omitempty"`
 }
 
 // Sync runs one synchronization. Leading kombify: plan (with the restore
 // items), apply and return the updated mapping. Leading Home Assistant:
-// forward edits of unchanged HA fields, then mirror the registries. Nothing is ever
-// deleted in Home Assistant. On an apply error the returned mapping holds the
-// progress made so the caller can persist it; the result is then zero.
+// forward edits of unchanged HA fields, then mirror the registries. Only a
+// kombify-led projection may remove explicitly requested unused areas.
+// Check the installation at admission, around the writes and again at each
+// removal. An error returns no inventory. Only PartialSyncError carries new
+// links that can be kept for the next sync.
 func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, now time.Time) (SyncResult, Mapping, error) {
 	snap, err := reg.Snapshot(ctx)
 	if err != nil {
 		return SyncResult{}, mapping, err
 	}
-	if mapping.SyncBlocked(req.Graph.LeadingSystem) || (mapping.IsFirstAdoption() && (len(snap.Floors) > 0 || len(snap.Areas) > 0 || len(snap.Devices) > 0)) {
-		return SyncResult{}, mapping, ErrAdoptionRequired
+	if err := mapping.admitSync(req, snap); err != nil {
+		return SyncResult{}, mapping, err
+	}
+	bound := mapping.forInstallation(snap.Installation, req.Graph.SpaceID)
+	bound.MinRevision = req.Graph.Revision
+	bound.PendingCommit = ""
+	bound.PendingRemoved = nil
+	bound.PendingImports = nil
+	bound.LinkHeld, bound.VoiceHeld = mapping.exclusions(req, snap)
+	if req.Installation == UnboundInstallation {
+		req.Graph = withoutHAReferences(req.Graph)
+	} else {
+		bound.TargetRequired = true
+		// The mirror must not promote a bare device reference to a confirmed
+		// link during an ordinary sync. Only adoption can accept such a link.
+		req.Graph = bound.deviceGraph(req, false)
 	}
 	result := SyncResult{SchemaVersion: SyncResultSchema, Revision: req.Graph.Revision, LeadingSystem: req.Graph.LeadingSystem, Status: StatusObserved, Drift: []SyncDrift{}}
-	next := mapping
+	next := bound
 	if req.Graph.LeadingSystem == LeadingKombify {
-		plan := PlanProjectionRestore(req.Graph, snap, mapping, req.Restore)
-		applied, skipped, applyErr := ApplyPlan(ctx, reg, plan)
-		if applyErr != nil {
-			return SyncResult{}, applied, applyErr
+		plan := PlanProjectionRestore(req.Graph, snap, bound, req.Restore)
+		next = plan.Mapping
+		var skipped []Drift
+		if !plan.Empty() {
+			before, err := confirmInstallation(ctx, reg, snap.Installation)
+			if err != nil {
+				return SyncResult{}, mapping, err
+			}
+			if next, skipped, err = ApplyPlan(ctx, reg, before, plan); err != nil {
+				return stoppedSync(ctx, reg, snap.Installation, mapping, next, err)
+			}
 		}
-		next = applied
+		// After the projection, so devices it moved no longer occupy an area.
+		removed, removeErr := removeUnusedAreas(ctx, reg, req.Graph, &next, req.RemoveAreas)
+		if errors.Is(removeErr, ErrInstallationChanged) {
+			return SyncResult{}, mapping, removeErr
+		}
+		if removeErr != nil {
+			return stoppedSync(ctx, reg, snap.Installation, mapping, next, removeErr)
+		}
+		result.Operations = len(plan.Ops) + removed
+		if result.Operations > 0 || len(req.RemoveAreas) > 0 {
+			after, err := confirmInstallation(ctx, reg, snap.Installation)
+			if err != nil {
+				return unconfirmedSync(mapping, next, err)
+			}
+			snap = after
+		}
 		result.Status = StatusApplied
-		result.Operations = len(plan.Ops)
-		for _, d := range append(append([]Drift{}, plan.Drift...), skipped...) {
-			if len(result.Drift) == maxDrift {
-				break
-			}
-			result.Drift = append(result.Drift, SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA)})
-		}
-		// The sync observed Home Assistant before writing; read it again so
-		// the inventory shows the state after the writes. The writes already
-		// succeeded, so a failed re-read keeps the earlier inventory.
-		if result.Operations > 0 {
-			if after, err := reg.Snapshot(ctx); err == nil {
-				snap = after
-			}
-		}
+		result.addDrift(snap, plan.Drift, skipped)
 	}
 	if req.Graph.LeadingSystem == LeadingHomeAssistant {
 		// First forward edits whose HA value is still the last mirrored value.
 		// Concurrent HA edits become drift and are mirrored back below.
-		projection := projectOnto(req.Graph, snap, mapping, nil)
-		next, _, err = ApplyPlan(ctx, reg, projection)
+		projection := projectOnto(req.Graph, snap, bound, nil)
+		next = projection.Mapping
+		var skipped []Drift
 		result.Operations = len(projection.Ops)
-		if result.Operations > 0 {
+		if !projection.Empty() {
 			result.Status = StatusApplied
-		}
-		if err != nil {
-			return SyncResult{}, next, err
-		}
-		if len(projection.Ops) > 0 {
-			snap, err = reg.Snapshot(ctx)
+			before, err := confirmInstallation(ctx, reg, snap.Installation)
 			if err != nil {
-				return SyncResult{}, next, err
+				return SyncResult{}, mapping, err
 			}
+			if next, skipped, err = ApplyPlan(ctx, reg, before, projection); err != nil {
+				return stoppedSync(ctx, reg, snap.Installation, mapping, next, err)
+			}
+			after, err := confirmInstallation(ctx, reg, snap.Installation)
+			if err != nil {
+				return unconfirmedSync(mapping, next, err)
+			}
+			snap = after
 		}
-		plan := PlanAdoption(req.Graph, snap, next, false)
+		plan := planAdoption(req.Graph, snap, next, false, Mapping{})
 		decisions := map[string]Side{}
 		for _, c := range plan.Conflicts {
 			decisions[c.ID] = SideHA
 		}
 		merged, resolved, resolveErr := Resolve(plan, decisions)
 		if resolveErr != nil {
-			return SyncResult{}, next, resolveErr
+			// Home Assistant proved the installation after the last write.
+			return SyncResult{}, next, &PartialSyncError{Confirmed: true, Err: resolveErr}
 		}
 		next = resolved.Mapping
+		// Mirroring settled every difference between linked objects. What
+		// could not be written and still has no link stays a difference.
+		result.addDrift(snap, unlinked(merged, next, projection.Drift), unlinked(merged, next, skipped))
 		result.Graph = &merged
 	}
 	next.normalize()
 	result.Links = SyncLinks{Floors: cloneMap(next.Floors), Areas: cloneMap(next.Areas), Devices: cloneMap(next.Devices)}
 	result.Inventory = inventoryOf(snap, next)
+	if req.ReportUnusedAreas && req.Graph.LeadingSystem == LeadingKombify {
+		unused := unusedAreas(req.Graph, snap, next)
+		result.UnusedAreas = unused[:min(len(unused), maxUnusedAreas)]
+	}
 	result.SyncedAt = now.UTC().Format(time.RFC3339)
 	return result, next, nil
 }
 
+// stoppedSync ends a run whose writes failed part-way. A refused write leaves
+// the connection usable, so Home Assistant is asked once more which
+// installation took the writes made before it.
+func stoppedSync(ctx context.Context, reg Registry, installation string, stored, progress Mapping, cause error) (SyncResult, Mapping, error) {
+	_, err := confirmInstallation(ctx, reg, installation)
+	if errors.Is(err, ErrInstallationChanged) {
+		return SyncResult{}, stored, errors.Join(err, cause)
+	}
+	return SyncResult{}, progress, &PartialSyncError{Confirmed: err == nil, Err: cause}
+}
+
+// unconfirmedSync ends a run whose writes succeeded but whose last installation
+// check did not. Links that may belong to another installation are dropped. When
+// Home Assistant could not be asked, the check before the writes still holds
+// for the links, and the next run confirms them.
+func unconfirmedSync(stored, progress Mapping, err error) (SyncResult, Mapping, error) {
+	if errors.Is(err, ErrInstallationChanged) {
+		return SyncResult{}, stored, err
+	}
+	return SyncResult{}, progress, &PartialSyncError{Err: err}
+}
+
+// unlinked keeps the drift of floors and rooms the merged graph still holds and
+// Home Assistant still lacks.
+func unlinked(merged Graph, m Mapping, drift []Drift) []Drift {
+	missing := map[string]bool{}
+	for _, f := range merged.Floors {
+		missing["floor:"+f.ID] = m.Floors[f.ID] == ""
+	}
+	for _, r := range merged.Rooms {
+		missing["area:"+r.ID] = m.Areas[r.ID] == ""
+	}
+	var open []Drift
+	for _, d := range drift {
+		if missing[d.Kind+":"+d.KombifyID] {
+			open = append(open, d)
+		}
+	}
+	return open
+}
+
+// addDrift reports differences up to the bound of the result document.
+func (r *SyncResult) addDrift(snap HASnapshot, lists ...[]Drift) {
+	for _, list := range lists {
+		for _, d := range list {
+			if len(r.Drift) == maxDrift {
+				return
+			}
+			d = reportedDrift(snap, d)
+			r.Drift = append(r.Drift, SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA)})
+		}
+	}
+}
+
+// reportedDrift turns "parent_skipped", which only the planner knows, into the
+// placement that was not written: the floor of a room or the room of a device.
+// Homelab and Cloud refuse a whole result that names any other field.
+func reportedDrift(snap HASnapshot, d Drift) Drift {
+	if d.Field != "parent_skipped" {
+		return d
+	}
+	parent := d.HA
+	d.HA = ""
+	if d.Kind == "device" {
+		if parent == "" { // the planner names the room on the graph side
+			parent = d.Graph
+		}
+		d.Field = "area"
+		for _, h := range snap.Devices {
+			if h.ID == d.HAID {
+				d.HA = deref(h.AreaID)
+			}
+		}
+	} else {
+		d.Field = "floor"
+		for _, a := range snap.Areas {
+			if a.AreaID == d.HAID {
+				d.HA = deref(a.FloorID)
+			}
+		}
+	}
+	d.Graph = "kombify:" + parent
+	return d
+}
+
 func inventoryOf(snap HASnapshot, m Mapping) SyncInventory {
-	inv := SyncInventory{Floors: []InventoryFloor{}, Areas: []InventoryArea{}}
+	inv := SyncInventory{Installation: snap.Installation, Floors: []InventoryFloor{}, Areas: []InventoryArea{}}
 	floors := append([]HAFloor{}, snap.Floors...)
 	sort.Slice(floors, func(i, j int) bool { return floors[i].FloorID < floors[j].FloorID })
 	for i, f := range floors {

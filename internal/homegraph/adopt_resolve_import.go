@@ -3,6 +3,7 @@ package homegraph
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"unicode/utf8"
 )
 
@@ -12,10 +13,25 @@ func (r *resolver) deleted(c Conflict, side Side, reimport map[string]bool) {
 		switch c.Subject {
 		case "floor":
 			delete(r.m.Floors, c.KombifyID)
+			for i, f := range r.g.Floors {
+				if f.ID == c.KombifyID {
+					r.g.Floors[i].ExternalRefs = withoutRef(f.ExternalRefs, SystemHomeAssistant)
+				}
+			}
 		case "room":
 			delete(r.m.Areas, c.KombifyID)
+			for i, room := range r.g.Rooms {
+				if room.ID == c.KombifyID {
+					r.g.Rooms[i].ExternalRefs = withoutRef(room.ExternalRefs, SystemHomeAssistant)
+				}
+			}
 		case "device":
 			delete(r.m.Devices, c.KombifyID)
+			for i, device := range r.g.Devices {
+				if device.ID == c.KombifyID {
+					r.g.Devices[i].ExternalRefs = withoutRef(device.ExternalRefs, SystemHomeAssistant)
+				}
+			}
 		}
 		for _, k := range []string{":name", ":level", ":floor", ":area"} {
 			delete(r.m.Synced, c.Subject2()+c.KombifyID+k)
@@ -25,14 +41,16 @@ func (r *resolver) deleted(c Conflict, side Side, reimport map[string]bool) {
 		}
 		return
 	}
-	// Home Assistant has it, kombify lost it.
+	// Older maps could keep two obsolete ids for the same object. Neither
+	// may become the parent of an imported room or device after this decision.
+	matches := func(_, native string) bool { return native == c.HAID }
 	switch c.Subject {
 	case "floor":
-		delete(r.m.Floors, reverse(r.m.Floors, c.HAID))
+		maps.DeleteFunc(r.m.Floors, matches)
 	case "room":
-		delete(r.m.Areas, reverse(r.m.Areas, c.HAID))
+		maps.DeleteFunc(r.m.Areas, matches)
 	case "device":
-		delete(r.m.Devices, reverse(r.m.Devices, c.HAID))
+		maps.DeleteFunc(r.m.Devices, matches)
 	}
 	if side == SideHA {
 		reimport[c.Subject+":"+c.HAID] = true
@@ -74,13 +92,7 @@ func (r *resolver) remove(kind, id string) {
 		for i := range r.g.Devices {
 			d := &r.g.Devices[i]
 			if d.ID == id && d.Identity.Kind != IdentityExt {
-				refs := []ExternalRef{}
-				for _, ref := range d.ExternalRefs {
-					if ref.System != SystemHomeAssistant {
-						refs = append(refs, ref)
-					}
-				}
-				d.ExternalRefs = refs
+				d.ExternalRefs = withoutRef(d.ExternalRefs, SystemHomeAssistant)
 				return
 			}
 		}
@@ -101,12 +113,33 @@ func (r *resolver) remove(kind, id string) {
 	}
 }
 
-func importedHAID(prefix, space, id string) string {
-	sum := sha256.Sum256([]byte(space + ":" + prefix + id))
+// importedHAID derives the kombify id of an object imported from Home
+// Assistant. The installation is part of it: "kitchen" of one Home Assistant is
+// never the room imported as "kitchen" from another.
+func importedHAID(prefix, space, installation, id string) string {
+	sum := sha256.Sum256([]byte(space + ":" + installation + ":" + prefix + id))
 	return prefix + hex.EncodeToString(sum[:12])
 }
 
+// An external device identity is unique across installations, while the
+// external reference sent to the local HA registry stays its native id.
+func scopedHADevice(installation, id string) string {
+	return installation + ":" + id
+}
+
 func (r *resolver) importHA(reimport map[string]bool) {
+	// A deleted imported place may itself have been named after this
+	// slug. Reimporting its replacement must not reuse the identity the
+	// owner just removed, even if the answer is lost several times.
+	occupied := graphIDs(r.ap.Graph)
+	placeID := func(prefix, native string) string {
+		id := importedHAID(prefix, r.g.SpaceID, r.ap.Snapshot.Installation, native)
+		for occupied[id] {
+			id = importedHAID(prefix, r.g.SpaceID, r.ap.Snapshot.Installation, native+"\x00"+id)
+		}
+		occupied[id] = true
+		return id
+	}
 	want := func(kind, hid string) bool {
 		if reimport[kind+":"+hid] {
 			return true
@@ -122,7 +155,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		if !want("floor", f.FloorID) || f.Name == "" {
 			continue
 		}
-		id := importedHAID("flr_", r.g.SpaceID, f.FloorID)
+		id := placeID("flr_", f.FloorID)
 		level := 0
 		if f.Level != nil && *f.Level >= -10 && *f.Level <= 100 {
 			level = *f.Level
@@ -135,7 +168,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		if !want("room", a.AreaID) || a.Name == "" {
 			continue
 		}
-		id := importedHAID("rom_", r.g.SpaceID, a.AreaID)
+		id := placeID("rom_", a.AreaID)
 		var fid *string
 		if a.FloorID != nil {
 			if k := reverse(r.m.Floors, *a.FloorID); k != "" {
@@ -156,7 +189,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		r.m.Areas[id] = a.AreaID
 	}
 	for _, d := range r.ap.Snapshot.Devices {
-		if !want("device", d.ID) || !reExtRef.MatchString(d.ID) || !reIdentRef.MatchString(d.ID) {
+		if !want("device", d.ID) || !registryID.MatchString(d.ID) {
 			continue
 		}
 		if !mirrorClassAllowed(d.ID, r.devClasses, r.g.MirrorClasses) {
@@ -166,7 +199,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		if utf8.RuneCountInString(name) == 0 {
 			continue
 		}
-		id := importedHAID("hdv_", r.g.SpaceID, d.ID)
+		id := importedHAID("hdv_", r.g.SpaceID, r.ap.Snapshot.Installation, d.ID)
 		var rid *string
 		if d.AreaID != nil {
 			if k := reverse(r.m.Areas, *d.AreaID); k != "" {
@@ -175,7 +208,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		}
 		cls := classifyHADevice(d.ID, r.devClasses)
 		r.g.Devices = append(r.g.Devices, Device{ID: id, Name: name, Class: cls, Roles: []string{RoleControl}, RoomID: rid,
-			Identity:     Identity{Kind: IdentityExt, Ref: d.ID},
+			Identity:     Identity{Kind: IdentityExt, Ref: scopedHADevice(r.ap.Snapshot.Installation, d.ID)},
 			ExternalRefs: []ExternalRef{{System: SystemHomeAssistant, Ref: d.ID}}, Status: StatusActive})
 		r.m.Devices[id] = d.ID
 	}

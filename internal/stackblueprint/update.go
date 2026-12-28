@@ -140,6 +140,13 @@ func (c *compilation) openAncestor() error {
 			return err
 		}
 		c.settle(t, false)
+		// The ancestor can influence the merge as much as the new file.
+		// A recognized digest alone cannot authorize different release facts.
+		if !c.blocked() {
+			if err := c.checkCatalogFacts(migrated, "accepted"); err != nil {
+				return err
+			}
+		}
 		c.update.ancestor = &migrated
 		var listed bool
 		steps, listed = c.migrationsFrom(lock.CatalogDigest)

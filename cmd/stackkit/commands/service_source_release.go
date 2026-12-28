@@ -2,11 +2,16 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
@@ -146,4 +151,58 @@ func verifiedGenerationRelease(ctx context.Context, workspace, kit string) (rele
 		return releaseindex.Receipt{}, err
 	}
 	return receipt, nil
+}
+
+// storedPlanRefusal explains why this CLI does not read the persisted plan.
+// Another release's authority can refuse a sound plan, which is the normal
+// state after a rollback, so the answer names the release that wrote it.
+func storedPlanRefusal(planPath string, err error) error {
+	// Compatible compiler releases pass ReadCanonicalPlan. Only an unsupported
+	// compiler namespace reaches this path.
+	var stale *resolvedplan.CompilerVersionMismatchError
+	if errors.As(err, &stale) {
+		if older, comparable := stale.PlanCompilerOlder(); older && comparable {
+			return actionableerror.WithDiagnostic("stored_plan_regenerate_required", err)
+		}
+		return actionableerror.WithDiagnostic("stored_plan_upgrade_required", err)
+	}
+	var planError *generationartifact.Error
+	if !errors.As(err, &planError) || planError.Code != generationartifact.ErrInvalidPlan {
+		return err
+	}
+	const reason = "stored_plan_invalid"
+	running, versionErr := releaseindex.ExactTagForBuildVersion(version)
+	writer := storedPlanRelease(planPath)
+	if versionErr != nil || writer == "" || semver.Compare(writer, running) == 0 {
+		return actionableerror.WithDiagnostic(reason, err)
+	}
+	action := fmt.Sprintf("Run this command with the StackKits %s CLI.", writer)
+	// Only a stable release takes over a home that an older release generated.
+	if semver.Compare(writer, running) < 0 && semver.Prerelease(running) == "" {
+		action = fmt.Sprintf("A rollback to %[1]s leaves this state and does not damage the home. Run this command with the StackKits %[1]s CLI, or upgrade again with `stackkit upgrade --to %[2]s --owner-approve`.", writer, running)
+	}
+	return actionableerror.WithObservedDiagnostic(reason,
+		fmt.Sprintf("StackKits %s wrote it; this CLI is %s.", writer, running), action, err)
+}
+
+// storedPlanRelease is the release a persisted plan names as its writer. It is
+// only a hint for the person: the plan has not been verified.
+func storedPlanRelease(planPath string) string {
+	file, err := os.Open(planPath)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	var plan struct {
+		CompilerVersion string `json:"compilerVersion"`
+	}
+	if err := json.NewDecoder(io.LimitReader(file, 64<<20)).Decode(&plan); err != nil {
+		return ""
+	}
+	compiler, found := strings.CutPrefix(plan.CompilerVersion, "stackkits-resolver/")
+	tag, err := releaseindex.ExactTagForBuildVersion(compiler)
+	if !found || err != nil {
+		return ""
+	}
+	return tag
 }

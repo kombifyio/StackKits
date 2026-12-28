@@ -35,6 +35,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/passkeylink"
 	"github.com/kombifyio/stackkits/internal/personlanguage"
+	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
 const (
@@ -66,6 +67,7 @@ type proof struct {
 type Guard struct {
 	root, pocketID string
 	transport      http.RoundTripper
+	hub            func() (string, error) // where the welcome page leads
 
 	mu     sync.Mutex
 	proofs map[[sha256.Size]byte]proof
@@ -81,6 +83,7 @@ func New(root, pocketID string) *Guard {
 // requests of the Pocket ID host here (pocketIDProofRule in
 // internal/architecturev2renderer).
 func (g *Guard) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+pocketid.WelcomePath, g.welcome)
 	mux.HandleFunc(CheckPath, g.check)
 	mux.HandleFunc("POST /api/webauthn/reauthenticate", g.confirm)
 	mux.HandleFunc("POST /api/webauthn/register/finish", g.finish)

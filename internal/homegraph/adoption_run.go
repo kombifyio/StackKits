@@ -16,7 +16,7 @@ import (
 // 8): adopting an existing Home Assistant and changing the leading system
 // later run the same inventory, plan and confirmation.
 const (
-	AdoptionRequestSchema = "stackkit.home-graph-adoption-request/v1"
+	AdoptionRequestSchema = "stackkit.home-graph-adoption-request/v2"
 	AdoptionResultSchema  = "stackkit.home-graph-adoption-result/v1"
 	// RegistryBackupSchema identifies the Home Assistant registry backup the
 	// node writes before an adoption is applied.
@@ -57,11 +57,12 @@ var ErrAdoptionUndecided = errors.New("homegraph: a conflict of the adoption pla
 // record names the leading system the person chose, so a later leader change
 // goes through the same plan.
 type AdoptionRecord struct {
-	State      string `json:"state"`
-	Leading    string `json:"leading_system"`
-	PlanDigest string `json:"plan_digest"`
-	At         string `json:"at"`
-	Backup     string `json:"backup,omitempty"`
+	State           string `json:"state"`
+	Leading         string `json:"leading_system"`
+	PlanDigest      string `json:"plan_digest"`
+	At              string `json:"at"`
+	Backup          string `json:"backup,omitempty"`
+	PreviousMapping string `json:"previous_mapping,omitempty"`
 }
 
 // SyncBlocked reports whether a plain sync with the given leading system must
@@ -85,6 +86,10 @@ type AdoptionDecision struct {
 // is preselected). Apply carries the planDigest of the inventory the person
 // confirmed and a decision for every conflict, or decideAll.
 type AdoptionRequest struct {
+	// The receipt of the existing Cloud binding, not the new plan.
+	AdoptionDigest string `json:"adoptionDigest,omitempty"`
+	// Installation scopes the graph references, not the HA being inventoried.
+	Installation  InstallationRef    `json:"installation"`
 	SchemaVersion string             `json:"schemaVersion"`
 	Mode          string             `json:"mode"`
 	Graph         Graph              `json:"graph"`
@@ -100,6 +105,9 @@ func (r AdoptionRequest) Validate() error {
 	}
 	if err := r.Graph.Validate(); err != nil {
 		return err
+	}
+	if !r.Installation.admitsReceipt(r.AdoptionDigest) {
+		return ErrInstallationUnproven
 	}
 	switch r.Mode {
 	case AdoptionInventory, AdoptionNetwork:
@@ -171,17 +179,18 @@ type AdoptionBackup struct {
 
 // RegistryBackup is the stored Home Assistant registry backup document.
 type RegistryBackup struct {
-	Schema  string     `json:"schema"`
-	TakenAt string     `json:"taken_at"`
-	Floors  []HAFloor  `json:"floors"`
-	Areas   []HAArea   `json:"areas"`
-	Labels  []HALabel  `json:"labels"`
-	Devices []HADevice `json:"devices"`
+	Installation string     `json:"installation"`
+	Schema       string     `json:"schema"`
+	TakenAt      string     `json:"taken_at"`
+	Floors       []HAFloor  `json:"floors"`
+	Areas        []HAArea   `json:"areas"`
+	Labels       []HALabel  `json:"labels"`
+	Devices      []HADevice `json:"devices"`
 }
 
 // NewRegistryBackup wraps a snapshot as a backup document.
 func NewRegistryBackup(snap HASnapshot, now time.Time) RegistryBackup {
-	return RegistryBackup{Schema: RegistryBackupSchema, TakenAt: now.UTC().Format(time.RFC3339),
+	return RegistryBackup{Schema: RegistryBackupSchema, Installation: snap.Installation, TakenAt: now.UTC().Format(time.RFC3339),
 		Floors: nonNil(snap.Floors), Areas: nonNil(snap.Areas), Labels: nonNil(snap.Labels), Devices: nonNil(snap.Devices)}
 }
 
@@ -208,8 +217,8 @@ type AdoptionResult struct {
 	OnlyHA         []AdoptionItem     `json:"onlyHomeAssistant"`
 	NetworkDevices []NetworkDevice    `json:"networkDevices,omitempty"`
 	Conflicts      []AdoptionConflict `json:"conflicts"`
-	// Truncated is set when a list was cut at its maximum; decideAll then
-	// decides the conflicts not listed.
+	// An incomplete preview is for inspection only. Even decideAll cannot
+	// approve a decision that the person could not see.
 	Truncated  bool            `json:"truncated"`
 	Graph      *Graph          `json:"graph"`
 	Operations int             `json:"operations"`
@@ -221,9 +230,8 @@ type AdoptionResult struct {
 }
 
 // Digest is the content address of the plan the person sees: matches,
-// one-sided objects and conflicts with both sides' values. The leading system
-// and the graph revision are not part of it, so choosing the leader after the
-// inventory does not make the plan stale.
+// one-sided objects and conflicts with both sides' values, at one revision.
+// The confirmation additionally fixes the selected leader and the node mapping.
 func (ap AdoptionPlan) Digest() string {
 	matched := append([]Match(nil), ap.Matched...)
 	sort.Slice(matched, func(i, j int) bool {
@@ -250,7 +258,7 @@ func (ap AdoptionPlan) Digest() string {
 		return conflicts[i].HAID < conflicts[j].HAID
 	})
 	graph := ap.Graph
-	graph.Revision, graph.LeadingSystem = 0, ""
+	graph.LeadingSystem = ""
 	snapshot := ap.Snapshot
 	snapshot.Floors = append([]HAFloor{}, snapshot.Floors...)
 	snapshot.Areas = append([]HAArea{}, snapshot.Areas...)
@@ -261,6 +269,9 @@ func (ap AdoptionPlan) Digest() string {
 	}
 	snapshot.Labels = append([]HALabel{}, snapshot.Labels...)
 	snapshot.Entities = append([]HAEntity{}, snapshot.Entities...)
+	for i := range snapshot.Entities {
+		snapshot.Entities[i].AreaID = nil // adoption does not use it
+	}
 	sort.Slice(snapshot.Floors, func(i, j int) bool { return snapshot.Floors[i].FloorID < snapshot.Floors[j].FloorID })
 	sort.Slice(snapshot.Areas, func(i, j int) bool { return snapshot.Areas[i].AreaID < snapshot.Areas[j].AreaID })
 	sort.Slice(snapshot.Devices, func(i, j int) bool { return snapshot.Devices[i].ID < snapshot.Devices[j].ID })
@@ -303,40 +314,117 @@ func sortedPairs(in [][]string) [][]string {
 	return out
 }
 
-// IsFirstAdoption reports whether kombify has never linked or adopted
-// anything in this Home Assistant.
+// IsFirstAdoption reports whether kombify has never written, linked or adopted
+// anything in this Home Assistant. The label stays when the person has every
+// linked area removed again.
 func (m Mapping) IsFirstAdoption() bool {
-	return (m.Adoption == nil || m.Adoption.State == AdoptionPending) && len(m.Floors) == 0 && len(m.Areas) == 0 && len(m.Devices) == 0
+	return !m.partialAdoption() && len(m.PendingRemoved) == 0 && (m.Adoption == nil || m.Adoption.State == AdoptionPending) && m.LabelID == "" && len(m.Floors) == 0 && len(m.Areas) == 0 && len(m.Devices) == 0
+}
+
+// A pending preview has no backup. Once an apply started, even a failed
+// write consumes the confirmation and the next preview must account for it.
+func (m Mapping) partialAdoption() bool {
+	return m.Adoption != nil && m.Adoption.State == AdoptionPending && m.Adoption.Backup != ""
+}
+
+// adoptionPlan uses the local links of this home only. A matching installation
+// on the request is independent proof for references in the Cloud graph. A
+// pre-binding map may suggest existing rooms in an explicit preview, never
+// ownership, devices or an automatic projection.
+func adoptionPlan(req AdoptionRequest, snap HASnapshot, stored Mapping) AdoptionPlan {
+	g := req.Graph
+	bound := stored.forInstallation(snap.Installation, g.SpaceID)
+	if (bound.partialAdoption() || (bound.PendingCommit != "" && req.AdoptionDigest != bound.PendingCommit)) && g.Revision+1 >= bound.MinRevision {
+		// An unrelated edit may have advanced the revision without Cloud
+		// receiving the imports. Offer them again and recall deletions.
+		bound.retryImports(g)
+		bound.recallRemovals()
+	} else {
+		bound.PendingRemoved = nil
+		bound.PendingImports = nil
+	}
+	var proposals Mapping
+	if req.Installation == UnboundInstallation || string(req.Installation) != snap.Installation {
+		g = withoutHAReferences(g)
+		if stored.Installation == "" && req.Installation == UnboundInstallation && req.Mode != AdoptionNetwork {
+			proposals = stored
+		}
+	}
+	return planAdoption(g, snap, bound, bound.IsFirstAdoption(), proposals)
+}
+
+// Include the mapping being replaced, even when it belongs to a different
+// household and contributes no links. Keep the chain of confirmations after
+// Cloud acknowledges an apply. A delayed preview for A cannot take the node
+// back after B adopted it, even when the two registries look identical.
+func (m Mapping) confirmationDigest(req AdoptionRequest, ap AdoptionPlan) string {
+	previous := m.PendingCommit
+	if m.Adoption != nil && (m.Adoption.State == AdoptionConfirmed || m.partialAdoption()) {
+		previous = m.Adoption.PlanDigest
+	}
+	input, _ := json.Marshal([]any{ap.Digest(), req.Graph.LeadingSystem, req.Installation, req.AdoptionDigest, m.SpaceID, m.Installation, m.MinRevision, previous})
+	sum := sha256.Sum256(input)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func (m Mapping) admitsAdoption(g Graph) bool {
+	if m.SpaceID != g.SpaceID || g.Revision >= m.MinRevision {
+		return true
+	}
+	return g.Revision+1 == m.MinRevision && rePlanDigest.MatchString(m.PendingCommit)
 }
 
 // RunAdoption runs one adoption step against Home Assistant.
+//
+// The plan uses the stored links and the references in the graph only when the
+// mapping is bound to the installation Home Assistant proves. Any other Home
+// Assistant is planned as a first run, and the stored mapping is returned
+// untouched until an apply for the new installation has completed.
 //
 // Inventory reads the registries, plans the adoption and writes nothing to
 // Home Assistant; on a first adoption the returned mapping carries a pending
 // record so plain syncs stay observed until the plan is confirmed.
 //
-// Apply re-plans, refuses with ErrAdoptionStale when the plan differs from the
-// confirmed digest and with ErrAdoptionUndecided when a conflict has no
-// decision, calls backup with the registry snapshot before any write, resolves
-// the decisions and applies their projection before mirroring the chosen
-// leader. Nothing is ever deleted in Home Assistant.
-// On an apply error the returned mapping holds the progress made.
+// Apply re-plans, refuses with ErrInstallationUnproven when Home Assistant does
+// not name its installation, with ErrAdoptionStale when the plan differs from
+// the confirmed digest (checked again right before the first write) and with
+// ErrAdoptionUndecided when a conflict has no decision, calls backup with the
+// registry snapshot before any write, resolves the decisions and applies their
+// projection before mirroring the chosen leader. Nothing is ever deleted in
+// Home Assistant.
+// On an apply error the returned mapping holds the progress made and is
+// pending, so no plain sync builds on half an adoption. When the adoption was
+// to replace the links of another installation, those stay instead; the next
+// plan finds the objects already created by their name.
 func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mapping, now time.Time, backup func(HASnapshot) (AdoptionBackup, error)) (AdoptionResult, Mapping, error) {
 	m = m.Clone()
 	snap, err := reg.Snapshot(ctx)
 	if err != nil {
 		return AdoptionResult{}, m, err
 	}
-	firstRun := m.IsFirstAdoption()
-	ap := PlanAdoption(req.Graph, snap, m, firstRun)
-	ap.Leading = req.Graph.LeadingSystem
+	ap := adoptionPlan(req, snap, m)
+	bound, firstRun := ap.Mapping, ap.FirstRun
 	at := now.UTC().Format(time.RFC3339)
 
 	result := AdoptionResult{SchemaVersion: AdoptionResultSchema, Mode: req.Mode, Status: StatusPlanned, Revision: req.Graph.Revision,
 		LeadingSystem: req.Graph.LeadingSystem, FirstRun: firstRun, Drift: []SyncDrift{}, SyncedAt: at}
 	if req.Mode == AdoptionNetwork {
+		if m.partialAdoption() || (m.SpaceID != "" && (m.SpaceID != req.Graph.SpaceID || req.Graph.Revision < m.MinRevision || req.AdoptionDigest != m.confirmedDigest())) {
+			return AdoptionResult{}, m, ErrInstallationChanged
+		}
 		// A device lookup never starts a pending first adoption.
 		result.networkInventory(ap)
+		// Only confirm a destination the owner has already adopted. An
+		// unbound lookup can suggest names but cannot grant a device link.
+		if req.Installation != UnboundInstallation {
+			if !installationID.MatchString(snap.Installation) {
+				return AdoptionResult{}, m, ErrInstallationUnproven
+			}
+			if string(req.Installation) != snap.Installation || m.Installation != snap.Installation || m.SpaceID != req.Graph.SpaceID {
+				return AdoptionResult{}, m, ErrInstallationChanged
+			}
+			result.Inventory.Installation = snap.Installation
+		}
 		// This digest describes the redacted list only. It cannot confirm
 		// an adoption or fingerprint unrelated registry data.
 		rows, _ := json.Marshal(result.NetworkDevices)
@@ -344,21 +432,26 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 		result.PlanDigest = "sha256:" + hex.EncodeToString(sum[:])
 		return result, m, nil
 	}
-	digest := ap.Digest()
+	digest := m.confirmationDigest(req, ap)
 	result.PlanDigest = digest
 	result.fillPlan(ap)
 
 	if req.Mode == AdoptionInventory {
-		next := m
-		if firstRun {
-			next.Adoption = &AdoptionRecord{State: AdoptionPending, Leading: req.Graph.LeadingSystem, PlanDigest: digest, At: at}
+		// Only a mapping without links turns pending. Looking at another
+		// installation changes nothing for the bound one, and links of an
+		// unknown installation block a plain sync by themselves.
+		if !m.partialAdoption() && m.IsFirstAdoption() && (m.Installation == "" || m.Installation == snap.Installation) {
+			m.Adoption = &AdoptionRecord{State: AdoptionPending, Leading: req.Graph.LeadingSystem, PlanDigest: digest, At: at}
 		}
-		result.Links = SyncLinks{Floors: cloneMap(next.Floors), Areas: cloneMap(next.Areas), Devices: cloneMap(next.Devices)}
-		result.Inventory = inventoryOf(snap, next)
-		return result, next, nil
+		result.Links = SyncLinks{Floors: cloneMap(bound.Floors), Areas: cloneMap(bound.Areas), Devices: cloneMap(bound.Devices)}
+		result.Inventory = inventoryOf(snap, bound)
+		return result, m, nil
 	}
 
-	if req.PlanDigest != digest {
+	if !installationID.MatchString(snap.Installation) {
+		return AdoptionResult{}, m, ErrInstallationUnproven
+	}
+	if result.Truncated || req.PlanDigest != digest || !m.admitsAdoption(req.Graph) || req.Graph.Revision == 9007199254740991 {
 		return AdoptionResult{}, m, ErrAdoptionStale
 	}
 	decisions := map[string]Side{}
@@ -391,32 +484,66 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 	}
 	result.Backup = &ref
 
+	// The person confirmed the plan for what Home Assistant held then. Read it
+	// once more after the backup: another installation or another content is
+	// another plan, and nothing has been written yet.
+	before, err := reg.Snapshot(ctx)
+	if err != nil {
+		return AdoptionResult{}, m, err
+	}
+	if !installationID.MatchString(before.Installation) {
+		return AdoptionResult{}, m, ErrInstallationUnproven
+	}
+	if before.Installation != snap.Installation || m.confirmationDigest(req, adoptionPlan(req, before, m)) != digest {
+		return AdoptionResult{}, m, ErrAdoptionStale
+	}
+	failed := func(progress Mapping, err error) (AdoptionResult, Mapping, error) {
+		if m.Replaces(snap.Installation, req.Graph.SpaceID) || errors.Is(err, ErrInstallationChanged) {
+			return AdoptionResult{}, m, err
+		}
+		progress.PendingCommit = ""
+		progress.MinRevision = req.Graph.Revision
+		progress.rememberImports(ap.Graph, merged)
+		progress.rememberRemovals(ap)
+		progress.Adoption = &AdoptionRecord{State: AdoptionPending, Leading: req.Graph.LeadingSystem, PlanDigest: digest, At: at, Backup: ref.File}
+		return AdoptionResult{}, progress, err
+	}
+
 	result.Status = StatusApplied
 	next := projection.Mapping
-	if len(projection.Ops) > 0 {
-		applied, skipped, applyErr := ApplyPlan(ctx, reg, projection)
-		if applyErr != nil {
-			return AdoptionResult{}, applied, applyErr
+	var skipped []Drift
+	snap = before
+	if !projection.Empty() {
+		var applyErr error
+		next, skipped, applyErr = ApplyPlan(ctx, reg, before, projection)
+		after, verifyErr := confirmInstallation(ctx, reg, snap.Installation)
+		if applyErr != nil || verifyErr != nil {
+			return failed(next, errors.Join(applyErr, verifyErr))
 		}
-		next = applied
-		result.Status = StatusApplied
+		snap = after
 		result.Operations = len(projection.Ops)
-		for _, d := range append(append([]Drift{}, projection.Drift...), skipped...) {
+	}
+	for _, list := range [][]Drift{projection.Drift, skipped} {
+		for _, d := range list {
 			if len(result.Drift) == maxDrift {
 				break
 			}
+			d = reportedDrift(snap, d)
 			result.Drift = append(result.Drift, SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA)})
-		}
-		if result.Operations > 0 {
-			if after, err := reg.Snapshot(ctx); err == nil {
-				snap = after
-			}
 		}
 	}
 	if merged.LeadingSystem == LeadingHomeAssistant {
 		result.Status = StatusMirrored
 	}
 	next.normalize()
+	// Cloud stores an accepted proposal at the following revision. Until
+	// that commit is visible even a delayed command for this HA is stale.
+	next.MinRevision, next.TargetRequired = req.Graph.Revision+1, true
+	next.PendingCommit = digest
+	next.rememberImports(ap.Graph, merged)
+	next.rememberRemovals(ap)
+	next.LinkHeld = nil
+	next.VoiceHeld = nil
 	next.Adoption = &AdoptionRecord{State: AdoptionConfirmed, Leading: merged.LeadingSystem, PlanDigest: digest, At: at, Backup: ref.File}
 	result.LeadingSystem = merged.LeadingSystem
 	result.Graph = &merged

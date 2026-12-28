@@ -9,10 +9,10 @@
 #   curl -sSL https://install.stackkit.cc | sh -s -- cloud-kit        # CLI + cloud-kit
 #   curl -sSL https://install.stackkit.cc | sh -s -- modern-homelab   # CLI + Modern Homelab Preview
 #
-# StackKits ships Stable only (D-2026-11-07-07): the installer resolves the
-# recommended release (the newest one on which every declared test lane passed,
-# D-2026-11-10-18), the newest stable release while none is recommended, or the
-# exact STACKKIT_RELEASE_VERSION.
+# StackKits ships Stable only (D-2026-11-07-07): the installer takes the newest
+# regular release named by the mirror's latest.json, or the exact
+# STACKKIT_RELEASE_VERSION. Test evidence is reported for that release only and
+# never selects another one. An unreadable latest.json stops the installer.
 #
 # Called by the short website entrypoints (`base.stackkit.cc`,
 # `cloud.stackkit.cc`) to provide the shared install + kit-download step
@@ -108,20 +108,25 @@ if [ -z "$RELEASE_MIRROR_URL" ] && [ "$REPO" = kombifyio/stackKits ]; then
   RELEASE_MIRROR_URL="https://assets.kombify.io/stackkits/releases"
 fi
 RELEASE_MIRROR_URL="${RELEASE_MIRROR_URL%/}"
-# An unreachable or empty mirror latest.json falls back to GitHub.
-RELEASE_API_FALLBACK_URL="${STACKKIT_RELEASE_API_URL:-https://api.github.com/repos/$REPO/releases/latest}"
-if [ -n "$RELEASE_MIRROR_URL" ]; then
-  RELEASE_API_URL="${STACKKIT_RELEASE_API_URL:-$RELEASE_MIRROR_URL/latest.json}"
+# One source names the release to install: the mirror's latest.json, a source
+# the caller names, or GitHub Latest for a repository without a mirror. It is
+# never replaced by another source, which could name an older release.
+RELEASE_FROM_GITHUB=0
+if [ -n "${STACKKIT_RELEASE_API_URL:-}" ]; then
+  RELEASE_API_URL=$STACKKIT_RELEASE_API_URL
+elif [ -n "$RELEASE_MIRROR_URL" ]; then
+  RELEASE_API_URL="$RELEASE_MIRROR_URL/latest.json"
 else
-  RELEASE_API_URL=$RELEASE_API_FALLBACK_URL
+  RELEASE_API_URL="https://api.github.com/repos/$REPO/releases/latest"
+  RELEASE_FROM_GITHUB=1
 fi
 RELEASES_PAGE_URL="${STACKKIT_RELEASES_PAGE_URL:-https://github.com/$REPO/releases/latest}"
-# The recommended release is the newest one on which every declared test lane
-# passed (scripts/public/recommended-release.mjs); the mirror publishes it as
-# recommended.json. A caller that names its own release API reads that instead.
-RECOMMENDED_URL="${STACKKIT_RELEASE_RECOMMENDED_URL:-}"
-if [ -z "$RECOMMENDED_URL" ] && [ -n "$RELEASE_MIRROR_URL" ] && [ -z "${STACKKIT_RELEASE_API_URL:-}" ]; then
-  RECOMMENDED_URL="$RELEASE_MIRROR_URL/recommended.json"
+# recommended.json carries the test evidence of the newest release:
+# recommended_tag repeats newest_tag once every declared test lane passed on it
+# and is null before. A caller that names its own release API has none.
+EVIDENCE_URL="${STACKKIT_RELEASE_RECOMMENDED_URL:-}"
+if [ -z "$EVIDENCE_URL" ] && [ -n "$RELEASE_MIRROR_URL" ] && [ -z "${STACKKIT_RELEASE_API_URL:-}" ]; then
+  EVIDENCE_URL="$RELEASE_MIRROR_URL/recommended.json"
 fi
 # STACKKIT_INSTALL_DIR relocates the binaries (default /usr/local/bin); the
 # provider mirror goes to ../lib/stackkit/providers beside that directory.
@@ -146,12 +151,9 @@ trap '_installer_exit_code=$?; installer_interrupted "$_installer_exit_code"; [ 
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# An interrupted core install retries the same release, rather than silently
-# mixing a new Latest with the partially installed payload.
-if [ "$INSTALLER_PREVIOUS_STATE" != complete ] && [ "${STACKKIT_RELEASE_VERSION+x}" != x ]; then
-  _resume_release=$(installer_journal_read release)
-  if [ -n "$_resume_release" ]; then STACKKIT_RELEASE_VERSION="$_resume_release"; export STACKKIT_RELEASE_VERSION; fi
-fi
+# An interrupted core install starts again with the newest release and installs
+# its whole payload. The release saved in the journal never selects a version;
+# only STACKKIT_RELEASE_VERSION of this run pins one.
 if [ "$INSTALLER_PREVIOUS_STATE" != complete ]; then
   [ "$#" -ne 0 ] || KIT_NAME=$(installer_journal_read kit)
   if [ "${STACKKIT_CLI_ONLY+x}" != x ]; then
@@ -183,26 +185,21 @@ curl_release() {
   curl "$@"
 }
 
-# release_lookup <url> <fallback-url> prints release JSON from the mirror index,
-# or from GitHub when the mirror is unreachable or names no release.
-release_lookup() {
-  if [ "$1" != "$2" ]; then
-    _release_body=$(curl_release -fsSL "$1" 2>/dev/null || true)
-    case "$_release_body" in
-      *'"tag_name"'*) printf '%s' "$_release_body"; return 0 ;;
-    esac
-    echo "  -> $1 names no release; reading $2" >&2
-  fi
-  curl_release -sSL "$2" 2>/dev/null || true
+# release_tag FIELD reads one exact x.y.z release tag from release JSON on
+# stdin. It prints nothing when the field is missing, malformed or ambiguous.
+release_tag() {
+  grep -Eo "\"$1\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|null)" | sort -u |
+    awk 'NR == 1 { line = $0 } END { if (NR == 1) print line }' |
+    sed -nE 's/^[^:]*:[[:space:]]*"v([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p'
 }
 
-extract_release_version() {
-  printf '%s' "$1" | grep '"tag_name"' | head -1 | sed -E 's/.*"v?([^"]+)".*/\1/'
+fetch_release_document() {
+  curl_release -fsSL --connect-timeout 10 --max-time 30 "$1" 2>/dev/null || true
 }
 
 resolve_release_from_redirect() {
   effective_url="$(curl -fsSL -I -o /dev/null -w '%{url_effective}' "$RELEASES_PAGE_URL" 2>/dev/null || true)"
-  printf '%s' "$effective_url" | sed -nE 's#.*/releases/tag/v?([^/?#]+).*#\1#p' | head -1
+  printf '%s' "$effective_url" | sed -nE 's#.*/releases/tag/v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | head -1
 }
 
 download_release_asset() {
@@ -238,87 +235,68 @@ esac
 
 # --- Resolve latest release ---------------------------------------------------
 
-echo "Resolving the recommended stackkit release..."
+echo "Resolving the newest stackkit release..."
 RELEASE_JSON=""
-RECOMMENDED=""
-RECOMMENDATION_STATE=""
-if [ -z "${STACKKIT_RELEASE_VERSION:-}" ] && [ -n "$RECOMMENDED_URL" ]; then
-  # Only an exact stable tag counts; an explicit null says no release is
-  # recommended, and anything else (no answer, an error page) is unavailable.
-  _recommended_doc=$(curl -fsSL --connect-timeout 5 --max-time 10 "$RECOMMENDED_URL" 2>/dev/null || true)
-  RECOMMENDED=$(printf '%s\n' "$_recommended_doc" \
-    | sed -nE 's/^[[:space:]]*"recommended_tag":[[:space:]]*"v([0-9]+\.[0-9]+\.[0-9]+)",?[[:space:]]*$/\1/p' | head -1)
-  if [ -n "$RECOMMENDED" ]; then
-    RECOMMENDATION_STATE=recommended
-  elif printf '%s\n' "$_recommended_doc" | grep -Eq '^[[:space:]]*"recommended_tag":[[:space:]]*null,?[[:space:]]*$'; then
-    RECOMMENDATION_STATE=none
-  else
-    RECOMMENDATION_STATE=unavailable
-  fi
-fi
 # version_newer A B: A is a later x.y.z than B.
 version_newer() {
   printf '%s\n%s\n' "$1" "$2" | awk -F. 'NR == 1 { a = $1; b = $2; c = $3; next }
     { exit !(a > $1 || (a == $1 && (b > $2 || (b == $2 && c > $3)))) }'
 }
-# The installer never moves a host backwards: a newer stackkit already in
-# INSTALL_DIR stays unless STACKKIT_RELEASE_VERSION names the release.
-INSTALLED_VERSION=""
-if [ -n "$RECOMMENDED" ] && [ -x "$INSTALL_DIR/stackkit" ]; then
-  INSTALLED_VERSION=$("$INSTALL_DIR/stackkit" version 2>/dev/null \
-    | sed -nE '1s/^stackkit version v?([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' || true)
-fi
-# The declared test lanes run Linux amd64 guests only.
-LANE_SCOPE="Linux amd64 guests"
-if [ "$OS/$ARCH" != linux/amd64 ]; then
-  LANE_SCOPE="Linux amd64 guests; no lane ran this ${OS}/${ARCH} build"
-fi
 if [ -n "${STACKKIT_RELEASE_VERSION:-}" ]; then
   LATEST=$(printf '%s' "$STACKKIT_RELEASE_VERSION" | sed -E 's/^v//')
   echo "  -> pinned to v${LATEST} via STACKKIT_RELEASE_VERSION (existence verified at download)"
-elif [ -n "$INSTALLED_VERSION" ] && version_newer "$INSTALLED_VERSION" "$RECOMMENDED"; then
-  LATEST=$INSTALLED_VERSION
-  echo "  -> keeping the installed v${LATEST}: it is newer than the recommended v${RECOMMENDED} (STACKKIT_RELEASE_VERSION=v${RECOMMENDED} installs that one)"
-elif [ -n "$RECOMMENDED" ]; then
-  LATEST=$RECOMMENDED
-  echo "  -> recommended release v${LATEST}: every declared test lane passed on it (${LANE_SCOPE}; https://stackkit.cc/compatibility)"
 else
-  case "$RECOMMENDATION_STATE" in
-    none) echo "  -> No release is recommended yet: the newest release is installed, and not every declared test lane has passed on it (https://stackkit.cc/compatibility)." ;;
-    unavailable) echo "  -> The recommended release could not be read from ${RECOMMENDED_URL}; the newest release is installed, which may not be the recommended one (https://stackkit.cc/compatibility)." ;;
-  esac
-  RELEASE_JSON=$(release_lookup "$RELEASE_API_URL" "$RELEASE_API_FALLBACK_URL")
-  LATEST=$(extract_release_version "$RELEASE_JSON")
-  if [ -z "$LATEST" ] && [ -n "$GITHUB_AUTH_HEADER" ]; then
-    echo "  -> Authenticated latest-release lookup did not return a tag; retrying public API"
-    RELEASE_JSON=$(curl -sSL "$RELEASE_API_FALLBACK_URL" 2>/dev/null || true)
-    LATEST=$(extract_release_version "$RELEASE_JSON")
-  fi
-  if [ -z "$LATEST" ]; then
+  LATEST=$(fetch_release_document "$RELEASE_API_URL" | release_tag tag_name)
+  if [ -z "$LATEST" ] && [ "$RELEASE_FROM_GITHUB" = 1 ]; then
+    # The same GitHub Latest, without the token and without the API rate limit.
     echo "  -> Latest-release lookup did not return a tag; checking the GitHub release redirect"
     LATEST=$(resolve_release_from_redirect)
   fi
-fi
-if [ -z "$LATEST" ]; then
-  echo "Error: could not determine latest version." >&2
-  # Diagnostics (error path only): probe the API status so the failure names a
-  # cause instead of swallowing it. Common cases:
-  # 403 = unauthenticated rate limit (set STACKKIT_GITHUB_TOKEN); 404 =
-  # releases/latest has no non-prerelease (repo may carry only prereleases —
-  # pin STACKKIT_RELEASE_VERSION=<tag>).
-  if [ "$RELEASE_API_URL" != "$RELEASE_API_FALLBACK_URL" ]; then
-    DIAG_STATUS=$(curl -sSL -o /dev/null -w '%{http_code}' "$RELEASE_API_URL" 2>/dev/null || echo "000")
-    echo "  diagnostics: download mirror $RELEASE_API_URL -> HTTP ${DIAG_STATUS}" >&2
+  if [ -z "$LATEST" ]; then
+    DIAG_STATUS=$(curl_release -sSL --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' "$RELEASE_API_URL" 2>/dev/null || true)
+    echo "Error: could not determine the newest release; nothing was installed." >&2
+    echo "  diagnostics: $RELEASE_API_URL -> HTTP ${DIAG_STATUS:-000}" >&2
+    case "${DIAG_STATUS:-000}" in
+      403) echo "  hint: HTTP 403 from GitHub usually means an unauthenticated rate limit; set STACKKIT_GITHUB_TOKEN and retry." >&2 ;;
+      000) echo "  hint: the request did not complete; check network, DNS and proxy, then run the same command again." >&2 ;;
+      *) echo "  hint: run the same command again in a few minutes, or set STACKKIT_RELEASE_VERSION=<tag> to install one exact release." >&2 ;;
+    esac
+    echo "Check https://github.com/$REPO/releases" >&2
+    exit 1
   fi
-  DIAG_STATUS=$(curl_release -sSL -o /dev/null -w '%{http_code}' "$RELEASE_API_FALLBACK_URL" 2>/dev/null || echo "000")
-  echo "  diagnostics: GitHub API $RELEASE_API_FALLBACK_URL -> HTTP ${DIAG_STATUS}" >&2
-  case "$DIAG_STATUS" in
-    403) echo "  hint: HTTP 403 usually means an unauthenticated rate limit — set STACKKIT_GITHUB_TOKEN and retry." >&2 ;;
-    404) echo "  hint: HTTP 404 means no non-prerelease 'latest' exists — pin STACKKIT_RELEASE_VERSION=<tag> (see releases page)." >&2 ;;
-    000) echo "  hint: HTTP 000 means the request did not complete — check network/DNS/proxy reachability to api.github.com." >&2 ;;
-  esac
-  echo "Check https://github.com/$REPO/releases" >&2
-  exit 1
+  EVIDENCE_DOC=""
+  [ -z "$EVIDENCE_URL" ] || EVIDENCE_DOC=$(fetch_release_document "$EVIDENCE_URL")
+  EVIDENCE_NEWEST=$(printf '%s\n' "$EVIDENCE_DOC" | release_tag newest_tag)
+  EVIDENCE_PASSED=$(printf '%s\n' "$EVIDENCE_DOC" | release_tag recommended_tag)
+  if [ -n "$EVIDENCE_NEWEST" ] && version_newer "$EVIDENCE_NEWEST" "$LATEST"; then
+    echo "Error: the release sources disagree about the newest release (v${LATEST} and v${EVIDENCE_NEWEST}); nothing was installed." >&2
+    echo "  A release may be publishing right now. Run the same command again in a few minutes." >&2
+    exit 1
+  fi
+  # The installer never moves a host backwards: a newer stackkit already in
+  # INSTALL_DIR stays unless STACKKIT_RELEASE_VERSION names the release.
+  INSTALLED_VERSION=""
+  if [ -x "$INSTALL_DIR/stackkit" ]; then
+    INSTALLED_VERSION=$("$INSTALL_DIR/stackkit" version 2>/dev/null \
+      | sed -nE '1s/^stackkit version v?([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p' || true)
+  fi
+  if [ -n "$INSTALLED_VERSION" ] && version_newer "$INSTALLED_VERSION" "$LATEST"; then
+    echo "  -> keeping the installed v${INSTALLED_VERSION}: it is newer than the published v${LATEST}"
+    LATEST=$INSTALLED_VERSION
+  elif [ -n "$EVIDENCE_URL" ]; then
+    if [ "$EVIDENCE_NEWEST" = "$LATEST" ] && [ "$EVIDENCE_PASSED" = "$LATEST" ]; then
+      # The declared test lanes run Linux amd64 guests only.
+      LANE_SCOPE="Linux amd64 guests"
+      if [ "$OS/$ARCH" != linux/amd64 ]; then
+        LANE_SCOPE="Linux amd64 guests; no lane ran this ${OS}/${ARCH} build"
+      fi
+      echo "  -> newest release v${LATEST}: every declared test lane passed on it (${LANE_SCOPE}; https://stackkit.cc/compatibility)"
+    elif [ "$EVIDENCE_NEWEST" = "$LATEST" ]; then
+      echo "  -> newest release v${LATEST}: not every declared test lane has passed on it yet (https://stackkit.cc/compatibility)"
+    else
+      echo "  -> newest release v${LATEST}: no test evidence for it could be read (https://stackkit.cc/compatibility)"
+    fi
+  fi
 fi
 echo "  -> v${LATEST} (${OS}/${ARCH})"
 

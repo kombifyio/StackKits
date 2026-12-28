@@ -4017,9 +4017,13 @@
       "flags": [],
       "subcommands": [
         "stackkit blueprint accept",
+        "stackkit blueprint curate",
         "stackkit blueprint export",
+        "stackkit blueprint gallery",
         "stackkit blueprint preview",
         "stackkit blueprint profile",
+        "stackkit blueprint publish",
+        "stackkit blueprint refresh",
         "stackkit blueprint validate"
       ]
     },
@@ -4062,6 +4066,49 @@
           "type": "bool",
           "description": "Emit stackkit.command-result/v1 JSON",
           "required": false
+        },
+        {
+          "name": "publication",
+          "type": "string",
+          "description": "Require this exact public gallery digest and a fresh signed index",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint curate",
+      "name": "curate",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint curate [<publication> <blueprint>]... [flags]",
+      "short": "Prepare the next canonical gallery index for external signing",
+      "description": "Pin the curator public key under this account. For a successor, refresh the last signed index here first. Check each publication against its blueprint and this release. Review attribution and rights before signing. With no changes, renew the index for seven days. Only refresh changes the local index.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint curate --initial publication.json family.json > index.json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "initial",
+          "type": "bool",
+          "description": "Create the first index only if none is trusted locally",
+          "required": false
+        },
+        {
+          "name": "revoke",
+          "type": "stringArray",
+          "description": "Revoke a publication, its content and dependent forks (repeatable)",
+          "required": false
+        },
+        {
+          "name": "withdraw",
+          "type": "stringArray",
+          "description": "Permanently withdraw a publication digest from new use (repeatable)",
+          "required": false
         }
       ],
       "subcommands": []
@@ -4081,6 +4128,20 @@
           "command": "stackkit blueprint export > family-blueprint.json"
         }
       ],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint gallery",
+      "name": "gallery",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint gallery [flags]",
+      "short": "Show publication trust and age from this operator's signed index",
+      "description": "",
+      "runnable": true,
+      "examples": [],
       "flags": [],
       "subcommands": []
     },
@@ -4117,6 +4178,12 @@
           "type": "bool",
           "description": "Emit stackkit.command-result/v1 JSON",
           "required": false
+        },
+        {
+          "name": "publication",
+          "type": "string",
+          "description": "Require this exact public gallery digest and a fresh signed index",
+          "required": false
         }
       ],
       "subcommands": []
@@ -4151,6 +4218,69 @@
           "required": false
         }
       ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint publish",
+      "name": "publish",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint publish <blueprint> [flags]",
+      "short": "Prepare a data-only gallery version for a curator to review",
+      "description": "Write canonical publication metadata to stdout. The blueprint stays separate. This does not sign it or upload anything.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint publish family.json --publisher homes --id family --release 1.0.0 --license CC-BY-4.0 > publication.json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "fork-of",
+          "type": "string",
+          "description": "Digest of the exact parent publication in the local gallery",
+          "required": false
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "description": "Configuration ID within the publisher's namespace",
+          "required": true
+        },
+        {
+          "name": "license",
+          "type": "string",
+          "description": "SPDX license (CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, MIT or Apache-2.0)",
+          "required": true
+        },
+        {
+          "name": "publisher",
+          "type": "string",
+          "description": "Publisher ID verified by the curator",
+          "required": true
+        },
+        {
+          "name": "release",
+          "type": "string",
+          "description": "Configuration version (major.minor.patch)",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint refresh",
+      "name": "refresh",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint refresh <index> <signature> [flags]",
+      "short": "Verify and cache a signed gallery index and warn about this home",
+      "description": "Verify a local index file and its raw Ed25519 signature using the operator's pinned curator public key. Report affected choices from this home's last import without changing it.",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
       "subcommands": []
     },
     {
@@ -5046,7 +5176,7 @@
       "group": "reference",
       "usage": "stackkit compat [flags]",
       "short": "Show OS support evidence and host conformance diagnostics",
-      "description": "Show the published StackKits compatibility evidence for this operating system\nand its hypervisor, then run non-destructive diagnostics for local container-host\nprerequisites.\n\nThe host diagnostics check:\n  • Virtualization type (KVM, OpenVZ, LXC, bare metal)\n  • unshare(2) syscall availability\n  • OverlayFS support\n  • Bridge networking support\n  • iptables NAT support\n  • Cgroup version\n\nPublished evidence comes from automated lifecycle receipts bound to a release.\nHost diagnostics do not certify, rank, recommend, or price any server provider.",
+      "description": "Show the published StackKits compatibility evidence for this operating system\nand its hypervisor, then run non-destructive diagnostics for local container-host\nprerequisites.\n\nThe host diagnostics check:\n  • Virtualization type (KVM, OpenVZ, LXC, bare metal)\n  • unshare(2) syscall availability\n  • OverlayFS support\n  • Bridge networking support\n  • iptables NAT support\n  • Cgroup version\n\nPublished evidence comes from automated lifecycle receipts bound to a release.\nIt counts only for that release: evidence of another release is shown as\nunverified for the installed one.\nHost diagnostics do not certify, rank, recommend, or price any server provider.",
       "runnable": true,
       "examples": [
         {
@@ -10754,7 +10884,7 @@
       "group": "reference",
       "usage": "stackkit kit upgrade [flags]",
       "short": "Resolve and install a verified StackKit release",
-      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
+      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/. Without --to the target is the\nnewest regular release. When that release is incomplete the command stops; it\nnever takes an older one, and it never moves a homelab to an older release.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
       "runnable": true,
       "examples": [
         {
@@ -13976,7 +14106,6 @@
         "stackkit setup home-graph",
         "stackkit setup home-graph-adopt",
         "stackkit setup identity",
-        "stackkit setup loxone-import",
         "stackkit setup smart-home-integrations"
       ]
     },
@@ -14158,7 +14287,7 @@
         {
           "name": "graph-file",
           "type": "string",
-          "description": "Workspace-relative private stackkit.home-graph-sync-request/v1 JSON (at most 512 KiB)",
+          "description": "Workspace-relative private stackkit.home-graph-sync-request/v2 JSON (at most 512 KiB)",
           "required": false
         },
         {
@@ -14203,7 +14332,7 @@
         {
           "name": "adoption-file",
           "type": "string",
-          "description": "Workspace-relative private stackkit.home-graph-adoption-request/v1 JSON (at most 512 KiB)",
+          "description": "Workspace-relative private stackkit.home-graph-adoption-request/v2 JSON (at most 512 KiB)",
           "required": false
         },
         {
@@ -14291,51 +14420,6 @@
       "subcommands": []
     },
     {
-      "path": "stackkit setup loxone-import",
-      "name": "loxone-import",
-      "parent": "stackkit setup",
-      "aliases": [],
-      "group": "start",
-      "usage": "stackkit setup loxone-import [flags]",
-      "short": "Read the Loxone Miniserver structure file and merge its rooms and controls into the home graph (read-only)",
-      "description": "",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "credential-file",
-          "type": "string",
-          "description": "Workspace-relative private stackkit.loxone-credential/v1 JSON with baseUrl, user, password and optional caPem",
-          "required": false
-        },
-        {
-          "name": "graph-file",
-          "type": "string",
-          "description": "Workspace-relative private kombify.home_graph.v1 JSON (at most 512 KiB)",
-          "required": false
-        },
-        {
-          "name": "json",
-          "type": "bool",
-          "description": "Emit the stackkit.loxone-import-result/v1 result",
-          "required": false
-        },
-        {
-          "name": "owner-approve",
-          "type": "bool",
-          "description": "Explicitly approve importing an owner-supplied offline --structure-file",
-          "required": false
-        },
-        {
-          "name": "structure-file",
-          "type": "string",
-          "description": "Workspace-relative private LoxAPP3.json export (mode 0600, at most 16 MiB, requires --owner-approve)",
-          "required": false
-        }
-      ],
-      "subcommands": []
-    },
-    {
       "path": "stackkit setup smart-home-integrations",
       "name": "smart-home-integrations",
       "parent": "stackkit setup",
@@ -14343,7 +14427,7 @@
       "group": "start",
       "usage": "stackkit setup smart-home-integrations [flags]",
       "short": "Inspect and configure Smart Home ecosystem integrations alongside Home Assistant",
-      "description": "Inspect live per-ecosystem state and run owner-approved native Home Assistant configuration for Samsung SmartThings, Loxone, KNX, Google Home (exposure, Assistant SDK, Nest), Apple HomeKit (Bridge vs Device) and Matter. Reuses the verified Home Assistant connector custody or a standalone local owner credentials file; preserves existing Loxone direct read-only import (`stackkit setup loxone-import`).",
+      "description": "Inspect live per-ecosystem state and run owner-approved native Home Assistant configuration for Samsung SmartThings, Loxone, KNX, Google Home (exposure, Assistant SDK, Nest), Apple HomeKit (Bridge vs Device) and Matter. Reuses the verified Home Assistant connector custody or a standalone local owner credentials file; reads a Loxone Miniserver directly and read-only.",
       "runnable": false,
       "examples": [],
       "flags": [],
@@ -14578,7 +14662,7 @@
       "group": "care",
       "usage": "stackkit upgrade [flags]",
       "short": "Resolve and install a verified StackKit release",
-      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
+      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/. Without --to the target is the\nnewest regular release. When that release is incomplete the command stops; it\nnever takes an older one, and it never moves a homelab to an older release.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
       "runnable": true,
       "examples": [
         {
@@ -15693,6 +15777,12 @@
           "name": "projection-key",
           "type": "string",
           "description": "Owner/person projection digest",
+          "required": false
+        },
+        {
+          "name": "reset-passkey",
+          "type": "string",
+          "description": "Lost phone: remove the member's passkeys, sign-ins and devices, then issue a new link; the value names the request (32 hex characters) so a retry resets once",
           "required": false
         },
         {

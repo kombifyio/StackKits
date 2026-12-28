@@ -26,6 +26,8 @@ type HouseholdUser struct {
 	SetupURL    string
 	// Access is the member's app grant; the zero value admits every app.
 	Access HouseholdAppAccess
+	// PasskeyReset reports that the passkey reset of a projection is applied.
+	PasskeyReset bool
 }
 
 // HouseholdUserSpec is the owner-supplied identity for one household member.
@@ -136,12 +138,10 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 			if err != nil {
 				return HouseholdUser{}, err
 			}
-			address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
-			if err != nil {
+			user.ExpiresAt = link.ExpiresAt
+			if user.SetupURL, err = s.memberEnrollmentURL(ctx, link.Token); err != nil {
 				return HouseholdUser{}, err
 			}
-			user.ExpiresAt = link.ExpiresAt
-			user.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
 		}
 		return user, nil
 	}
@@ -185,14 +185,14 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
+	setupURL, err := s.memberEnrollmentURL(ctx, link.Token)
 	if err != nil {
 		return HouseholdUser{}, err
 	}
 	return HouseholdUser{
 		Subject: readback.ID, Username: readback.Username, Email: readback.Email, DisplayName: effectiveDisplayName(*readback),
 		Status: "pending", ExpiresAt: link.ExpiresAt, Access: access,
-		SetupURL: pocketid.ActivationURL(address.PocketIDOrigin(), link.Token),
+		SetupURL: setupURL,
 	}, nil
 }
 
@@ -394,12 +394,10 @@ func (s *Service) ActivateHouseholdUserWithApproval(ctx context.Context, usernam
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
-	if err != nil {
+	result.Status = "pending"
+	if result.SetupURL, err = s.memberEnrollmentURL(ctx, link.Token); err != nil {
 		return HouseholdUser{}, err
 	}
-	result.Status = "pending"
-	result.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
 	result.ExpiresAt = link.ExpiresAt
 	return result, nil
 }

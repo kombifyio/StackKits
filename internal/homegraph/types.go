@@ -392,3 +392,14 @@ func withRef(refs []ExternalRef, system, ref string) []ExternalRef {
 	}
 	return out
 }
+
+// withoutRef returns refs without the references of system.
+func withoutRef(refs []ExternalRef, system string) []ExternalRef {
+	out := make([]ExternalRef, 0, len(refs))
+	for _, r := range refs {
+		if r.System != system {
+			out = append(out, r)
+		}
+	}
+	return out
+}

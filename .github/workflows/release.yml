@@ -301,6 +301,11 @@ jobs:
 
   publish-v0-release:
     name: Publish exact v0.x release
+    # Only the final operation shares a pointer across tags.
+    concurrency:
+      group: publish-current-v0
+      cancel-in-progress: false
+      queue: max
     needs: release-trust
     if: >-
       ${{
@@ -320,13 +325,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # The publisher marks a draft as prerelease to hold it back from the default upgrade target.
-          held="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
-          if [ "$held" = true ]; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
-          else
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          # A delayed job for an earlier tag must never move Latest back.
+          newest="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name' |
+            awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/' | LC_ALL=C sort -V | tail -n 1)"
+          if [[ -n "$newest" && "$(printf '%s\n' "$newest" "$TAG" | LC_ALL=C sort -V | tail -n 1)" != "$TAG" ]]; then
+            echo "::error::A newer version is already public. Refusing to move Latest back."
+            exit 1
           fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
 
       # A release published with github.token emits no `release: published`
       # workflow event, so the image workflow must be dispatched explicitly.

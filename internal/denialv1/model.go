@@ -67,29 +67,8 @@ func bounded(value string, max int) bool {
 }
 
 func (a Action) Validate() error {
-	model, provider, endpoint := false, false, false
-	switch a.Kind {
-	case ActionSelectModel:
-		model = true
-		if a.ModelID == "" {
-			return ErrInvalidEnvelope
-		}
-	case ActionSelectFreeModel:
-		model = true // Empty opens a picker restricted to free models.
-	case ActionConfigureProvider:
-		provider = true
-	case ActionUseProviderKey:
-		provider = true
-		if a.ProviderID == "" {
-			return ErrInvalidEnvelope
-		}
-	case ActionUseModelEndpoint:
-		endpoint = true
-		if a.EndpointID == "" {
-			return ErrInvalidEnvelope
-		}
-	case ActionRetry, ActionSignIn, ActionManagePlan, ActionContactSupport:
-	default:
+	model, provider, endpoint, complete := a.parameters()
+	if !complete {
 		return ErrInvalidEnvelope
 	}
 	if (!model && a.ModelID != "") || (!provider && a.ProviderID != "") || (!endpoint && a.EndpointID != "") {
@@ -103,46 +82,72 @@ func (a Action) Validate() error {
 	return nil
 }
 
+// parameters reports which identifiers the action's kind accepts, and whether
+// the kind is known and carries the identifier it requires.
+func (a Action) parameters() (model, provider, endpoint, complete bool) {
+	switch a.Kind {
+	case ActionSelectModel:
+		return true, false, false, a.ModelID != ""
+	case ActionSelectFreeModel:
+		return true, false, false, true // Empty opens a picker restricted to free models.
+	case ActionConfigureProvider:
+		return false, true, false, true
+	case ActionUseProviderKey:
+		return false, true, false, a.ProviderID != ""
+	case ActionUseModelEndpoint:
+		return false, false, true, a.EndpointID != ""
+	case ActionRetry, ActionSignIn, ActionManagePlan, ActionContactSupport:
+		return false, false, false, true
+	default:
+		return false, false, false, false
+	}
+}
+
 func (l *Localization) validate(steps int) error {
 	if l == nil {
 		return nil
 	}
-	if !bounded(l.TitleMessageID, 160) || !messagePattern.MatchString(l.TitleMessageID) || !bounded(l.BodyMessageID, 160) || !messagePattern.MatchString(l.BodyMessageID) || len(l.NextStepMessageIDs) != steps || len(l.MessageParams) > 32 {
+	if !messageIDOK(l.TitleMessageID) || !messageIDOK(l.BodyMessageID) || len(l.NextStepMessageIDs) != steps || len(l.MessageParams) > 32 {
 		return ErrGuidanceObject
 	}
 	for _, id := range l.NextStepMessageIDs {
-		if !bounded(id, 160) || !messagePattern.MatchString(id) {
+		if !messageIDOK(id) {
 			return ErrGuidanceObject
 		}
 	}
 	for key, value := range l.MessageParams {
-		if !paramPattern.MatchString(key) {
-			return ErrGuidanceObject
-		}
-		switch v := value.(type) {
-		case string:
-			if !utf8.ValidString(v) || utf8.RuneCountInString(v) > 512 {
-				return ErrGuidanceObject
-			}
-		case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-		case float64:
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return ErrGuidanceObject
-			}
-		case float32:
-			if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-				return ErrGuidanceObject
-			}
-		case json.Number:
-			number, err := v.Float64()
-			if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-				return ErrGuidanceObject
-			}
-		default:
+		if !paramPattern.MatchString(key) || !messageParamOK(value) {
 			return ErrGuidanceObject
 		}
 	}
 	return nil
+}
+
+func messageIDOK(id string) bool {
+	return bounded(id, 160) && messagePattern.MatchString(id)
+}
+
+// messageParamOK admits bounded text, booleans and finite numbers.
+func messageParamOK(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return utf8.ValidString(v) && utf8.RuneCountInString(v) <= 512
+	case bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return true
+	case float64:
+		return finite(v)
+	case float32:
+		return finite(float64(v))
+	case json.Number:
+		number, err := v.Float64()
+		return err == nil && finite(number)
+	default:
+		return false
+	}
+}
+
+func finite(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 func (e Envelope) modelFailure() bool {
@@ -150,41 +155,7 @@ func (e Envelope) modelFailure() bool {
 }
 
 func (e Envelope) validateExtensions() error {
-	if e.Cause != "" {
-		switch e.Cause {
-		case CauseAuthentication, CauseAuthorization, CauseModelPolicy, CauseFunding, CauseCapacity, CauseConfiguration, CauseInfrastructure, CauseProvider:
-		default:
-			return ErrInvalidEnvelope
-		}
-	}
-	if e.RequestID != "" && !bounded(e.RequestID, 256) {
-		return ErrInvalidEnvelope
-	}
-	if e.ProviderID != "" && !bounded(e.ProviderID, 256) {
-		return ErrInvalidEnvelope
-	}
-	if e.Capability != "" && !capabilityPattern.MatchString(e.Capability) {
-		return ErrInvalidEnvelope
-	}
-	if e.RetryAfterMS != nil && (*e.RetryAfterMS < 0 || *e.RetryAfterMS > 9007199254740991) {
-		return ErrInvalidEnvelope
-	}
-	if !e.validReset() {
-		return ErrInvalidEnvelope
-	}
-	if e.Remediation != "" && !bounded(e.Remediation, 2000) {
-		return ErrInvalidEnvelope
-	}
-	for _, features := range [][]string{e.RequiredFeatures, e.MissingFeatures} {
-		seen := map[string]bool{}
-		for _, feature := range features {
-			if !featurePattern.MatchString(feature) || seen[feature] {
-				return ErrInvalidEnvelope
-			}
-			seen[feature] = true
-		}
-	}
-	if len(e.Actions) > 16 {
+	if !e.optionalFieldsOK() || !featuresOK(e.RequiredFeatures) || !featuresOK(e.MissingFeatures) || len(e.Actions) > 16 {
 		return ErrInvalidEnvelope
 	}
 	for _, action := range e.Actions {
@@ -198,26 +169,53 @@ func (e Envelope) validateExtensions() error {
 	if !e.modelFailure() {
 		return nil
 	}
+	return e.validateModelFailure()
+}
+
+func (e Envelope) optionalFieldsOK() bool {
+	return knownCause(e.Cause) &&
+		optionalBounded(e.RequestID, 256) &&
+		optionalBounded(e.ProviderID, 256) &&
+		(e.Capability == "" || capabilityPattern.MatchString(e.Capability)) &&
+		(e.RetryAfterMS == nil || (*e.RetryAfterMS >= 0 && *e.RetryAfterMS <= 9007199254740991)) &&
+		e.validReset() &&
+		optionalBounded(e.Remediation, 2000)
+}
+
+// knownCause admits an absent cause or one of the declared causes.
+func knownCause(cause Cause) bool {
+	switch cause {
+	case "", CauseAuthentication, CauseAuthorization, CauseModelPolicy, CauseFunding, CauseCapacity, CauseConfiguration, CauseInfrastructure, CauseProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+func optionalBounded(value string, limit int) bool {
+	return value == "" || bounded(value, limit)
+}
+
+// featuresOK admits well-formed feature names without duplicates.
+func featuresOK(features []string) bool {
+	seen := map[string]bool{}
+	for _, feature := range features {
+		if !featurePattern.MatchString(feature) || seen[feature] {
+			return false
+		}
+		seen[feature] = true
+	}
+	return true
+}
+
+// validateModelFailure requires the classification every model or agent-run
+// failure carries.
+func (e Envelope) validateModelFailure() error {
 	if e.Cause == "" || e.RequestID == "" || e.Actions == nil || e.UserGuidance.Localization == nil || e.SupportContext == nil {
 		return ErrInvalidEnvelope
 	}
 	for key, value := range e.SupportContext {
-		max := 256
-		switch key {
-		case "origin", "profile_binding", "product", "workload", "policy_binding", "catalog_binding", "model_id", "agent_id", "provider_id":
-		case "route_template":
-			max = 512
-		case "stage":
-			switch value {
-			case "facts", "selection", "reservation", "provider", "settlement", "transport", "authentication", "authorization":
-			default:
-				return ErrInvalidEnvelope
-			}
-		default:
-			return ErrInvalidEnvelope
-		}
-		text, ok := value.(string)
-		if !ok || !bounded(text, max) {
+		if !supportEntryOK(key, value) {
 			return ErrInvalidEnvelope
 		}
 	}
@@ -225,6 +223,32 @@ func (e Envelope) validateExtensions() error {
 		return ErrInvalidEnvelope
 	}
 	return nil
+}
+
+func supportEntryOK(key string, value any) bool {
+	limit := 256
+	switch key {
+	case "origin", "profile_binding", "product", "workload", "policy_binding", "catalog_binding", "model_id", "agent_id", "provider_id":
+	case "route_template":
+		limit = 512
+	case "stage":
+		if !knownStage(value) {
+			return false
+		}
+	default:
+		return false
+	}
+	text, ok := value.(string)
+	return ok && bounded(text, limit)
+}
+
+func knownStage(value any) bool {
+	switch value {
+	case "facts", "selection", "reservation", "provider", "settlement", "transport", "authentication", "authorization":
+		return true
+	default:
+		return false
+	}
 }
 
 func (e Envelope) validReset() bool {

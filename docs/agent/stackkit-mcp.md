@@ -170,6 +170,13 @@ Built-in read-only and diagnostic tools:
   JSON as `stackkit blueprint profile`. Local changes require a separate preview.
 - `stackkit_blueprint_export` returns the portable StackBlueprint JSON from the
   desired StackSpec in the workspace. Pass `spec_path` to select a different file.
+- `stackkit_blueprint_gallery` reads this operator's verified local index.
+  Show its age, expiry and any warning about the last import. A stale,
+  withdrawn or revoked listing is unavailable for new public imports.
+  Only the operator can refresh the index through the CLI. Use the same
+  account for refresh and preview. On Unix the operator must own the
+  configuration directory, key and cached index. None may be writable by
+  group or others. The key and index must each have just one hard link.
 - `stackkit_blueprint_preview` binds a StackBlueprint (`blueprint_path`) to a
   local DeploymentBinding (`binding_path`) and returns the status, node and
   repairs of every choice, the access effects that need consent, the exact
@@ -178,6 +185,16 @@ Built-in read-only and diagnostic tools:
   describe the selected hosts, measured load and remaining evidence gaps.
   On a home that accepted a blueprint before, `update` compares the accepted
   version, the home's own changes and the new version per value.
+  For a gallery version pass its exact `publication_digest`. The process
+  uses the operator's own signed index and trusted key. Include the
+  publication, fork ancestry, curator, trust age and expiry in the explanation.
+  A private `retainedPublication` preserves prior attribution for notices
+  and conveys no current trust. A listing does not establish technical
+  support. Never retry a blocked gallery
+  request as an unsigned private import. If the intent was already saved,
+  explain that a pending receipt preserves the warning. Only the owner can
+  choose an independent private review of the same original document to
+  confirm an unchanged intent, as described in the [CLI guide](../CLI.md).
   Saving the result stays with `stackkit blueprint accept`.
 - `stackkit_status`, `stackkit_logs_list`, `stackkit_log_get` as HTTP calls to
   `stackkit-server` in `server` mode, only when the process-backed CLI is not

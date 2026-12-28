@@ -33,21 +33,21 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
+    "displayName": "Roundcube",
     "bundleKind": "RoundcubeWorkloadBundle",
+    "unitRef": "roundcube",
+    "templateRef": "builtin://workloads/roundcube/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "routeProtocols": [
+      "https"
+    ],
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
     ],
-    "displayName": "Roundcube",
-    "omitDescriptorComponents": true,
-    "routeProtocols": [
-      "https"
-    ],
     "routeRequired": true,
-    "templateRef": "builtin://workloads/roundcube/bundle/v1.json",
-    "templateVersion": "1.0.0",
-    "unitRef": "roundcube"
+    "allowAnyResources": true,
+    "omitDescriptorComponents": true
   },
   "route": {
     "serviceRef": "mail",

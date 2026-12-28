@@ -12,7 +12,8 @@ import (
 const LabelName = "kombify"
 
 // OpKind names one write against Home Assistant. There is no delete kind:
-// kombify removes nothing in Home Assistant on its own.
+// kombify removes nothing in Home Assistant on its own (see removeUnusedAreas
+// for the removal the person asks for).
 type OpKind string
 
 // Operation kinds, in the order a plan lists them.
@@ -162,6 +163,7 @@ func projectOnto(g Graph, snap HASnapshot, m Mapping, restore []Restore) Plan {
 	p.floors()
 	p.areas()
 	p.devices()
+	p.m.dropSupersededLinks(g)
 	p.plan.Mapping = p.m
 	return p.plan
 }
@@ -315,13 +317,9 @@ func (p *planner) areas() {
 }
 
 func (p *planner) devices() {
-	rooms := map[string]Room{}
-	for _, r := range p.g.Rooms {
-		rooms[r.ID] = r
-	}
 	for _, d := range p.g.Devices {
 		ref := haRef(d.ExternalRefs)
-		if ref == "" || d.Status != StatusActive || d.RoomID == nil {
+		if !p.m.linkedDevice(d, ref) || d.Status != StatusActive {
 			continue
 		}
 		cur, ok := p.dev[ref]
@@ -329,6 +327,9 @@ func (p *planner) devices() {
 			continue // a kombify device Home Assistant does not know: adoption handles it
 		}
 		p.m.Devices[d.ID] = ref
+		if d.RoomID == nil {
+			continue
+		}
 		if p.skipA[*d.RoomID] {
 			p.drift("device", "parent_skipped", d.ID, ref, *d.RoomID, "")
 			continue
@@ -402,19 +403,17 @@ func normLetters(s string) string {
 }
 
 // ApplyPlan executes the ops against Home Assistant and returns the updated
-// mapping. It is idempotent: an object the mapping already links to an
+// mapping. snap is the read that confirmed the installation of the plan
+// (confirmInstallation); an error therefore always means that the writes had
+// started. It is idempotent: an object the mapping already links to an
 // existing Home Assistant object is not created again, and an update repeats
 // harmlessly. On an error it returns the mapping as far as it got, so the
 // caller persists it and the next run resumes. An op whose parent floor, area
 // or room is not in Home Assistant (it was skipped or its creation failed
 // earlier) is not executed; it is returned in skipped as drift with the field
 // "parent_skipped" and never aborts the remaining ops.
-func ApplyPlan(ctx context.Context, c Registry, plan Plan) (m Mapping, skipped []Drift, err error) {
+func ApplyPlan(ctx context.Context, c Registry, snap HASnapshot, plan Plan) (m Mapping, skipped []Drift, err error) {
 	m = plan.Mapping.Clone()
-	snap, err := c.Snapshot(ctx)
-	if err != nil {
-		return m, nil, err
-	}
 	floors := map[string]bool{}
 	for _, f := range snap.Floors {
 		floors[f.FloorID] = true

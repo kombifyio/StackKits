@@ -97,23 +97,23 @@ var deviceClassPriority = map[string]int{
 	ClassOther:    0,
 }
 
-// PlanAdoption inventories and matches kombify's graph and a Home Assistant
-// snapshot (HOME-GRAPH-TARGET.md sections 6 and 8). Floors and rooms match by
-// mapping, external reference, then normalized name and alias; devices match by
-// mapping, external reference, device identity (kombify id, identifiers,
-// connections) and, for active external devices, unambiguous class-compatible
-// name. Camera, lock and alarm devices from Home Assistant are skipped unless
-// g.MirrorClasses explicitly names them. It writes nothing.
-func PlanAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool) AdoptionPlan {
+// planAdoption receives only references the caller has bound to the
+// installation in snap. A legacy mapping can offer a floor or area match in
+// a guided inventory, but is never authoritative for links or ownership.
+func planAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool, proposals Mapping) AdoptionPlan {
 	m = m.Clone()
+	m.dropSupersededLinks(g)
 	ap := AdoptionPlan{Graph: g, Snapshot: snap, Mapping: m, FirstRun: firstRun, Leading: g.LeadingSystem}
 	devClasses := indexDeviceClasses(snap.Entities)
 
-	fName := map[string]string{}
-	var fk []objK
-	for _, f := range g.Floors {
-		fName[f.ID] = f.Name
-		fk = append(fk, objK{id: f.ID, name: f.Name, ref: haRef(f.ExternalRefs)})
+	// An imported place may have been deliberately unlinked and kept.
+	// Its id alone must never reestablish a link, including after a lost
+	// mapping or when a new room now holds the same native slug.
+	refOf := func(refs []ExternalRef, proposed string) string {
+		if ref := haRef(refs); ref != "" {
+			return ref
+		}
+		return proposed
 	}
 	hfName := map[string]string{}
 	var fh []objH
@@ -121,18 +121,17 @@ func PlanAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool) AdoptionPl
 		hfName[f.FloorID] = f.Name
 		fh = append(fh, objH{id: f.FloorID, name: f.Name, aliases: f.Aliases})
 	}
+	fName := map[string]string{}
+	var fk []objK
+	for _, f := range g.Floors {
+		fName[f.ID] = f.Name
+		fk = append(fk, objK{id: f.ID, name: f.Name, ref: refOf(f.ExternalRefs, proposals.Floors[f.ID]),
+			replaced: m.replacedDuringAdoption(m.Floors, f.ID)})
+	}
 	fr := matchObjects(fk, fh, m.Floors, firstRun, true)
 	ap.collect("floor", fr, fName, hfName)
 	floorPair := pairMap(fr.pairs)
 
-	rName := map[string]string{}
-	var rk []objK
-	roomByID := map[string]Room{}
-	for _, r := range g.Rooms {
-		rName[r.ID] = r.Name
-		roomByID[r.ID] = r
-		rk = append(rk, objK{id: r.ID, name: r.Name, aliases: r.Aliases, ref: haRef(r.ExternalRefs)})
-	}
 	haArea := map[string]HAArea{}
 	harName := map[string]string{}
 	var rh []objH
@@ -140,6 +139,15 @@ func PlanAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool) AdoptionPl
 		haArea[a.AreaID] = a
 		harName[a.AreaID] = a.Name
 		rh = append(rh, objH{id: a.AreaID, name: a.Name, aliases: a.Aliases})
+	}
+	rName := map[string]string{}
+	var rk []objK
+	roomByID := map[string]Room{}
+	for _, r := range g.Rooms {
+		rName[r.ID] = r.Name
+		roomByID[r.ID] = r
+		rk = append(rk, objK{id: r.ID, name: r.Name, aliases: r.Aliases, ref: refOf(r.ExternalRefs, proposals.Areas[r.ID]),
+			replaced: m.replacedDuringAdoption(m.Areas, r.ID)})
 	}
 	rr := matchObjects(rk, rh, m.Areas, firstRun, true)
 	ap.collect("room", rr, rName, harName)
@@ -175,7 +183,7 @@ func PlanAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool) AdoptionPl
 		haDev[d.ID] = d
 		hdName[d.ID] = d.DisplayName()
 	}
-	dr := matchDevices(g, snap, m.Devices, devClasses, firstRun)
+	dr := matchDevices(g, snap, m, devClasses, firstRun)
 	ap.collect("device", dr, dName, hdName)
 	for _, p := range dr.pairs {
 		d, hd := devByID[p[0]], haDev[p[1]]

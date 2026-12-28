@@ -27,6 +27,10 @@ type HouseholdProjection struct {
 	Revision uint64
 	Action   string
 	User     HouseholdUserSpec
+	// PasskeyReset is set on an add for a member who lost their phone. It is
+	// not part of the generation's effect: the Owner asks again later under the
+	// same generation, and PasskeyReset.Request keeps the two apart.
+	PasskeyReset *HouseholdPasskeyReset
 }
 
 type householdProjectionState struct {
@@ -65,6 +69,9 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 		!householdProjectionUsername.MatchString(request.User.Username) ||
 		(request.Action != "add" && request.Action != "remove") {
 		return HouseholdUser{}, errors.New("localowner: invalid household projection identity")
+	}
+	if !request.PasskeyReset.validFor(request.Action) {
+		return HouseholdUser{}, errors.New("localowner: invalid household passkey reset")
 	}
 	access, err := normalizeHouseholdAccess(request.User.Access)
 	if err != nil {
@@ -295,12 +302,18 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 				return HouseholdUser{}, errors.New("localowner: household bound-subject grant readback failed")
 			}
 		}
+		if request.PasskeyReset != nil {
+			if err := s.resetProjectedPasskey(ctx, client, user.ID, *request.PasskeyReset); err != nil {
+				return HouseholdUser{}, err
+			}
+		}
 		// Every enrollment operation addresses this UUID too. Both a new
 		// pending account and a migrated account need a fresh transient link.
 		member, err = s.projectedSubjectEnrollment(ctx, client, *user, request.User.ApproveExpiredReissue)
 		if err != nil {
 			return HouseholdUser{}, err
 		}
+		member.PasskeyReset = request.PasskeyReset != nil
 	}
 	state.Applied = true
 	if err := persist(); err != nil {

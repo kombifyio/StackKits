@@ -87,7 +87,7 @@ func newHomeGraphAdoptCommand(dependencies *homeAssistantConnectorDependencies) 
 	command.Flags().StringVar(&workload, "workload", "", "Exact local workload; only smart-home is admitted")
 	command.Flags().StringVar(&requestFile, "request-file", "", "Workspace-relative private metadata-only connector ensure request JSON; never contains credentials")
 	command.Flags().StringVar(&operationID, "operation-id", "", "Exact stable connector setup operation identity")
-	command.Flags().StringVar(&adoptionFile, "adoption-file", "", "Workspace-relative private stackkit.home-graph-adoption-request/v1 JSON (at most 512 KiB)")
+	command.Flags().StringVar(&adoptionFile, "adoption-file", "", "Workspace-relative private stackkit.home-graph-adoption-request/v2 JSON (at most 512 KiB)")
 	command.Flags().BoolVar(&outputJSON, "json", false, "Emit the stackkit.home-graph-adoption-result/v1 result")
 	return command
 }
@@ -106,25 +106,51 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 	defer func() { _ = ha.Close() }()
 	now := time.Now()
 	var backupErr error
+	var previousMapping string
 	result, next, runErr := homegraph.RunAdoption(ctx, ha, request, mapping, now, func(snap homegraph.HASnapshot) (homegraph.AdoptionBackup, error) {
+		// An adoption that takes the place of links made in another (or an
+		// unrecorded) installation keeps a copy of them beside the backup.
+		if mapping.Replaces(snap.Installation, request.Graph.SpaceID) {
+			previousMapping, backupErr = saveHomeGraphReplacedMapping(workspace, mapping, now)
+			if backupErr != nil {
+				return homegraph.AdoptionBackup{}, backupErr
+			}
+		}
 		ref, err := saveHomeGraphRegistryBackup(workspace, snap, now)
 		backupErr = err
 		return ref, err
 	})
 	switch {
 	case backupErr != nil:
-		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphBackupFailed, message: "the Home Assistant registry backup could not be written; nothing was changed", guidance: "Free space in the node workspace and apply the plan again.", retry: true}
+		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphBackupFailed, message: "the backup before the adoption could not be written; nothing was changed", guidance: "Free space in the node workspace and apply the plan again.", retry: true}
+	case errors.Is(runErr, homegraph.ErrInstallationUnproven):
+		return homegraph.AdoptionResult{}, homeGraphUnprovenFailure()
+	case errors.Is(runErr, homegraph.ErrInstallationChanged):
+		return homegraph.AdoptionResult{}, homeGraphChangedFailure()
 	case errors.Is(runErr, homegraph.ErrAdoptionStale):
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphAdoptionStale, message: "Home Assistant or the home graph changed since the inventory; nothing was changed", guidance: "Run the inventory again and confirm the new plan."}
 	case errors.Is(runErr, homegraph.ErrAdoptionUndecided):
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphInvalid, message: "every conflict needs a decision, or one side for all", guidance: "Decide each conflict or choose one side for all and apply again."}
 	}
+	var withdrawalErr error
+	if runErr == nil && request.Mode == homegraph.AdoptionApply && next.Adoption != nil {
+		next.Adoption.PreviousMapping = previousMapping
+		withdrawalErr = withdrawHomeGraphVoice(workspace, mapping.SpaceID)
+		if next.SpaceID != mapping.SpaceID {
+			withdrawalErr = errors.Join(withdrawalErr, withdrawHomeGraphVoice(workspace, next.SpaceID))
+		}
+	}
 	// An inventory records the pending adoption; an apply records the links
-	// made so far even when it failed part-way, so the next run resumes.
+	// made so far even when it failed part-way, so the next run resumes. Until
+	// an apply for another installation completed, next is the stored mapping.
 	if request.Mode != homegraph.AdoptionNetwork && (runErr == nil || request.Mode == homegraph.AdoptionApply) {
 		if saveErr := saveHomeGraphMapping(workspace, next); saveErr != nil && runErr == nil {
 			runErr = saveErr
 		}
+	}
+	// Persist the consumed confirmation even if the voice file is unreadable.
+	if runErr == nil && withdrawalErr != nil {
+		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphApplyFailed, message: "the adoption finished but the old voice permissions could not be withdrawn", guidance: "Check the node voice snapshot permissions and review a new inventory before confirming again."}
 	}
 	if runErr != nil {
 		if request.Mode == homegraph.AdoptionInventory || request.Mode == homegraph.AdoptionNetwork {
@@ -142,22 +168,42 @@ func saveHomeGraphRegistryBackup(workspace string, snap homegraph.HASnapshot, no
 	if err != nil {
 		return homegraph.AdoptionBackup{}, err
 	}
-	root, err := confinedfs.Open(workspace)
+	file, err := writeHomeGraphBackup(workspace, "ha-registry", data, now)
 	if err != nil {
 		return homegraph.AdoptionBackup{}, err
+	}
+	return homegraph.AdoptionBackup{File: file, TakenAt: now.UTC().Format(time.RFC3339), Floors: len(snap.Floors), Areas: len(snap.Areas), Labels: len(snap.Labels), Devices: len(snap.Devices)}, nil
+}
+
+// saveHomeGraphReplacedMapping keeps the mapping an adoption is about to
+// replace.
+func saveHomeGraphReplacedMapping(workspace string, mapping homegraph.Mapping, now time.Time) (string, error) {
+	data, err := mapping.Marshal()
+	if err != nil {
+		return "", err
+	}
+	return writeHomeGraphBackup(workspace, "home-graph-mapping", data, now)
+}
+
+// writeHomeGraphBackup writes one new file (mode 0600) into the backup folder
+// and returns its workspace-relative name.
+func writeHomeGraphBackup(workspace, name string, data []byte, now time.Time) (string, error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return "", err
 	}
 	defer root.Close()
 	tx, err := root.BeginTransaction()
 	if err != nil {
-		return homegraph.AdoptionBackup{}, err
+		return "", err
 	}
 	defer tx.Close()
 	if err := tx.MkdirAll(homeGraphBackupDir, 0o700); err != nil {
-		return homegraph.AdoptionBackup{}, err
+		return "", err
 	}
-	file := fmt.Sprintf("%s/ha-registry-%s-%d.json", homeGraphBackupDir, now.UTC().Format("20060102T150405Z"), os.Getpid())
+	file := fmt.Sprintf("%s/%s-%s-%d.json", homeGraphBackupDir, name, now.UTC().Format("20060102T150405Z"), os.Getpid())
 	if err := tx.WriteFileExclusive(file, data, 0o600); err != nil {
-		return homegraph.AdoptionBackup{}, err
+		return "", err
 	}
-	return homegraph.AdoptionBackup{File: file, TakenAt: now.UTC().Format(time.RFC3339), Floors: len(snap.Floors), Areas: len(snap.Areas), Labels: len(snap.Labels), Devices: len(snap.Devices)}, nil
+	return file, nil
 }

@@ -75,7 +75,7 @@ func buildEcosystemReport(ecosystem string, snap *haSnapshot, loxone *LoxoneDire
 		}
 		haEntries := []SmartHomeIntegrationEntry{}
 		haFlows := []SmartHomeIntegrationFlowSummary{}
-		haNote := "Home Assistant Core 2026.9.4 ships no built-in `loxone` integration; StackKits preserves the direct read-only Miniserver `LoxAPP3.json` import and never installs unverified HACS/custom integrations."
+		haNote := "Home Assistant Core 2026.9.4 ships no built-in `loxone` integration; StackKits reads the Miniserver `LoxAPP3.json` directly and read-only and never installs unverified HACS/custom integrations."
 		haPathStatus := "unavailable_in_ha_core"
 		if snap != nil {
 			haEntries = entriesSlice(snap.entries["loxone"])
@@ -103,7 +103,7 @@ func buildEcosystemReport(ecosystem string, snap *haSnapshot, loxone *LoxoneDire
 		if directStatus != "direct_ready" {
 			nextSteps = append(nextSteps, "Place the private Miniserver access document at `.stackkit/loxone-credential.json` (mode 0600) with HTTPS `baseUrl`, read-only `user`, `password`, and optional `caPem`.")
 		}
-		nextSteps = append(nextSteps, "Import rooms and controls read-only into the household Home Graph with `stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file <home-graph.json> --json`.")
+		nextSteps = append(nextSteps, "To use Loxone rooms in a kombify household, connect the Miniserver on the home server; its rooms appear in the household and are matched there.")
 		return SmartHomeIntegrationReport{
 			Ecosystem:     EcosystemLoxone,
 			DisplayName:   "Loxone Miniserver",
@@ -115,7 +115,7 @@ func buildEcosystemReport(ecosystem string, snap *haSnapshot, loxone *LoxoneDire
 			Paths: []SmartHomeIntegrationPathStatus{
 				{
 					ID:                     PathLoxoneDirectImport,
-					DisplayName:            "Direct Loxone Miniserver Structure Import (LoxAPP3.json, read-only)",
+					DisplayName:            "Direct Loxone Miniserver Structure Read (LoxAPP3.json, read-only)",
 					Mediation:              "direct-read-only",
 					Direction:              "read-only-import",
 					Status:                 directStatus,
@@ -125,7 +125,7 @@ func buildEcosystemReport(ecosystem string, snap *haSnapshot, loxone *LoxoneDire
 					LocalNetworkDependency: true,
 					CloudDependency:        false,
 					Notes: []string{
-						"Preserves existing `stackkit setup loxone-import` direct read-only HTTPS import of `/data/LoxAPP3.json`.",
+						"Reads `/data/LoxAPP3.json` directly over HTTPS, read-only, and counts rooms and controls.",
 						"Miniserver configuration stays owned by Loxone Config; StackKits never writes to a Miniserver.",
 					},
 				},
@@ -147,7 +147,7 @@ func buildEcosystemReport(ecosystem string, snap *haSnapshot, loxone *LoxoneDire
 			LoxoneDirect: loxone,
 			ExternalLimitations: []string{
 				"Home Assistant Core includes no official built-in Loxone integration; community integrations (such as PyLoxone/HACS) are not bundled or auto-installed by StackKits.",
-				"Loxone Miniserver structure import (`LoxAPP3.json`) is strictly read-only; configuration changes belong to Loxone Config.",
+				"Reading the Loxone Miniserver structure file (`LoxAPP3.json`) is strictly read-only; configuration changes belong to Loxone Config.",
 				"Loxone has no floor model; floors remain managed in kombify.",
 			},
 			NextSteps: nextSteps,

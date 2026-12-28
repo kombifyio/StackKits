@@ -1,6 +1,6 @@
 ---
 name: smart-home-ecosystem-integrations
-description: Inspect and configure SmartThings, KNX, Google Home, HomeKit and Matter on the selected Home Assistant Container, or import a Loxone Miniserver structure read-only.
+description: Inspect and configure SmartThings, KNX, Google Home, HomeKit and Matter on the selected Home Assistant Container, or read a Loxone Miniserver structure read-only.
 ---
 
 # Smart home integrations
@@ -25,9 +25,8 @@ For standalone owner access, substitute
 `--credentials-file .stackkit/setup/home-assistant-owner.json` for both
 connector flags. For direct Loxone inspection without Home Assistant, run
 `stackkit setup smart-home-integrations inspect --ecosystem loxone --json`
-(add `--probe-loxone` for an explicit read-only `/data/LoxAPP3.json` check)
-or `stackkit setup loxone-import`.
-The Miniserver structure import is read-only. Keep custom integrations,
+(add `--probe-loxone` for an explicit read-only `/data/LoxAPP3.json` check).
+Reading the Miniserver structure is read-only. Keep custom integrations,
 existing graphs and user assignments intact.
 
 Choose one request below and save it under the applied workspace as

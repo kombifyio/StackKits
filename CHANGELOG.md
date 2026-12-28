@@ -903,6 +903,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.33 (2026-12-28)
+
+### Fixed
+
+* **release:** publish only the current StackKits version and qualify its own bytes
+
+## 0.72.32 (2026-12-28)
+
+### Fixed
+
+* **website:** show only the newest release as install target and support basis
+* **installer:** install and upgrade only to the newest regular release
+
+## 0.72.31 (2026-12-28)
+
+### Fixed
+
+* **home-graph:** bind projections and queued actions to the adopted installation
+
+## 0.72.30 (2026-12-28)
+
+### Added
+
+* **identity:** guided home sign-in for members and passkey reset on request
+
+### Fixed
+
+* **stackkits:** keep gVisor APT inputs readable under a restrictive umask
+
+## 0.72.29 (2026-12-28)
+
+### Added
+
+* **wizard:** adult, child or guest when choosing apps for a person
+* **identity:** a waiting person tells the Owner with one tap
+
+## 0.72.28 (2026-12-28)
+
+### Added
+
+* **stackkits:** verify signed homelab configurations before accepting them
+
+### Fixed
+
+* **cli:** a refused plan names the release that wrote it and the way on
+
+## 0.72.27 (2026-12-28)
+
+### Added
+
+* **home-graph:** list and remove areas no room uses any more
+
+### Fixed
+
+* **stackkits:** keep shared homelab files readable across application updates
+
 ## 0.72.26 (2026-12-28)
 
 ### Added

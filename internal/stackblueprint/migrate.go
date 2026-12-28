@@ -39,22 +39,63 @@ type Retirement struct {
 	Workload, Alternative, Substitute string
 }
 
-// These catalogs share the portable choices of this release. Even a
-// no-op migration has an explicit supported range. A later change of facts
-// must add its translation to the table in the same release.
-var releaseMigrations = []Migration{{From: []string{
-	"sha256:cb370e943b3df298499086ee2b0489c13198960c9fb16344c150602b11125fd7", // through 0.72.4
-	"sha256:ea5044a8c9a6eb6a8d63828b185f4f201009bd007350e86f133c57503ce0484a", // 0.72.5
-	"sha256:c8952955bac63e928a573206612e3ea9504d7644ff55df24ebaa083c7a4526d3", // 0.72.6–0.72.7
-	"sha256:3a1657b2d3c821259323f44ffcfaf36a7347178cdd810f1123e6a0991b8a56a4", // public projection before named profiles
-	// Adding the planned Property intent and Paperwork profile changed
-	// the picker digest. All earlier profiles and installable choices
-	// are unchanged in their respective projections.
-	"sha256:bcfefd854a2687c3d3640db57cdd0badc636684985b310c3fd181836ae99f44d", // 0.72.8–0.72.12
-	"sha256:8beab469a555046da6713e012f2b83e8f385f352ac3eb5b4974ed098a6322fbd", // corresponding public projection
-}}}
+// The two projections differ in the automation choices they offer. Files
+// using their shared vocabulary can cross that boundary after full group
+// validation. A new destination must review its incoming migrations, never
+// silently inherit today's no-op translations.
+func releaseMigrations(current string) []Migration {
+	const (
+		full   = "sha256:4aec4e25de8ebb4c88cfb5bb53e39e84047d2628b4a1f0c9644c7697687a6118"
+		public = "sha256:771f9b2c8648d0dcfd5270f56c1ac06399e001eb3f261873a46a4a433976be40"
+	)
+	var other string
+	switch current {
+	case full:
+		other = public
+	case public:
+		other = full
+	default:
+		return nil
+	}
+	return []Migration{{From: []string{
+		other,
+		"sha256:cb370e943b3df298499086ee2b0489c13198960c9fb16344c150602b11125fd7", // through 0.72.4
+		"sha256:d4b0f7fdc133beba39622e38178a4d80d60195bc2fc0fd1b4d29e6bd4ae87db1", // public 0.72.2 export
+		"sha256:ea5044a8c9a6eb6a8d63828b185f4f201009bd007350e86f133c57503ce0484a", // 0.72.5
+		"sha256:c8952955bac63e928a573206612e3ea9504d7644ff55df24ebaa083c7a4526d3", // 0.72.6–0.72.7
+		"sha256:3a1657b2d3c821259323f44ffcfaf36a7347178cdd810f1123e6a0991b8a56a4", // public projection before named profiles
+		// Adding the planned Property intent and Paperwork profile changed
+		// the picker digest. All earlier profiles and installable choices
+		// are unchanged in their respective projections.
+		"sha256:bcfefd854a2687c3d3640db57cdd0badc636684985b310c3fd181836ae99f44d", // 0.72.8–0.72.12
+		"sha256:8beab469a555046da6713e012f2b83e8f385f352ac3eb5b4974ed098a6322fbd", // corresponding public projection
+		// These releases used the complete execution catalog as part of the
+		// portable identity. Provider and image changes left the choices intact.
+		// Recheck every submitted group against the recipient's own projection.
+		"sha256:3c880f0839a85d1b4ab21996b269381560d4e8bea10a6a64e481650c0126ee47", // 0.72.13–0.72.16
+		"sha256:5e6bd04560a913c5199cc7bf5e90d8e331f51f2bfa63f8d42847725061583985", // corresponding public projection
+		"sha256:b02bb6e92d2541de1a354ba150b13a1d9992386e51d118f3bdc10f6b7b928dfe", // 0.72.17–0.72.21
+		"sha256:5a0352da83f4696117526f61c56eb0deb36e79a701bbacc6f6699f84bade7ecb", // signed public 0.72.18
+		"sha256:2450a04db3e5ee0ddd92b995a55dec4228bfc956e4bb4a407731a3d4e9abf7f4", // from 0.72.22 before the split
+		"sha256:a91f1a2808871cee5285d1950494078c01fa6fbc4f66f4b7e4a9856d2c8ec163", // corresponding public projection
+	}}}
+}
 
 var catalogDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
+// VerifyCatalogMigrations checks the actual embedded projection during
+// contract proof. Both the full and public packages must have a reviewed
+// reading range, even when only one projection gained a new choice.
+func VerifyCatalogMigrations(release string) error {
+	p, err := NewPreviewer(release)
+	if err != nil {
+		return err
+	}
+	if len(p.migrations) == 0 {
+		return fmt.Errorf("review blueprint migrations for the new portable catalog %s", p.digest)
+	}
+	return nil
+}
 
 // WithMigrations returns a previewer with the given table. It refuses a table
 // that leaves the reading of any document open.

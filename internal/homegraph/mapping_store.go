@@ -5,17 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 )
 
-// MappingSchema identifies the stored mapping document.
-const MappingSchema = "kombify.home_graph.mapping.v1"
+// An older CLI must refuse a bound file rather than ignore its installation
+// and overwrite its links. Legacy mappings are only proposals for adoption.
+const (
+	legacyMappingSchema = "kombify.home_graph.mapping.v1"
+	MappingSchema       = "kombify.home_graph.mapping.v2"
+)
 
 // Mapping ties kombify ids to Home Assistant ids. The node agent persists it;
 // it holds no secret.
 type Mapping struct {
 	Schema string `json:"schema"`
+	// Installation names the Home Assistant installation every link below
+	// belongs to. Empty in a document written before installations were
+	// proven: its links then count for no installation until the person
+	// confirms an adoption.
+	Installation string `json:"installation,omitempty"`
 	// LabelID is the Home Assistant id of the label "kombify".
 	LabelID string `json:"label_id,omitempty"`
 	// Floors, Areas and Devices map a kombify floor, room and device id to the
@@ -31,6 +41,26 @@ type Mapping struct {
 	// successful write or comparison; it tells a change made in kombify from a
 	// change made in Home Assistant.
 	Synced map[string]string `json:"synced"`
+	// SpaceID scopes links to one household. MinRevision also fences delayed
+	// commands from before an adoption, even if the person later returns.
+	SpaceID        string `json:"space_id,omitempty"`
+	MinRevision    int64  `json:"min_revision,omitempty"`
+	TargetRequired bool   `json:"target_required,omitempty"`
+	// PendingCommit is the last confirmation consumed by this node until
+	// Cloud returns its digest. A fresh preview can recover a lost
+	// response without admitting the old confirmation or an old sync.
+	PendingCommit string `json:"pending_commit,omitempty"`
+	// Remember which side lost an object until Cloud commits the plan.
+	// A deleted HA slug may have been reassigned during the same apply.
+	PendingRemoved map[string]pendingRemoval `json:"pending_removed,omitempty"`
+	// New imports are absent from Cloud after a lost response. Other
+	// missing ids were deleted in Cloud and still require a decision.
+	PendingImports map[string]string `json:"pending_imports,omitempty"`
+	// A later match cannot promote an unproven device at MinRevision.
+	// An absent or disabled registry device separately loses playback,
+	// without losing its confirmed link for room projection.
+	LinkHeld  map[string]bool `json:"link_held,omitempty"`
+	VoiceHeld map[string]bool `json:"voice_held,omitempty"`
 	// Adoption is the adoption state of this Home Assistant; nil when kombify
 	// projected onto it without an adoption (a new Home Assistant).
 	Adoption *AdoptionRecord `json:"adoption,omitempty"`
@@ -38,6 +68,9 @@ type Mapping struct {
 
 func (m *Mapping) normalize() {
 	m.Schema = MappingSchema
+	if m.Installation == "" {
+		m.Schema = legacyMappingSchema
+	}
 	if m.Floors == nil {
 		m.Floors = map[string]string{}
 	}
@@ -57,7 +90,7 @@ func (m *Mapping) normalize() {
 
 // Clone returns a deep copy.
 func (m Mapping) Clone() Mapping {
-	c := Mapping{LabelID: m.LabelID}
+	c := m
 	c.Floors = cloneMap(m.Floors)
 	c.Areas = cloneMap(m.Areas)
 	c.Devices = cloneMap(m.Devices)
@@ -66,6 +99,10 @@ func (m Mapping) Clone() Mapping {
 	for k, v := range m.Created {
 		c.Created[k] = v
 	}
+	c.PendingRemoved = maps.Clone(m.PendingRemoved)
+	c.PendingImports = maps.Clone(m.PendingImports)
+	c.VoiceHeld = maps.Clone(m.VoiceHeld)
+	c.LinkHeld = maps.Clone(m.LinkHeld)
 	if m.Adoption != nil {
 		a := *m.Adoption
 		c.Adoption = &a
@@ -88,7 +125,20 @@ func ParseMapping(b []byte) (Mapping, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return Mapping{}, fmt.Errorf("homegraph: decode mapping: %w", err)
 	}
-	if m.Schema != "" && m.Schema != MappingSchema {
+	switch m.Schema {
+	case "", legacyMappingSchema:
+		m.Installation = ""
+		m.SpaceID, m.MinRevision, m.TargetRequired = "", 0, false
+		m.PendingCommit = ""
+		m.PendingRemoved = nil
+		m.PendingImports = nil
+		m.LinkHeld = nil
+		m.VoiceHeld = nil
+	case MappingSchema:
+		if !m.hasScope() {
+			return Mapping{}, ErrInstallationUnproven
+		}
+	default:
 		return Mapping{}, fmt.Errorf("homegraph: unknown mapping schema %q", m.Schema)
 	}
 	m.normalize()
@@ -97,6 +147,9 @@ func ParseMapping(b []byte) (Mapping, error) {
 
 // Marshal encodes the mapping document.
 func (m Mapping) Marshal() ([]byte, error) {
+	if m.Installation != "" && !m.hasScope() {
+		return nil, ErrInstallationUnproven
+	}
 	m.normalize()
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

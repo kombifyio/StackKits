@@ -29,6 +29,8 @@ The host diagnostics check:
   • Cgroup version
 
 Published evidence comes from automated lifecycle receipts bound to a release.
+It counts only for that release: evidence of another release is shown as
+unverified for the installed one.
 Host diagnostics do not certify, rank, recommend, or price any server provider.`,
 	Example: `  # Check the published OS and hypervisor evidence and the host container prerequisites
   stackkit compat`,
@@ -42,7 +44,7 @@ func runCompat(cmd *cobra.Command, args []string) error {
 	fmt.Println(bold("StackKits OS Compatibility"))
 	fmt.Println()
 	printCurrentOSEvidence()
-	printRecommendedRelease()
+	printNewestRelease()
 
 	fmt.Println()
 	fmt.Println(bold("Host Conformance Diagnostics"))
@@ -127,7 +129,8 @@ func printCurrentOSEvidence() {
 	}
 
 	if row, ok := findCompatOSEvidence(matrix, identity); ok {
-		fmt.Printf("  Published evidence:   %s (%s)%s\n", compatEvidenceStatus(row.Grade), matrix.StackKitsVersion, compatEvidenceNote(row.osMatrixEvidence))
+		evidence := installedCompatEvidence(row.osMatrixEvidence, matrix.StackKitsVersion)
+		fmt.Printf("  Published evidence:   %s (%s)%s\n", compatEvidenceStatus(evidence.Grade), matrix.StackKitsVersion, compatEvidenceNote(evidence, matrix.StackKitsVersion))
 	} else {
 		fmt.Printf("  Published evidence:   %s — no exact OS family/distribution/version row\n", yellow("unverified"))
 	}
@@ -136,7 +139,8 @@ func printCurrentOSEvidence() {
 		fmt.Printf("  Hypervisor host:      %s\n", hypervisorHost)
 		fmt.Println("  StackKits run in a guest VM on this hypervisor, not on the host itself.")
 		if row, ok := findCompatHypervisorRow(matrix, hypervisorHost); ok {
-			fmt.Printf("  Hypervisor rollout:   %s (%s)%s\n", compatEvidenceStatus(row.Grade), matrix.StackKitsVersion, compatEvidenceNote(row.osMatrixEvidence))
+			evidence := installedCompatEvidence(row.osMatrixEvidence, matrix.StackKitsVersion)
+			fmt.Printf("  Hypervisor rollout:   %s (%s)%s\n", compatEvidenceStatus(evidence.Grade), matrix.StackKitsVersion, compatEvidenceNote(evidence, matrix.StackKitsVersion))
 			if row.Rollout != "" {
 				fmt.Printf("  How:                  %s\n", row.Rollout)
 			}
@@ -144,7 +148,20 @@ func printCurrentOSEvidence() {
 	}
 }
 
-func compatEvidenceNote(evidence osMatrixEvidence) string {
+// installedCompatEvidence withholds a passing grade that another release earned:
+// evidence supports only the release it was recorded on.
+func installedCompatEvidence(evidence osMatrixEvidence, provenOn string) osMatrixEvidence {
+	if provenOn != installedReleaseTag() && (evidence.Grade == "supported" || evidence.Grade == "preview") {
+		evidence.Grade = "unverified"
+		evidence.ReasonCodes = nil
+	}
+	return evidence
+}
+
+func compatEvidenceNote(evidence osMatrixEvidence, provenOn string) string {
+	if evidence.Grade == "unverified" && len(evidence.ReasonCodes) == 0 && provenOn != installedReleaseTag() {
+		return " — recorded on another release, not on the installed " + installedReleaseName()
+	}
 	if evidence.Grade == "supported" || len(evidence.ReasonCodes) == 0 {
 		return ""
 	}

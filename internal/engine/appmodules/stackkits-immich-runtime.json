@@ -36,14 +36,12 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "admitsEarlierContract": true,
-    "allowAnyResources": true,
-    "bundleKind": "ImmichWorkloadBundle",
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
     "displayName": "Immich",
+    "bundleKind": "ImmichWorkloadBundle",
+    "unitRef": "immich-server",
+    "templateRef": "builtin://workloads/immich/bundle/v2.json",
+    "templateVersion": "3.4.0",
+    "admitsEarlierContract": true,
     "healthPin": {
       "port": 2283,
       "path": "/api/server/ping",
@@ -54,9 +52,11 @@
       "http",
       "https"
     ],
-    "templateRef": "builtin://workloads/immich/bundle/v2.json",
-    "templateVersion": "3.4.0",
-    "unitRef": "immich-server"
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "allowAnyResources": true
   },
   "route": {
     "serviceRef": "photos",

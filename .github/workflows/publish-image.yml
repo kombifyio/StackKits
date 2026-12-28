@@ -11,8 +11,10 @@ on:
         type: string
 
 concurrency:
-  group: public-release-image-${{ github.event.release.tag_name || inputs.tag }}
+  # The latest image tag is shared across release versions.
+  group: public-release-image
   cancel-in-progress: false
+  queue: max
 
 permissions:
   attestations: write
@@ -59,8 +61,8 @@ jobs:
           commit="$(git rev-parse HEAD)"
           build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           stable_args=()
-          held="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
-          if [[ "$TAG" != *-* && "$held" = false ]]; then stable_args+=(--tag "${IMAGE}:latest"); fi
+          current="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          if [[ "$TAG" = "$current" && "$TAG" != *-* ]]; then stable_args+=(--tag "${IMAGE}:latest"); fi
           docker buildx build \
             --push \
             --build-arg "VERSION=${version}" \

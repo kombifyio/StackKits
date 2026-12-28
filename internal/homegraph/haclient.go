@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,7 @@ type HAEntity struct {
 	DisabledBy *string `json:"disabled_by,omitempty"`
 	EntityID   string  `json:"entity_id"`
 	DeviceID   *string `json:"device_id"`
+	AreaID     *string `json:"area_id,omitempty"`
 }
 
 // DisplayName is the name the person sees in Home Assistant.
@@ -80,6 +82,12 @@ func (d HADevice) DisplayName() string {
 // HASnapshot is one read of the five registries (floor, area, label, device
 // and entity).
 type HASnapshot struct {
+	// Installation names the Home Assistant the registries were read from, over
+	// the same connection; empty when it did not prove one, and then nothing
+	// may be written (installation.go). It is part of the adoption plan digest,
+	// so a plan confirmed for one installation is stale on another.
+	Installation string `json:",omitempty"`
+
 	Floors   []HAFloor
 	Areas    []HAArea
 	Labels   []HALabel
@@ -95,6 +103,7 @@ type Registry interface {
 	UpdateFloor(ctx context.Context, id string, name *string, level *int) error
 	CreateArea(ctx context.Context, name string, floorID *string, labels []string) (HAArea, error)
 	UpdateArea(ctx context.Context, id string, set AreaUpdate) error
+	DeleteArea(ctx context.Context, id string) error
 	CreateLabel(ctx context.Context, name string) (HALabel, error)
 	SetDeviceArea(ctx context.Context, deviceID, areaID string) error
 }
@@ -128,6 +137,14 @@ type haMessage struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+// commandRefusal is Home Assistant's own answer that it did not run a command;
+// the connection stays usable.
+type commandRefusal struct{ typ, code, message string }
+
+func (e *commandRefusal) Error() string {
+	return fmt.Sprintf("homegraph: %s failed: %s %s", e.typ, e.code, e.message)
 }
 
 // NewClient connects to the Home Assistant WebSocket API at origin (the
@@ -251,12 +268,15 @@ func (c *Client) Call(ctx context.Context, typ string, params map[string]any, ou
 		if m.ID != id || m.Type != "result" {
 			continue
 		}
-		if m.Success != nil && !*m.Success {
+		if m.Success == nil {
+			return fmt.Errorf("homegraph: %s has no success status", typ)
+		}
+		if !*m.Success {
 			code, msg := "unknown", ""
 			if m.Error != nil {
 				code, msg = m.Error.Code, m.Error.Message
 			}
-			return c.redact(fmt.Errorf("homegraph: %s failed: %s %s", typ, code, msg))
+			return c.redact(&commandRefusal{typ: typ, code: code, message: msg})
 		}
 		if out == nil || len(m.Result) == 0 || string(m.Result) == "null" {
 			return nil
@@ -268,8 +288,40 @@ func (c *Client) Call(ctx context.Context, typ string, params map[string]any, ou
 	}
 }
 
-// Snapshot reads the floor, area, label, device and entity registries.
+// installationID is the name of a Home Assistant installation: a digest of its
+// instance ID, never the ID itself.
+var installationID = regexp.MustCompile(`^home-assistant-[0-9a-f]{32}$`)
+
+// installation asks the StackKits integration in Home Assistant which
+// installation this connection reaches. A Home Assistant that does not run the
+// integration or an older copy of it refuses the command, and an answer of
+// another shape proves nothing; both yield "" and never fail the read.
+func (c *Client) installation(ctx context.Context) (string, error) {
+	var raw json.RawMessage
+	err := c.Call(ctx, "stackkits/installation", nil, &raw)
+	var refusal *commandRefusal
+	if errors.As(err, &refusal) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var answer struct {
+		Installation string `json:"installation"`
+	}
+	if json.Unmarshal(raw, &answer) != nil || !installationID.MatchString(answer.Installation) {
+		return "", nil
+	}
+	return answer.Installation, nil
+}
+
+// Snapshot reads the floor, area, label, device and entity registries and the
+// installation they belong to.
 func (c *Client) Snapshot(ctx context.Context) (HASnapshot, error) {
+	before, err := c.installation(ctx)
+	if err != nil {
+		return HASnapshot{}, err
+	}
 	var s HASnapshot
 	for _, q := range []struct {
 		typ string
@@ -285,6 +337,17 @@ func (c *Client) Snapshot(ctx context.Context) (HASnapshot, error) {
 			return HASnapshot{}, err
 		}
 	}
+	installation, err := c.installation(ctx)
+	if err != nil {
+		return HASnapshot{}, err
+	}
+	if before != installation {
+		return HASnapshot{}, ErrInstallationChanged
+	}
+	if s.Floors == nil || s.Areas == nil || s.Labels == nil || s.Devices == nil || s.Entities == nil {
+		return HASnapshot{}, errors.New("homegraph: incomplete Home Assistant registry response")
+	}
+	s.Installation = installation
 	return s, nil
 }
 
@@ -340,6 +403,11 @@ func (c *Client) UpdateArea(ctx context.Context, id string, u AreaUpdate) error 
 		p["labels"] = labels
 	}
 	return c.Call(ctx, "config/area_registry/update", p, nil)
+}
+
+// DeleteArea removes an area.
+func (c *Client) DeleteArea(ctx context.Context, id string) error {
+	return c.Call(ctx, "config/area_registry/delete", map[string]any{"area_id": id}, nil)
 }
 
 // CreateLabel creates a label.

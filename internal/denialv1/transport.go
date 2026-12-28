@@ -6,6 +6,10 @@ import (
 	"slices"
 )
 
+// errorToken is the wire word both the HTTP alias field and the stream frame
+// type use.
+const errorToken = "error"
+
 // Parse accepts the canonical envelope and the three running representations
 // declared in workspace client-error-transport.v1.schema.json. Aliases are
 // validated as their named transport, never admitted as canonical extensions.
@@ -17,15 +21,15 @@ func Parse(data []byte) (Envelope, error) {
 	if _, stream := fields["denial"]; stream {
 		return parseStream(data)
 	}
-	if raw, http := fields["error"]; http {
+	if raw, http := fields[errorToken]; http {
 		aliases := map[string]json.RawMessage{}
-		keys := []string{"error", "resetAt", "alternatives"}
+		keys := []string{errorToken, "resetAt", "alternatives"}
 		if raw = bytes.TrimSpace(raw); len(raw) > 0 && raw[0] == '"' {
-			keys = []string{"error", "reason", "service", "source", "bucket"}
+			keys = []string{errorToken, "reason", "service", "source", "bucket"}
 		}
 		for _, key := range keys {
 			if value, present := fields[key]; present {
-				if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				if isNull(value) {
 					return Envelope{}, ErrInvalidEnvelope
 				}
 				aliases[key] = value
@@ -92,49 +96,69 @@ type apiHTTPAliases struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
-	ResetAt      *string `json:"resetAt"`
-	Alternatives []struct {
-		Route       string          `json:"route"`
-		ProviderIDs json.RawMessage `json:"providerIds"`
-		EndpointIDs json.RawMessage `json:"endpointIds"`
-	} `json:"alternatives"`
+	ResetAt      *string              `json:"resetAt"`
+	Alternatives []apiHTTPAlternative `json:"alternatives"`
+}
+
+type apiHTTPAlternative struct {
+	Route       string          `json:"route"`
+	ProviderIDs json.RawMessage `json:"providerIds"`
+	EndpointIDs json.RawMessage `json:"endpointIds"`
 }
 
 func validateAPIHTTP(data []byte, envelope Envelope) error {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil || !objectFieldsOnly(fields["error"], "code", "message") {
+	if !apiHTTPFieldsOK(data) {
 		return ErrInvalidEnvelope
 	}
-	var alternatives []map[string]json.RawMessage
-	if raw, present := fields["alternatives"]; present {
-		if json.Unmarshal(raw, &alternatives) != nil {
-			return ErrInvalidEnvelope
-		}
-		for _, alternative := range alternatives {
-			if !onlyFields(alternative, "route", "providerIds", "endpointIds") {
-				return ErrInvalidEnvelope
-			}
-		}
-	}
 	var aliases apiHTTPAliases
-	if decodeTransport(data, &aliases) != nil || !codeOK(aliases.Error.Code) || !bounded(aliases.Error.Message, 2000) || !transportResetOK(aliases.ResetAt) || len(aliases.Alternatives) > 2 || aliases.Error.Code != envelope.ErrorCode || !transportResetAgrees(aliases.ResetAt, envelope) {
+	if decodeTransport(data, &aliases) != nil || !aliases.summaryAgrees(envelope) {
 		return ErrInvalidEnvelope
 	}
 	for _, alternative := range aliases.Alternatives {
-		switch alternative.Route {
-		case "byok":
-			if len(alternative.EndpointIDs) != 0 || !transportIDsOK(alternative.ProviderIDs) || !transportActionsAgree(alternative.ProviderIDs, envelope.Actions, ActionUseProviderKey) {
-				return ErrInvalidEnvelope
-			}
-		case "endpoint":
-			if len(alternative.ProviderIDs) != 0 || !transportIDsOK(alternative.EndpointIDs) || !transportActionsAgree(alternative.EndpointIDs, envelope.Actions, ActionUseModelEndpoint) {
-				return ErrInvalidEnvelope
-			}
-		default:
+		if !alternative.agrees(envelope.Actions) {
 			return ErrInvalidEnvelope
 		}
 	}
 	return nil
+}
+
+// apiHTTPFieldsOK checks the exact nested field names, which struct decoding
+// would match without regard to case.
+func apiHTTPFieldsOK(data []byte) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || !objectFieldsOnly(fields[errorToken], "code", "message") {
+		return false
+	}
+	raw, present := fields["alternatives"]
+	if !present {
+		return true
+	}
+	var alternatives []map[string]json.RawMessage
+	if json.Unmarshal(raw, &alternatives) != nil {
+		return false
+	}
+	for _, alternative := range alternatives {
+		if !onlyFields(alternative, "route", "providerIds", "endpointIds") {
+			return false
+		}
+	}
+	return true
+}
+
+func (a apiHTTPAliases) summaryAgrees(envelope Envelope) bool {
+	return codeOK(a.Error.Code) && bounded(a.Error.Message, 2000) && transportResetOK(a.ResetAt) &&
+		len(a.Alternatives) <= 2 && a.Error.Code == envelope.ErrorCode && transportResetAgrees(a.ResetAt, envelope)
+}
+
+func (a apiHTTPAlternative) agrees(actions []Action) bool {
+	switch a.Route {
+	case "byok":
+		return len(a.EndpointIDs) == 0 && transportIDsOK(a.ProviderIDs) && transportActionsAgree(a.ProviderIDs, actions, ActionUseProviderKey)
+	case "endpoint":
+		return len(a.ProviderIDs) == 0 && transportIDsOK(a.EndpointIDs) && transportActionsAgree(a.EndpointIDs, actions, ActionUseModelEndpoint)
+	default:
+		return false
+	}
 }
 
 func transportActionsAgree(raw json.RawMessage, actions []Action, kind ActionKind) bool {
@@ -192,66 +216,105 @@ func validateGatewayHTTP(data []byte, envelope Envelope) error {
 	return nil
 }
 
+type streamFrame struct {
+	Type         string          `json:"type"`
+	Code         string          `json:"code"`
+	Message      string          `json:"message"`
+	Status       int             `json:"status"`
+	Denial       json.RawMessage `json:"denial"`
+	ErrorCode    *string         `json:"errorCode"`
+	ReasonCode   *string         `json:"reasonCode"`
+	Retryable    *bool           `json:"retryable"`
+	ResetAt      *string         `json:"resetAt"`
+	UserGuidance *streamGuidance `json:"userGuidance"`
+	Param        json.RawMessage `json:"param"`
+}
+
+type streamGuidance struct {
+	Title     string   `json:"title"`
+	Body      string   `json:"body"`
+	NextSteps []string `json:"nextSteps"`
+}
+
 func parseStream(data []byte) (Envelope, error) {
-	var frame struct {
-		Type         string          `json:"type"`
-		Code         string          `json:"code"`
-		Message      string          `json:"message"`
-		Status       int             `json:"status"`
-		Denial       json.RawMessage `json:"denial"`
-		ErrorCode    *string         `json:"errorCode"`
-		ReasonCode   *string         `json:"reasonCode"`
-		Retryable    *bool           `json:"retryable"`
-		ResetAt      *string         `json:"resetAt"`
-		UserGuidance *struct {
-			Title     string   `json:"title"`
-			Body      string   `json:"body"`
-			NextSteps []string `json:"nextSteps"`
-		} `json:"userGuidance"`
-		Param json.RawMessage `json:"param"`
-	}
-	if decodeTransport(data, &frame) != nil || (frame.Type != "error" && frame.Type != "RUN_ERROR") || !codeOK(frame.Code) || !bounded(frame.Message, 2000) || frame.Status < 400 || frame.Status > 599 || !transportResetOK(frame.ResetAt) {
+	var frame streamFrame
+	if decodeTransport(data, &frame) != nil || !frame.headerOK() {
 		return Envelope{}, ErrInvalidEnvelope
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil || !onlyFields(fields, "type", "code", "message", "status", "denial", "errorCode", "reasonCode", "retryable", "resetAt", "userGuidance", "param") {
-		return Envelope{}, ErrInvalidEnvelope
+	if err := streamFieldsOK(data); err != nil {
+		return Envelope{}, err
 	}
-	if raw, present := fields["userGuidance"]; present && !objectFieldsOnly(raw, "title", "body", "nextSteps") {
-		return Envelope{}, ErrGuidanceObject
-	}
-	for key, value := range fields {
-		if key != "param" && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			return Envelope{}, ErrInvalidEnvelope
-		}
-	}
-	for _, code := range []*string{frame.ErrorCode, frame.ReasonCode} {
-		if code != nil && !codeOK(*code) {
-			return Envelope{}, ErrInvalidEnvelope
-		}
-	}
-	if guidance := frame.UserGuidance; guidance != nil {
-		if !bounded(guidance.Title, 160) || !bounded(guidance.Body, 2000) || len(guidance.NextSteps) == 0 || len(guidance.NextSteps) > 8 {
-			return Envelope{}, ErrGuidanceObject
-		}
-		for _, step := range guidance.NextSteps {
-			if !bounded(step, 500) {
-				return Envelope{}, ErrGuidanceObject
-			}
-		}
-	}
-	if len(frame.Param) != 0 && !bytes.Equal(bytes.TrimSpace(frame.Param), []byte("null")) {
-		return Envelope{}, ErrInvalidEnvelope
+	if err := frame.validateAliases(); err != nil {
+		return Envelope{}, err
 	}
 	envelope, err := parseEnvelope(frame.Denial)
 	if err != nil {
 		return Envelope{}, err
 	}
-	if frame.Code != envelope.ErrorCode || (frame.ErrorCode != nil && *frame.ErrorCode != envelope.ErrorCode) || (frame.ReasonCode != nil && *frame.ReasonCode != envelope.ReasonCode) || (frame.Retryable != nil && *frame.Retryable != envelope.Retryable) || !transportResetAgrees(frame.ResetAt, envelope) {
-		return Envelope{}, ErrInvalidEnvelope
-	}
-	if guidance := frame.UserGuidance; guidance != nil && (guidance.Title != envelope.UserGuidance.Title || guidance.Body != envelope.UserGuidance.Body || !slices.Equal(guidance.NextSteps, envelope.UserGuidance.NextSteps)) {
+	if !frame.agrees(envelope) {
 		return Envelope{}, ErrInvalidEnvelope
 	}
 	return envelope, nil
+}
+
+func (f streamFrame) headerOK() bool {
+	return (f.Type == errorToken || f.Type == "RUN_ERROR") && codeOK(f.Code) && bounded(f.Message, 2000) &&
+		f.Status >= 400 && f.Status <= 599 && transportResetOK(f.ResetAt)
+}
+
+// streamFieldsOK checks exact field names and admits null only for param.
+func streamFieldsOK(data []byte) error {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || !onlyFields(fields, "type", "code", "message", "status", "denial", "errorCode", "reasonCode", "retryable", "resetAt", "userGuidance", "param") {
+		return ErrInvalidEnvelope
+	}
+	if raw, present := fields["userGuidance"]; present && !objectFieldsOnly(raw, "title", "body", "nextSteps") {
+		return ErrGuidanceObject
+	}
+	for key, value := range fields {
+		if key != "param" && isNull(value) {
+			return ErrInvalidEnvelope
+		}
+	}
+	return nil
+}
+
+func (f streamFrame) validateAliases() error {
+	for _, code := range []*string{f.ErrorCode, f.ReasonCode} {
+		if code != nil && !codeOK(*code) {
+			return ErrInvalidEnvelope
+		}
+	}
+	if f.UserGuidance != nil && !f.UserGuidance.bounded() {
+		return ErrGuidanceObject
+	}
+	if len(f.Param) != 0 && !isNull(f.Param) {
+		return ErrInvalidEnvelope
+	}
+	return nil
+}
+
+func (g *streamGuidance) bounded() bool {
+	if !bounded(g.Title, 160) || !bounded(g.Body, 2000) || len(g.NextSteps) == 0 || len(g.NextSteps) > 8 {
+		return false
+	}
+	for _, step := range g.NextSteps {
+		if !bounded(step, 500) {
+			return false
+		}
+	}
+	return true
+}
+
+// agrees reports whether every alias the frame repeats matches its envelope.
+func (f streamFrame) agrees(envelope Envelope) bool {
+	guidance := f.UserGuidance
+	return f.Code == envelope.ErrorCode && absentOrEqual(f.ErrorCode, envelope.ErrorCode) &&
+		absentOrEqual(f.ReasonCode, envelope.ReasonCode) && absentOrEqual(f.Retryable, envelope.Retryable) &&
+		transportResetAgrees(f.ResetAt, envelope) &&
+		(guidance == nil || (guidance.Title == envelope.UserGuidance.Title && guidance.Body == envelope.UserGuidance.Body && slices.Equal(guidance.NextSteps, envelope.UserGuidance.NextSteps)))
+}
+
+func absentOrEqual[T comparable](alias *T, want T) bool {
+	return alias == nil || *alias == want
 }

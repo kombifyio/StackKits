@@ -17,21 +17,21 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
+    "displayName": "Passbolt",
+    "unitRef": "passbolt",
+    "templateRef": "builtin://workloads/passbolt/bundle/v2.json",
+    "templateVersion": "2.0.0",
     "dataBinding": "workload",
     "dataClasses": [
       "secret"
     ],
-    "displayName": "Passbolt",
     "routeProtocols": [
       "https"
     ],
     "routeRequired": true,
     "schemaBoundary": "provider-lifecycle:not-owned|components:passbolt,mariadb|health:http-status-8080|secret-material:not-included",
     "schemaFormat": "workload-bundle/v2",
-    "templateRef": "builtin://workloads/passbolt/bundle/v2.json",
-    "templateVersion": "2.0.0",
-    "unitRef": "passbolt"
+    "allowAnyResources": true
   },
   "delivery": {
     "contract": "opentofu-stage1",

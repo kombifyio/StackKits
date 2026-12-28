@@ -35,15 +35,13 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "admitsEarlierContract": true,
-    "allowAnyResources": true,
-    "artifactRef": "immich-lite-workload-bundle",
-    "bundleKind": "ImmichWorkloadBundle",
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
     "displayName": "Immich Lite",
+    "bundleKind": "ImmichWorkloadBundle",
+    "unitRef": "immich-server",
+    "artifactRef": "immich-lite-workload-bundle",
+    "templateRef": "builtin://workloads/immich-lite/bundle/v2.json",
+    "templateVersion": "3.4.0",
+    "admitsEarlierContract": true,
     "healthPin": {
       "port": 2283,
       "path": "/api/server/ping",
@@ -54,10 +52,12 @@
       "http",
       "https"
     ],
-    "schemaBoundary": "machine-learning:omitted-and-disabled",
-    "templateRef": "builtin://workloads/immich-lite/bundle/v2.json",
-    "templateVersion": "3.4.0",
-    "unitRef": "immich-server"
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "allowAnyResources": true,
+    "schemaBoundary": "machine-learning:omitted-and-disabled"
   },
   "route": {
     "serviceRef": "photos",

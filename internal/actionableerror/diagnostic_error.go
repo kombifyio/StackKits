@@ -26,6 +26,17 @@ func WithDiagnostic(reason string, cause error) error {
 	return &diagnosticError{detail: detail, cause: cause}
 }
 
+// WithObservedDiagnostic adds what the caller observed to a known condition:
+// one more sentence in its message and the recovery action to try first.
+func WithObservedDiagnostic(reason, observed, action string, cause error) error {
+	detail, ok := Diagnostic(reason)
+	if cause == nil || !ok {
+		return cause
+	}
+	detail = New(detail.Code, detail.ReasonCode, detail.Message+" "+observed, append([]string{action}, detail.UserGuidance...), detail.Retryable)
+	return &diagnosticError{detail: detail, cause: cause}
+}
+
 // FromError preserves typed recovery and denial contracts, including external
 // RetryAfter. Callers still own redaction and the transport's outcome status.
 func FromError(err error) (Contract, bool) {

@@ -130,7 +130,7 @@ type HomeAssistantOwnerSessionSummary struct {
 }
 
 // LoxoneDirectObservation carries secret-free node-local status for the
-// existing read-only Loxone Miniserver import (`stackkit setup loxone-import`).
+// direct read-only access to the Loxone Miniserver structure file.
 type LoxoneDirectObservation struct {
 	CredentialFilePath    string `json:"credentialFilePath"`
 	CredentialFilePresent bool   `json:"credentialFilePresent"`

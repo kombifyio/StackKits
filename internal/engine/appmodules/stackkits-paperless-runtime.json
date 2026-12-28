@@ -33,14 +33,12 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
-    "artifactRef": "paperless-workload-bundle",
-    "bundleKind": "PaperlessWorkloadBundle",
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
     "displayName": "Paperless-ngx",
+    "bundleKind": "PaperlessWorkloadBundle",
+    "unitRef": "paperless",
+    "artifactRef": "paperless-workload-bundle",
+    "templateRef": "builtin://workloads/paperless-ngx/bundle/v1.json",
+    "templateVersion": "1.0.0",
     "expectedStatuses": [
       200,
       302
@@ -48,10 +46,12 @@
     "routeProtocols": [
       "https"
     ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
     "routeRequired": true,
-    "templateRef": "builtin://workloads/paperless-ngx/bundle/v1.json",
-    "templateVersion": "1.0.0",
-    "unitRef": "paperless"
+    "allowAnyResources": true
   },
   "route": {
     "serviceRef": "documents",

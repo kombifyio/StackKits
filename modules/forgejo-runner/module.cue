@@ -120,7 +120,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	catalog: {
 		displayName:      "Forgejo Runner"
 		bundleKind:       "ForgejoRunnerWorkloadBundle"
-		expectedStatuses: [200, 404]
 		routeProtocols:   ["https"]
 		routeAuthRequired: true
 		dataBinding:      "workload"

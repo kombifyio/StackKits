@@ -171,6 +171,29 @@ func RevokeHomeAccount(root, account string, now time.Time) (HomeRevocation, err
 	return report, nil
 }
 
+// EndHomeAccountDevices revokes every device of one member who lost one
+// (platform-5zt06v.2). Unlike RevokeHomeAccount the account stays, so the
+// member can sign in and add a device again. The Owner's account is refused.
+func EndHomeAccountDevices(root, account string, now time.Time) (HomeRevocation, error) {
+	now = now.UTC()
+	if account == "" {
+		return HomeRevocation{}, ErrHomeDeviceNotFound
+	}
+	state, stateErr := loadHomeVerifierState(root)
+	if stateErr == nil && state.Trust.PocketID.Subject == account {
+		return HomeRevocation{}, errors.New("identity: the Owner's devices are not ended for a passkey reset")
+	}
+	report, err := revokeHomeDevices(root, func(entry HomeDevice) bool { return entry.AccountSubject == account }, HomeRevokedByOwner, HomeActor{Owner: true}, now)
+	if err != nil {
+		return report, err
+	}
+	// An address on a joined server can outlast its device's lapsed entry.
+	if _, addressErr := endHomeJoinedAppAddresses(root, now, func(record homeJoinedAppAddress) bool { return record.Account == account }); addressErr != nil {
+		slog.Warn("the personal addresses of a member on joined servers were not marked as ended", "error", addressErr)
+	}
+	return report, nil
+}
+
 // revokeHomeDevices revokes every matching entry in one registry write,
 // resolves their notices, removes their VPN add-on peers and reports the
 // artifacts.

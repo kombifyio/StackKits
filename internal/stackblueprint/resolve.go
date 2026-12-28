@@ -361,6 +361,16 @@ func (c *compilation) approve(plan resolvedplan.ResolvedPlan) error {
 		"kitPolicy": text(object(plan["kit"])["definitionHash"]), "plan": c.preview.PlanHash, "policy": text(authority["authorityFingerprint"]),
 	}
 	binds["blueprintCatalog"] = c.digest
+	binds["executionCatalog"] = c.executionDigest
+	if review := c.preview.Publication; review != nil {
+		if binds["publication"], err = resolvedplan.CanonicalSHA256(review.Provenance); err != nil {
+			return err
+		}
+	} else if retained := c.preview.RetainedPublication; retained != nil {
+		if binds["retainedPublication"], err = resolvedplan.CanonicalSHA256(retained); err != nil {
+			return err
+		}
+	}
 	binds["target"] = targetDigest(c.input.target)
 	if binds["localChoices"], err = localChoicesDigest(localChoices(c.preview)); err != nil {
 		return err

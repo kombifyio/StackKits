@@ -103,11 +103,10 @@ master password, create an item, sync, lock, unlock and check the item.
 
 ## Release selection and offline verification
 
-On a fresh host the installer selects `recommended_tag` from `recommended.json`,
-the newest stable release that passed every declared test lane. If the feed has
-no recommended release or cannot be read, it says so and uses Latest instead.
-An installed version newer than the recommendation stays unless you set
-`STACKKIT_RELEASE_VERSION` to an exact tag.
+A fresh install uses the newest release named by `latest.json`. If that index
+is unavailable, installation stops. A compatibility claim applies only when
+the checks passed for that same version. Missing proof never selects an older
+release. A normal update never downgrades an existing installation.
 
 The bootstrap trusts `https://install.stackkit.cc` over HTTPS. It checks the
 CLI/kit archive and the kit installer from the selected tag against that tag's
@@ -145,12 +144,11 @@ Owner-E-Mail-Adresse ein und melde dich mit deinem Passkey an. Ein Mailserver is
 nicht nötig. Lege ein Master-Passwort fest, erstelle einen Eintrag,
 synchronisiere, sperre und entsperre den Tresor und prüfe den Eintrag.
 
-Bei einer Neuinstallation gilt `recommended_tag` aus `recommended.json`.
-Fehlt die Empfehlung oder ist sie nicht abrufbar, meldet der Installer den
-Wechsel auf Latest. Eine installierte Version, die neuer als die Empfehlung
-ist, bleibt erhalten, außer du setzt `STACKKIT_RELEASE_VERSION`. Für die
-Offline-Prüfung lade das Artefakt und beide `.jsonl`-Dateien vom selben Release
-und nutze den oben gezeigten Befehl `gh attestation verify`.
+Eine Neuinstallation nutzt die neueste Version aus `latest.json`. Fehlt der
+Index, stoppt die Installation. Die Kompatibilitätsangabe gilt nur für die
+geprüfte Version. Eine ausstehende Prüfung führt zu keiner Rückstufung.
+Für die Offline-Prüfung lade das Artefakt und beide `.jsonl`-Dateien vom selben
+Release und nutze den oben gezeigten Befehl `gh attestation verify`.
 
 ## The six commands
 
@@ -236,7 +234,7 @@ Select the kit with `stackkit init`:
 <!-- kit-support:begin -->
 | Kit | Target | Status |
 | --- | --- | --- |
-| Basement Kit | an existing Linux host at home | [supported at v0.70.8](https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/direct-qualification-runs.json) |
+| Basement Kit | an existing Linux host at home | Preview (qualification pending) |
 | Cloud Kit | an existing VPS with your own domain | Preview (not in Beta scope) |
 | Modern Homelab | Home + Cloud, joined by an explicit federation bridge | Preview (not in Beta scope) |
 <!-- kit-support:end -->

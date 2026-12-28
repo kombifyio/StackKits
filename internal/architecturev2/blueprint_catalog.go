@@ -8,8 +8,9 @@ import (
 )
 
 // EmbeddedBlueprintCatalog returns independent copies of the release's use-case
-// metadata, plus the digest of the two source catalog
-// documents. It reads the same verified authority as native authoring.
+// metadata, plus the exact execution digest of the two catalog documents.
+// Technical evidence stays bound to these bytes. The portable identity
+// is computed by stackblueprint from the actual exported choices.
 func EmbeddedBlueprintCatalog() (string, []usecasecatalog.UseCase, error) {
 	digest, picker, err := EmbeddedBlueprintPicker()
 	return digest, picker.UseCases, err

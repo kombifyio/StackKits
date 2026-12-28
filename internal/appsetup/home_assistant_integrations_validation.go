@@ -83,7 +83,7 @@ func ValidateSmartHomeIntegrationConfigureRequest(req SmartHomeIntegrationConfig
 			return fmt.Errorf("google-home requires explicit path %q, %q, or %q to distinguish exposure from SDK and Nest ingestion", PathGoogleAssistantExposure, PathGoogleAssistantSDK, PathGoogleNest)
 		}
 	case EcosystemLoxone:
-		return errors.New("loxone is direct read-only import; use `stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file <home-graph.json> --json` (StackKits never writes to a Loxone Miniserver or installs unverified HACS custom integrations)")
+		return errors.New("loxone is direct read-only; use `stackkit setup smart-home-integrations inspect --ecosystem loxone --probe-loxone --json` (StackKits never writes to a Loxone Miniserver or installs unverified HACS custom integrations)")
 	default:
 		return errors.New("unsupported smart-home ecosystem in integration request")
 	}

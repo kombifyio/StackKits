@@ -588,3 +588,21 @@ func Require(ctx context.Context, workspace string) error {
 	_, err = localevidence.BindPocketIDRuntime(workspace, rebound)
 	return err
 }
+
+// RoutesWelcomePage reports whether the running PocketID container sends the
+// guided welcome page to the passkey guard. A core that has not applied this
+// release yet does not, and a link to the page would open nothing there.
+func RoutesWelcomePage(ctx context.Context) bool {
+	items, err := inventory(ctx)
+	if err != nil {
+		return false
+	}
+	for i := range items {
+		labels := items[i].Config.Labels
+		if validProject(labels["com.docker.compose.project"]) && labels["com.docker.compose.service"] == "pocketid" &&
+			strings.Contains(labels["traefik.http.routers.pocketid-proof.rule"], "Path(`"+pocketid.WelcomePath+"`)") {
+			return true
+		}
+	}
+	return false
+}

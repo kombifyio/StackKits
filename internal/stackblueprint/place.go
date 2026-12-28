@@ -221,13 +221,24 @@ func runtimeComponents(module map[string]any) []map[string]any {
 
 // alternativeModule is the module that carries an alternative's profiles.
 func alternativeModule(choice Choice) string {
-	contract, err := architecturev2.EmbeddedCatalogWorkload(choice.Workload)
-	if err == nil {
-		for _, raw := range list(contract["alternatives"]) {
-			if ref, _ := object(raw)["moduleRef"].(string); object(raw)["id"] == choice.Alternative && ref != "" {
-				return ref
-			}
-		}
+	targets, err := profileTargets(choice.Workload)
+	if err == nil && targets[choice.Alternative] != "" {
+		return targets[choice.Alternative]
 	}
 	return choice.modules[0]
+}
+
+func profileTargets(workload string) (map[string]string, error) {
+	contract, err := architecturev2.EmbeddedCatalogWorkload(workload)
+	if err != nil {
+		return nil, err
+	}
+	targets := map[string]string{}
+	for _, raw := range list(contract["alternatives"]) {
+		alternative := object(raw)
+		if ref := text(alternative["moduleRef"]); ref != "" {
+			targets[text(alternative["id"])] = ref
+		}
+	}
+	return targets, nil
 }

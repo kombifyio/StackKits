@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 )
 
@@ -42,18 +41,22 @@ func (resolver Resolver) Resolve(ctx context.Context, request ResolveRequest) (R
 	if err != nil {
 		return Resolution{}, fmt.Errorf("list GitHub releases: %w", err)
 	}
-	sort.SliceStable(releases, func(left, right int) bool {
-		leftVersion, leftErr := parseVersion(releases[left].TagName)
-		rightVersion, rightErr := parseVersion(releases[right].TagName)
-		if leftErr == nil && rightErr == nil {
-			return compareVersions(leftVersion, rightVersion) > 0
-		}
-		return releases[left].PublishedAt.After(releases[right].PublishedAt)
-	})
-	for _, release := range releases {
-		version, parseErr := parseVersion(release.TagName)
-		if parseErr != nil || !releaseMatches(release, version, target, exact) {
+	// Only the newest matching release counts. When it is incomplete or lacks the
+	// requested package, an older release is no substitute for it.
+	var release *Release
+	var newest parsedVersion
+	for position := range releases {
+		version, parseErr := parseVersion(releases[position].TagName)
+		if parseErr != nil || !releaseMatches(releases[position], version, target, exact) {
 			continue
+		}
+		if release == nil || compareVersions(version, newest) > 0 {
+			release, newest = &releases[position], version
+		}
+	}
+	if release != nil {
+		if !release.complete() {
+			return Resolution{}, fmt.Errorf("release %s is published without its signed index, attestation, or trusted root", release.TagName)
 		}
 		raw, fetchErr := resolver.Source.Fetch(ctx, release.IndexURL, maxIndexBytes)
 		if fetchErr != nil {
@@ -87,13 +90,14 @@ func (resolver Resolver) Resolve(ctx context.Context, request ResolveRequest) (R
 		for _, asset := range index.Assets {
 			if asset.Kit == request.Kit && asset.Platform.OS == request.OS && asset.Platform.Arch == request.Arch {
 				return Resolution{
-					Release: release, Index: index, Asset: asset,
+					Release: *release, Index: index, Asset: asset,
 					RawIndex:            append([]byte(nil), raw...),
 					RawIndexAttestation: append([]byte(nil), rawAttestation...),
 					RawTrustedRoot:      append([]byte(nil), rawTrustedRoot...),
 				}, nil
 			}
 		}
+		return Resolution{}, fmt.Errorf("%w: %s has no package for kit=%s platform=%s/%s", ErrNoRelease, release.TagName, request.Kit, request.OS, request.Arch)
 	}
 	return Resolution{}, fmt.Errorf("%w for kit=%s target=%s platform=%s/%s", ErrNoRelease, request.Kit, request.Target, request.OS, request.Arch)
 }

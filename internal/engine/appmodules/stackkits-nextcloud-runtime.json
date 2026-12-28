@@ -17,12 +17,14 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
+    "displayName": "Nextcloud",
+    "unitRef": "nextcloud",
+    "templateRef": "builtin://workloads/nextcloud/bundle/v2.json",
+    "templateVersion": "2.0.0",
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
     ],
-    "displayName": "Nextcloud",
     "routeAuthRequired": true,
     "routeNativeOnly": true,
     "routeProtocols": [
@@ -31,9 +33,7 @@
     "routeRequired": true,
     "schemaBoundary": "companions:workload-companion-list-v1|overwrite-cli-url:route-origin|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included|upstream-cron:5m|identity:pocketid-oidc-native|ingress-auth:native|oidc-login:3.4.0+pkce-s256|php:home-ca-curl|startup:healthy-postgres-tcp-valkey",
     "schemaFormat": "workload-bundle/v2",
-    "templateRef": "builtin://workloads/nextcloud/bundle/v2.json",
-    "templateVersion": "2.0.0",
-    "unitRef": "nextcloud"
+    "allowAnyResources": true
   },
   "delivery": {
     "contract": "opentofu-stage1",

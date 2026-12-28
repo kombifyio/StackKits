@@ -84,10 +84,6 @@ func mirrorClassAllowed(haDeviceID string, idx map[string]deviceClasses, mirrorC
 	return true
 }
 
-func deviceClassCompatible(kombifyClass, haClass string) bool {
-	return kombifyClass == haClass || kombifyClass == ClassOther || haClass == ClassOther
-}
-
 func normMAC(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if strings.HasPrefix(s, "mac:") {
@@ -127,15 +123,17 @@ func deviceIdentityKeys(d Device) map[string]bool {
 	m := map[string]bool{}
 	addIdentityKey(m, d.ID)
 	addIdentityKey(m, "kombify:"+d.ID)
-	addIdentityKey(m, d.Identity.Ref)
+	// A bare registry id (including a value repeated in identifiers or
+	// connections) belongs to one HA. Only an independent MAC address or
+	// a kombify id is evidence here. A scoped external id is matched below.
+	if mac := normMAC(d.Identity.Ref); mac != "" {
+		addIdentityKey(m, mac)
+	}
 	return m
 }
 
-func haDeviceIdentityKeys(d HADevice, allowDirectID bool) map[string]bool {
+func haDeviceIdentityKeys(d HADevice) map[string]bool {
 	m := map[string]bool{}
-	if allowDirectID {
-		addIdentityKey(m, d.ID)
-	}
 	for _, pair := range d.Identifiers {
 		if len(pair) < 2 {
 			continue

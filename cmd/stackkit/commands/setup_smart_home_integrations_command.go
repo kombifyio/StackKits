@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,12 +26,25 @@ import (
 
 const (
 	defaultLoxoneCredentialPath = ".stackkit/loxone-credential.json"
+	loxoneCredentialSchema      = "stackkit.loxone-credential/v1" // #nosec G101 -- This is a credential document schema identifier, not a credential.
 
 	smartHomeIntegrationInvalid      = "smart_home_integration_request_invalid"
 	smartHomeIntegrationUnavailable  = "smart_home_integration_connector_unavailable"
 	smartHomeIntegrationConfigFailed = "smart_home_integration_configure_failed"
 	smartHomeIntegrationDirectOnly   = "smart_home_integration_direct_read_only"
 )
+
+// loxoneCredentialDocument is the on-node Miniserver access. It is read from a
+// private workspace file and never leaves the node. It is omitted from results
+// and from all error messages. CAPEM optionally pins the Miniserver's
+// self-signed certificate.
+type loxoneCredentialDocument struct {
+	SchemaVersion string `json:"schemaVersion"`
+	BaseURL       string `json:"baseUrl"`
+	User          string `json:"user"`
+	Password      string `json:"password"`
+	CAPEM         string `json:"caPem,omitempty"`
+}
 
 type smartHomeIntegrationFailure struct {
 	reason   string
@@ -51,7 +66,7 @@ func newSmartHomeIntegrationsCommand(dependencies *homeAssistantConnectorDepende
 		Use:         "smart-home-integrations",
 		Short:       "Inspect and configure Smart Home ecosystem integrations alongside Home Assistant",
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
-		Long:        "Inspect live per-ecosystem state and run owner-approved native Home Assistant configuration for Samsung SmartThings, Loxone, KNX, Google Home (exposure, Assistant SDK, Nest), Apple HomeKit (Bridge vs Device) and Matter. Reuses the verified Home Assistant connector custody or a standalone local owner credentials file; preserves existing Loxone direct read-only import (`stackkit setup loxone-import`).",
+		Long:        "Inspect live per-ecosystem state and run owner-approved native Home Assistant configuration for Samsung SmartThings, Loxone, KNX, Google Home (exposure, Assistant SDK, Nest), Apple HomeKit (Bridge vs Device) and Matter. Reuses the verified Home Assistant connector custody or a standalone local owner credentials file; reads a Loxone Miniserver directly and read-only.",
 	}
 	command.AddCommand(
 		newSmartHomeIntegrationsInspectCommand(dependencies),
@@ -400,8 +415,8 @@ func observeDirectLoxoneCustody(ctx context.Context, workspace, relPath string, 
 		return obs
 	}
 	defer func() { cred.Password = "" }()
-	if cred.SchemaVersion != loxoneImportCredentialSchema || strings.TrimSpace(cred.BaseURL) == "" || strings.TrimSpace(cred.User) == "" || strings.TrimSpace(cred.Password) == "" {
-		obs.Diagnostic = "Loxone credential file requires schemaVersion " + loxoneImportCredentialSchema + ", baseUrl, user and password"
+	if cred.SchemaVersion != loxoneCredentialSchema || strings.TrimSpace(cred.BaseURL) == "" || strings.TrimSpace(cred.User) == "" || strings.TrimSpace(cred.Password) == "" {
+		obs.Diagnostic = "Loxone credential file requires schemaVersion " + loxoneCredentialSchema + ", baseUrl, user and password"
 		return obs
 	}
 	obs.HTTPSBaseURL = strings.HasPrefix(strings.ToLower(strings.TrimSpace(cred.BaseURL)), "https://")
@@ -419,18 +434,33 @@ func observeDirectLoxoneCustody(ctx context.Context, workspace, relPath string, 
 	if !probe {
 		return obs
 	}
-	raw, err := homegraph.FetchLoxoneStructureWith(ctx, client, cred.BaseURL, cred.User, cred.Password)
+	raw, err := homegraph.FetchLoxoneStructure(ctx, client, cred.BaseURL, cred.User, cred.Password)
 	if err != nil {
 		obs.Diagnostic = "Read-only Loxone /data/LoxAPP3.json probe failed"
 		return obs
 	}
-	imp, err := homegraph.ParseLoxoneStructure(raw)
+	counts, err := homegraph.ParseLoxoneStructure(raw)
 	if err != nil {
 		obs.Diagnostic = fmt.Sprintf("Loxone structure file could not be parsed: %v", err)
 		return obs
 	}
 	obs.ProbeSucceeded = true
-	obs.RoomsObserved = len(imp.Rooms)
-	obs.ControlsObserved = len(imp.Devices)
+	obs.RoomsObserved = counts.Rooms
+	obs.ControlsObserved = counts.Controls
 	return obs
+}
+
+// loxoneHTTPClient returns nil (default TLS 1.2+ client) without a pinned
+// certificate, or a client that trusts exactly the supplied PEM certificate.
+func loxoneHTTPClient(caPEM string) (*http.Client, error) {
+	if caPEM == "" {
+		return nil, nil
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
+		return nil, errors.New("invalid certificate")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	return &http.Client{Timeout: 30 * time.Second, Transport: transport}, nil
 }

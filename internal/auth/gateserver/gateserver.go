@@ -148,7 +148,9 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 	sessions := applicationSessions{gate: baseGate, table: table, accounts: applicationSignInDir}
 	mux.HandleFunc(accessgate.ApplicationSessionPath, sessions.serveSession)
 	mux.HandleFunc(accessgatetable.ApplicationServiceWorkerPath, sessions.serveWorker)
-	passkeyguard.New(baseDir, localowner.PocketIDLocalAPI()).Register(mux)
+	passkeyguard.New(baseDir, localowner.PocketIDLocalAPI()).
+		WithHub(func() (string, error) { return identity.HomeHubURL(baseDir) }).
+		Register(mux)
 	return mux, nil
 }
 

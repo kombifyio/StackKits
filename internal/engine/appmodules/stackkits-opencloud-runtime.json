@@ -17,9 +17,25 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "OpenCloud",
     "unitRef": "opencloud",
     "templateRef": "builtin://workloads/opencloud/bundle/v1.json",
-    "templateVersion": "1.0.0"
+    "templateVersion": "1.0.0",
+    "expectedStatuses": [
+      200,
+      302
+    ],
+    "dataBinding": "workload",
+    "originOptional": true,
+    "renderEntrypoint": true,
+    "routeAuthRequired": true,
+    "routePrivateOnly": true,
+    "routeProtocols": [
+      "https"
+    ],
+    "schemaBoundary": "provider-lifecycle:not-owned|components:opencloud|bootstrap:node-owned-private-env|startup:sha256:ba4b55fc25ab3061ae30c2f30f458740bfb1385772b7d075e3c63a577ac6fe34|secret-material:not-included",
+    "schemaFormat": "workload-bundle/v2",
+    "forbidAccelerator": true
   },
   "delivery": {
     "contract": "opentofu-stage1",

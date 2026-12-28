@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
-	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
@@ -229,15 +228,13 @@ func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketI
 	if err := s.beginDomainReenrollment(ctx, client, user.ID); err != nil {
 		return HouseholdUser{}, err
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
-	if err != nil {
-		return HouseholdUser{}, err
-	}
 	link, err := s.issueHouseholdActivation(ctx, client, user.ID, approveExpired)
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	member.Status, member.SetupURL = "pending", pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
-	member.ExpiresAt = link.ExpiresAt
+	member.Status, member.ExpiresAt = "pending", link.ExpiresAt
+	if member.SetupURL, err = s.memberEnrollmentURL(ctx, link.Token); err != nil {
+		return HouseholdUser{}, err
+	}
 	return member, nil
 }

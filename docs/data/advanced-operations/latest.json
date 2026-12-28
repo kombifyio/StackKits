@@ -227,15 +227,11 @@
     },
     {
       "name": "homeGraphFile",
-      "description": "Workspace-relative private home graph sync request (stackkit.home-graph-sync-request/v1, at most 512 KiB)."
+      "description": "Workspace-relative private home graph sync request (stackkit.home-graph-sync-request/v2, at most 512 KiB)."
     },
     {
       "name": "homeGraphAdoptionFile",
       "description": "Workspace-relative private home graph adoption request (at most 512 KiB)."
-    },
-    {
-      "name": "homeGraphDocumentFile",
-      "description": "Workspace-relative private kombify.home_graph.v1 document (at most 512 KiB)."
     },
     {
       "name": "smartHomeEcosystem",
@@ -1882,8 +1878,8 @@
         },
         {
           "placeholder": "homeGraphAdoptionFile",
-          "schemaVersion": "stackkit.home-graph-adoption-request/v1",
-          "schema": "schemas/stackkit-home-graph-adoption-request-v1.schema.json",
+          "schemaVersion": "stackkit.home-graph-adoption-request/v2",
+          "schema": "schemas/stackkit-home-graph-adoption-request-v2.schema.json",
           "description": "Current graph and read-only inventory mode, or the inventory digest with explicit conflict decisions for apply; at most 512 KiB."
         }
       ],
@@ -1902,56 +1898,10 @@
       }
     },
     {
-      "operation": "application.home-graph.loxone-import",
-      "status": "available",
-      "sinceRelease": "pending",
-      "summary": "Read the Loxone Miniserver structure file (LoxAPP3.json) read-only with the Miniserver credential kept on the node and merge its rooms and controls into the household home graph as kombify rooms and external devices; nothing is written to the Miniserver.",
-      "command": "stackkit setup loxone-import",
-      "argv": [
-        "setup",
-        "loxone-import",
-        "--credential-file",
-        ".stackkit/loxone-credential.json",
-        "--graph-file",
-        "{homeGraphDocumentFile}",
-        "--json"
-      ],
-      "optionalArgs": [],
-      "mutates": false,
-      "requires": {
-        "capability": false,
-        "trustImported": false,
-        "ownerApproval": false,
-        "candidateSpec": false,
-        "changeSet": false
-      },
-      "inputs": [
-        {
-          "placeholder": "homeGraphDocumentFile",
-          "schemaVersion": "kombify.home_graph.v1",
-          "schema": "schemas/kombify-home-graph-v1.schema.json",
-          "description": "The current kombify.home_graph.v1 document the import merges into; at most 512 KiB."
-        }
-      ],
-      "results": [
-        {
-          "status": "success",
-          "schemaVersion": "stackkit.loxone-import-result/v1",
-          "schema": "schemas/stackkit-loxone-import-result-v1.schema.json",
-          "description": "The merged home graph proposal and the counts of added rooms and devices; read-only."
-        }
-      ],
-      "events": [],
-      "modes": {
-        "standard": "allowed",
-        "advanced": "allowed"
-      }
-    },
-    {
       "operation": "application.home-graph.sync",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Project the household home graph onto the exact local Home Assistant (kombify leading) or read its floors and areas (Home Assistant leading); the credential stays on the node, nothing is deleted in Home Assistant. Dispatched without a fresh owner approval: the owner's edit of the home graph in kombify is the approval.",
+      "summary": "Project the household home graph onto the exact local Home Assistant (kombify leading) or read its floors and areas (Home Assistant leading); the credential stays on the node; the only deletion in Home Assistant is an empty area kombify created that no room uses, when the person asked for it. Dispatched without a fresh owner approval: the owner's edit of the home graph in kombify is the approval.",
       "command": "stackkit setup home-graph",
       "argv": [
         "setup",
@@ -1984,8 +1934,8 @@
         },
         {
           "placeholder": "homeGraphFile",
-          "schemaVersion": "stackkit.home-graph-sync-request/v1",
-          "schema": "schemas/stackkit-home-graph-sync-request-v1.schema.json",
+          "schemaVersion": "stackkit.home-graph-sync-request/v2",
+          "schema": "schemas/stackkit-home-graph-sync-request-v2.schema.json",
           "description": "The kombify.home_graph.v1 document plus the drift items the owner chose to restore; at most 512 KiB."
         }
       ],

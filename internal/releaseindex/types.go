@@ -86,6 +86,11 @@ type Release struct {
 	TrustedRootURL      string
 }
 
+// complete reports whether the release carries every asset needed to verify it.
+func (release Release) complete() bool {
+	return release.IndexURL != "" && release.IndexAttestationURL != "" && release.TrustedRootURL != ""
+}
+
 type Source interface {
 	ListReleases(context.Context) ([]Release, error)
 	Fetch(context.Context, string, int64) ([]byte, error)

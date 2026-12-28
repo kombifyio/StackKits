@@ -37,8 +37,12 @@ func newProjectionCommand(api householdAPI, provisioner FilesProvisioner) *cobra
 			all, _ := cmd.Flags().GetBool("all")
 			none, _ := cmd.Flags().GetBool("none")
 			approveExpired, _ := cmd.Flags().GetBool(approveExpiredReissueFlag)
+			var reset *localowner.HouseholdPasskeyReset
+			if request, _ := cmd.Flags().GetString("reset-passkey"); request != "" {
+				reset = &localowner.HouseholdPasskeyReset{Request: request}
+			}
 			if action == "remove" {
-				if email != "" || name != "" || len(apps) > 0 || all || none || approveExpired {
+				if email != "" || name != "" || len(apps) > 0 || all || none || approveExpired || reset != nil {
 					return errors.New("household removal carries no profile or app grants")
 				}
 			} else {
@@ -53,7 +57,7 @@ func newProjectionCommand(api householdAPI, provisioner FilesProvisioner) *cobra
 				}
 			}
 			member, err := projector.ProjectHouseholdUser(cmd.Context(), localowner.HouseholdProjection{
-				Key: key, Revision: revision, Action: action,
+				Key: key, Revision: revision, Action: action, PasskeyReset: reset,
 				User: localowner.HouseholdUserSpec{Username: strings.TrimSpace(args[0]), Email: email, DisplayName: name,
 					Access: localowner.HouseholdAppAccess{Scoped: action == "add" && !all, Apps: apps}, ApproveExpiredReissue: approveExpired},
 			})
@@ -72,6 +76,7 @@ func newProjectionCommand(api householdAPI, provisioner FilesProvisioner) *cobra
 	command.Flags().Bool("all", false, "Allow every app")
 	command.Flags().Bool("none", false, "Allow no app")
 	command.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)
+	command.Flags().String("reset-passkey", "", "Lost phone: remove the member's passkeys, sign-ins and devices, then issue a new link; the value names the request (32 hex characters) so a retry resets once")
 	command.Flags().Bool("owner-approve", false, "Approve the exact household identity projection")
 	return command
 }

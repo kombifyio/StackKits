@@ -188,7 +188,7 @@ func inventoryForPersistedGeneration(service *architecturev2.Service, wd string,
 	}
 	persisted, err := service.ReadCanonicalPlan(planPath)
 	if err != nil {
-		return nil, err
+		return nil, storedPlanRefusal(planPath, err)
 	}
 	stable, _, err := inventoryForGeneratedPlan(wd, rawSpec, inventory, architectureV2ExecutionCLIOptions{}, persisted)
 	return stable, err

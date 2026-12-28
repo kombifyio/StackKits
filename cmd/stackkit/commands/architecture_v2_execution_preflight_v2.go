@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
@@ -229,20 +228,7 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	execute := func(transaction *confinedfs.Transaction, outputLock *confinedfs.OutputLock) error {
 		persisted, err := authority.ReadCanonicalPlan(planPath)
 		if err != nil {
-			var planError *generationartifact.Error
-			// Compatible compiler releases pass ReadCanonicalPlan. Only an
-			// unsupported compiler namespace reaches this actionable path.
-			var stale *resolvedplan.CompilerVersionMismatchError
-			if errors.As(err, &stale) {
-				if older, comparable := stale.PlanCompilerOlder(); older && comparable {
-					return actionableerror.WithDiagnostic("stored_plan_regenerate_required", err)
-				}
-				return actionableerror.WithDiagnostic("stored_plan_upgrade_required", err)
-			}
-			if errors.As(err, &planError) && planError.Code == generationartifact.ErrInvalidPlan {
-				return actionableerror.WithDiagnostic("stored_plan_invalid", err)
-			}
-			return err
+			return storedPlanRefusal(planPath, err)
 		}
 		if mode != architectureV2Generate {
 			// Disk usage can change merely from writing generated artifacts. Keep

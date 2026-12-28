@@ -1,4 +1,4 @@
-// stackblueprintgen writes or checks the blueprint and binding JSON Schemas.
+// stackblueprintgen writes or checks the portable, local and gallery JSON Schemas.
 package main
 
 import (
@@ -16,6 +16,8 @@ var outputs = []struct {
 }{
 	{"schemas/stackkit-blueprint-v1.schema.json", stackblueprint.JSONSchema},
 	{"schemas/stackkit-binding-v1.schema.json", stackblueprint.BindingJSONSchema},
+	{"schemas/stackkit-blueprint-publication-v1.schema.json", stackblueprint.PublicationJSONSchema},
+	{"schemas/stackkit-blueprint-index-v1.schema.json", stackblueprint.IndexJSONSchema},
 }
 
 func main() {

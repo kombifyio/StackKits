@@ -25,11 +25,13 @@ Homelab is a definition archive. The release README gives the generated,
 version-bound public-package support table. The installer also adds a
 short `sk -> stackkit` symlink when the `sk` name is free — it never overwrites
 an existing `sk` (e.g. `skim`). Opt out with `STACKKIT_SKIP_SK_SYMLINK=1`.
-Unpinned installer runs install the recommended release (the newest one on
-which every declared test lane passed, read from `recommended.json` on the
-`assets.kombify.io` release mirror) and fall back to the newest release when
-none is recommended yet. To install a specific release or test a candidate,
-export its exact tag before invoking the installer:
+Unpinned installer runs install the newest regular release, which
+`latest.json` on the `assets.kombify.io` release mirror names. If it cannot be
+read, the installer stops and installs nothing. It says whether every declared
+test lane passed on that release (`recommended.json`); missing evidence never
+selects an older one, and a newer `stackkit` already installed stays. An
+interrupted run starts again with the newest release. To install a specific
+release or test a candidate, export its exact tag before invoking the installer:
 
 ```bash
 export STACKKIT_RELEASE_VERSION=v0.62.16
@@ -114,6 +116,7 @@ bounded logs are the first post-install evidence; `status` and HTTP `verify` rem
 | Command | Purpose |
 | --- | --- |
 | `init [stackkit]` | Create a CUE-owned StackSpec with local Owner custody. |
+| `blueprint` | Share portable choices, inspect a local plan and review signed community configurations. |
 | `prepare` / `prep` | Prepare local or SSH target: prerequisites, Docker checks, packaged OpenTofu check, spec validation, hardware checks. |
 | `generate` / `gen` | Generate rollout artifacts from the spec and CUE contracts. |
 | `plan` | Run an OpenTofu plan for the generated deployment. |
@@ -193,6 +196,165 @@ Native Architecture v2 flags:
 - `--owner-email`
 - `--owner-username`
 - `--owner-display-name`
+
+### Share a home with `stackkit blueprint`
+
+For private exchange, run `stackkit blueprint export > home.json`. Send only
+the portable JSON. Leave inventory, accounts, credentials, the local binding
+and data backups with their owner. A recipient can preview a private file
+offline without a gallery key or account.
+
+```bash
+stackkit blueprint preview home.json --binding binding.json --inventory inventory.yaml
+```
+
+For community exchange a publisher prepares a
+[publication record](../schemas/stackkit-blueprint-publication-v1.schema.json)
+with an immutable publisher, ID, version, license and canonical blueprint
+digest. It can name a parent publication. Choices must be available in the
+current release's catalog. An earlier catalog can be published unchanged
+only if this release explicitly accepts it without translation and all the
+choice facts still match. The configuration gallery is separate from the
+Coolify application Marketplace. These commands read and write local files.
+They never contact a gallery server or install software.
+
+```bash
+stackkit blueprint profile family --with photos-kiosk > family.json
+stackkit blueprint publish family.json --publisher homes --id family \
+  --release 1.0.0 --license CC-BY-4.0 > publication.json
+```
+
+**Trust setup.** Obtain the curator's dedicated Ed25519 public key and verify
+its fingerprint through an independent channel. The fingerprint is SHA-256
+of the DER SubjectPublicKeyInfo. Store the PEM public key as
+`stackkit/blueprint-curator.pem` under the operating system's per-user
+configuration directory, typically `~/.config` on Linux. Use a private
+directory, a regular file and no symlinks. No curator is trusted by default.
+Gallery files cannot nominate a key. Run refresh, preview and acceptance
+under the same account. Each account keeps its own rollback history.
+On Unix the operator must own the directory, key and cached index.
+Remove group and other write permissions. The key and index must each have
+only one hard link. On Windows protect these paths
+with the user profile's access controls. Keep the key and cache outside
+the downloaded configuration.
+
+**Curators.** Pin your own public key in the account that runs
+`stackkit blueprint curate`, even for the first index. For every successor,
+use that account to refresh the latest signed index first. The command
+builds on that account's cached history.
+
+Check the publisher's identity, license, attribution, parent
+history and right to redistribute. The curator attests to that attribution
+and the exact publication contents. The CLI compares each record with the
+paired blueprint and release catalog. Keep the signing key outside the
+home, and review the complete [index](../schemas/stackkit-blueprint-index-v1.schema.json)
+before signing its canonical bytes. A new configuration needs no binary
+release. Introducing a new executable module still requires release review.
+
+```bash
+# Create the first index. For later versions refresh the previous signed
+# index first and omit --initial. Keep the output byte-for-byte intact.
+stackkit blueprint curate --initial publication.json family.json > index.json
+openssl pkeyutl -sign -rawin -inkey "$CURATOR_KEY" -in index.json -out index.sig
+```
+
+Distribute the signed index, detached binary signature and the matching
+portable JSON files. Use the same files for offline transfer. A signature
+covers the entire RFC 8785 canonical index, including every immutable version
+and moderation decision. Use one authoritative signing history per key.
+Never sign concurrent proposals for the same sequence. The CLI prepares
+a proposal locally and cannot coordinate multiple signers. Version 1 accepts up to
+512 entries including tombstones. A full index still permits renewal,
+withdrawal and revocation.
+
+**Recipients.** Refresh verifies the signature and saves one local index per
+operator. It refuses sequence rollback, conflicting contents at a sequence,
+changes to published versions, loss of prior entries, and any attempt to
+reinstate withdrawn or revoked entries. Keep the index when moving homes.
+Deleting it loses rollback history. Version 1 has no key rotation. Replacing
+the pinned key prevents verification and refresh of the existing index.
+Starting a new trust store loses that history and makes earlier receipts
+from a different curator untrusted. Keep the original key and cache.
+
+```bash
+stackkit blueprint refresh index.json index.sig
+stackkit blueprint gallery
+# Select the publication digest from the gallery, then inspect this home.
+stackkit blueprint preview family.json --publication "$PUBLICATION" \
+  --binding binding.json --inventory inventory.yaml
+# Only after reviewing the local changes and the exact approval digest
+stackkit blueprint accept family.json --publication "$PUBLICATION" \
+  --binding binding.json --inventory inventory.yaml --approval "$APPROVAL"
+```
+
+Use the same publication digest at preview and acceptance. The approval
+binds the publication and the curator as well as local decisions, plan,
+inventory and catalog. A signature says who approved the listing. Only
+the local fit report describes compatibility, supported combinations and
+missing evidence. Saving the desired configuration leaves installation
+and setup to the ordinary lifecycle.
+
+Check the preview status before offering approval. A missing local key
+or index (`publication_unavailable`), an unknown version
+(`publication_not_found`) and a different file (`publication_mismatch`)
+each return `cannot-deploy` without an approval. Invalid signatures and
+unsafe storage stop the command. Never fall back to private approval
+automatically.
+
+The `gallery` and `refresh` commands write one JSON report to stdout.
+The `affectedHome` list names choices in the last accepted import. Check
+the current StackSpec for any later removals. Each home has a separate
+receipt. A receipt with public attribution uses blueprint-lock v3.
+Private files still work without a trust store. Privately re-accepting
+the same source retains its unverified previous attribution for safety
+notices. Switching between private and verified public acceptance updates
+the receipt even when the StackSpec stays unchanged. The file alone
+conveys no curator trust.
+
+If a public approval expires or is withdrawn after saving the StackSpec,
+the staged receipt already describes the effective home. Check the
+current file and the gallery notice. Never repeat a blocked public import
+as a private one automatically. An owner who independently trusts the
+original file can review it privately and explicitly approve an unchanged
+StackSpec to finish recording that existing import. This keeps the original
+attribution and any warning. It does not restore public trust.
+
+**Forks and withdrawals.** To propose a fork use `publish` with a distinct ID
+or publisher and `--fork-of "$PUBLICATION"`. Preserve the parent's license
+obligations and attribution. A share-alike parent requires the same license.
+An attribution-bearing parent cannot be relicensed as CC0. The preview
+shows each ancestor and its license. Curators must check any additional
+permission and notice requirements. Compare matching blueprint digests
+before signing. A revocation affects all copies of the same file.
+The `publish` command prepares a proposal. Run `curate` against the latest
+signed history to check its lineage alongside the other submissions.
+For new submissions, `curate` permits identical files from the same
+parent file, unchanged forks and repeated independent listings. It
+rejects mixing independent and derived copies or linking the same file
+to different parent files, even in reverse submission order. A fork that
+returns to an earlier ancestor's file would link that ancestor to a
+descendant's revocation. Submit a new set of choices instead. Existing
+signed history still observes the full revocation rule below. If a file
+already has multiple distinct parent files in that history, a new listing
+using any one of them still conflicts with the others.
+
+- Use `curate --withdraw "$PUBLICATION"` to stop new imports and new forks
+  of that version. Independently listed existing forks can still be used.
+- Use `curate --revoke "$PUBLICATION"` for unsafe material. This also blocks
+  dependent forks, other listings of the same content and their descendants.
+- Sign and distribute each new index, including renewals. The v1 trust
+  policy requires UTC issue and expiry times and caps validity at seven days.
+  An issue time up to one minute ahead is tolerated for clock skew. Expiry
+  has no grace period. A local clock reset can make an existing index
+  appear to be from the future. It then loses freshness, but a corrected
+  signed successor must still preserve its sequence history, entries and
+  moderation decisions. Running `curate` without changes renews the index.
+  The same validity rule applies online and offline. A disconnected operator learns about a
+  revocation at the next refresh or loses public import access at expiry.
+- `refresh` and `gallery` report trust age in seconds and any affected
+  choices from the last import. For multiple homes check each workspace.
+  Revocation and expiry block new public use. They never stop a service,
+  rewrite the StackSpec or erase the accepted receipt.
 
 ### `stackkit use-cases add <slug>`
 

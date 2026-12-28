@@ -148,8 +148,8 @@ Important environment variables (each pre-seeds one decision):
 | `STACKKIT_USE_CASES` | Optional workloads; `''` or `none` is an explicit core-only selection, preserved on retry. Omit to use the picker or noninteractive defaults. |
 | `STACKKIT_SERVER_IMAGE` | stackkit-server image override (skips the local build). |
 | `STACKKIT_INSTALL_URL` | Alternate Stage-1 endpoint when invoking a kit installer directly. The canonical two-stage path does not use this override. |
-| `STACKKIT_RELEASE_VERSION` | Exact release tag consumed by the shared installer when testing a candidate. Without it the installer takes the recommended release (the newest one on which every declared test lane passed, named by the mirror's `recommended.json`), or the newest stable release while none is recommended or the document cannot be read, and says which; a newer `stackkit` already installed stays unless this variable is set; StackKits ships Stable only, with no Early Access or Nightly channel (D-2026-11-07-07). |
-| `STACKKIT_RELEASE_RECOMMENDED_URL` | Alternate `recommended.json` for fixtures; by default the installer reads it from the release mirror, and not at all when `STACKKIT_RELEASE_API_URL` names another release source. |
+| `STACKKIT_RELEASE_VERSION` | Exact release tag consumed by the shared installer when testing a candidate. Without it the installer takes the newest regular release from the mirror's `latest.json` and stops when that cannot be read. It reports test evidence for that release only and never takes an older one instead. A newer `stackkit` already installed stays, and a release saved by an interrupted run is not reused. StackKits ships Stable only, with no Early Access or Nightly channel (D-2026-11-07-07). |
+| `STACKKIT_RELEASE_RECOMMENDED_URL` | Alternate `recommended.json` for fixtures. It holds only the test evidence of the newest release (`recommended_tag` equals `newest_tag`, or is null) and never selects a version. By default the installer reads it from the release mirror, and not at all when `STACKKIT_RELEASE_API_URL` names another release source. |
 
 Standard Mode without a kombify account, core only, with all decisions supplied:
 

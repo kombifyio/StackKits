@@ -273,8 +273,9 @@ Home Assistant. It runs under the same authority as `setup connector
 container, node custody) and opens the node's connector credential only
 inside the command; the credential never reaches the request, the result or a
 log. `--request-file` is the connector `ensure` request, `--graph-file` a
-`stackkit.home-graph-sync-request/v1` document of at most 512 KiB: the graph and
-an optional `restore` list (at most 256 `kind`, `kombifyId`, `field` items)
+`stackkit.home-graph-sync-request/v2` document of at most 512 KiB with the graph,
+the required `installation` and an optional `restore` list
+(at most 256 `kind`, `kombifyId`, `field` items)
 naming drifted fields whose kombify value overwrites Home Assistant in this
 run.
 
@@ -283,7 +284,11 @@ With `leading_system: kombify` the command plans the floors, areas (labelled
 Assistant id mapping on the node in `.stackkit/home-graph/home-graph-mapping.json`
 (mode 0600, written atomically). A field that changed in Home Assistant since
 the last sync is reported as drift and left alone unless it is in `restore`.
-Nothing is ever deleted in Home Assistant. With `leading_system:
+The only thing ever deleted in Home Assistant is an area named in the optional
+`removeAreas` list (at most 256 area ids), and only when kombify created it (node
+mapping and `kombify` label), no room uses it and no device or entity is in it.
+With `reportUnusedAreas: true` the result lists those areas in `unusedAreas`.
+With `leading_system:
 home_assistant` the command forwards changed kombify fields only when HA still
 holds their last mirrored values, then returns the HA graph in `graph`. Concurrent
 HA changes win in the mirror. A populated, unadopted registry requires the adoption
@@ -293,9 +298,69 @@ The command-result data uses `stackkit.home-graph-sync-result/v1`: `revision`,
 `leadingSystem`, `status` (`applied` or `observed`), `operations`, `links`,
 `drift`, a bounded `inventory` of floors and areas with a count of unmapped
 devices, a nullable `graph` (the HA-leading mirror), and `syncedAt`. Failures carry the stable reason codes
-`home_graph_connector_unavailable`, `home_graph_request_invalid` and
-`home_graph_apply_failed` and `home_graph_adoption_pending`. The release catalog exposes the operation as
+`home_graph_connector_unavailable`, `home_graph_request_invalid`,
+`home_graph_apply_failed`, `home_graph_adoption_pending`,
+`home_graph_installation_changed` and
+`home_graph_installation_unproven`. The release catalog exposes the operation as
 `application.home-graph.sync`.
+
+`inventory.installation` names the Home Assistant the inventory was read from:
+`home-assistant-` and the first 32 hex digits of the SHA-256 of its instance ID,
+the same name the kombify integration reports. The `stackkits` integration in
+Home Assistant answers it to an administrator over the WebSocket connection that
+also reads the registries, and the instance ID itself stays in Home Assistant.
+The field is absent while Home Assistant does not run a `stackkits` integration
+that knows the command, for example until the next Apply after an update.
+`mode: network` never carries the field.
+
+Both request types name the installation the graph references belong to.
+Use `unbound` only before binding. An unbound sync can project plain rooms
+into an empty installation. It refuses graphs with HA references, restores
+and area removals. Homelab binds the installation and the service together
+at a new revision. Restores and removals require the stored pair and exact
+revision. Selecting another service or installation discards waiting actions
+and previous results. The stored destination alone cannot confirm a live
+installation. Restoring a full HA backup onto another machine may also
+restore the instance ID. This identifier cannot distinguish such clones.
+
+The mapping on the node belongs to one installation (`installation` in the
+mapping file), because floor and area ids are slugs of a name and exist in more
+than one Home Assistant:
+
+- **Home Assistant proves the installation the mapping belongs to:** the
+  synchronization runs.
+- **No proof:** nothing is written and no link is made. `setup home-graph` and an
+  adoption apply fail with `home_graph_installation_unproven`; the adoption
+  `inventory` and `network` modes keep reading.
+- **Another installation, or a populated mapping that records none** (written
+  before installations were proven): `setup home-graph` fails with
+  `home_graph_adoption_pending`. The adoption plan starts as a first run
+  (`firstRun`, no `links`). A mapping with no recorded installation can
+  suggest floors and rooms in the preview. It grants no ownership or device
+  roles. Links from a different installation are ignored. The old
+  mapping stays in use for its own installation until an apply for the new one
+  has completed; that apply first copies it to
+  `.stackkit/home-graph/backups/home-graph-mapping-<time>-<pid>.json`.
+- **A new, empty Home Assistant on a node without links:** the first
+  synchronization writes and binds the mapping.
+
+The installation is read again right before the first write and after the last
+one. A run in which it changed never counts as a success.
+
+### Updating an existing household
+
+Install Homelab migration 263 and its reader before sending bound graphs.
+The Guard reports `stackkit.home-graph-installation.v1` only if the pinned
+CLI catalog declares both version 2 request schemas. The two operation names
+also appear on older releases and cannot prove that the CLI validates a
+destination. A release number alone cannot prove this either. Reapply
+the StackKit through the normal owner-approved flow to load the updated
+integration. Existing populated mappings require a fresh inventory and
+confirmation. Review the proposed room matches and any unlinked devices.
+Old external device ids alone cannot transfer assignments. Until confirmation
+the projection pauses and the previous voice snapshot expires after 45 minutes.
+Keep the backup when replacing a mapping. The previous CLI refuses a bound
+mapping, and an older Homelab cannot read the new request fields.
 
 ### Adopting an existing Home Assistant and changing the leading system
 
@@ -305,14 +370,22 @@ devices, a nullable `graph` (the HA-leading mirror), and `syncedAt`. Failures ca
 and devices, and runs the same plan when the leading system changes later or a
 second Home Assistant is connected. It runs under the same authority and
 credential handling as `setup home-graph`. `--adoption-file` is a
-`stackkit.home-graph-adoption-request/v1` document of at most 512 KiB: `mode`,
+`stackkit.home-graph-adoption-request/v2` document of at most 512 KiB with `mode`, `installation`,
 the graph (its `leading_system` is the system the person chose; kombify is
 preselected) and, for an apply, the confirmed `planDigest` with `decisions`
 (`conflictId`, `side`) or `decideAll` (one side for all).
 
 - `mode: inventory` reads the registries and writes nothing to Home Assistant.
-  Floors and rooms match by stored link, external reference, then name and
-  alias; devices match by their Home Assistant device id. The result lists the
+  The first preview and its confirmation can run on a graph explicitly
+  marked `unbound` before the first projection. Preview never queues a
+  projection. If a projection exists, admission and dispatch both check its
+  revision, content and installation. A truncated preview cannot be applied.
+  Floors and rooms match by stored link, scoped reference, then name and
+  alias. Devices need a proven link, scoped import or an independent hardware
+  or kombify identity. An imported HA device keeps `<installation>:<native id>`
+  in its identity and the native id in its projected HA reference.
+  References the plan does not confirm are removed from the merged
+  graph. The result lists the
   matched objects, the objects only one side has and the conflicts
   (`room_floor_mismatch`, `device_room_mismatch`, `name_collision`, and on a
   leader change `deleted_on_one_side`) with both sides' values, and the
@@ -321,13 +394,15 @@ preselected) and, for an apply, the confirmed `planDigest` with `decisions`
   `home_graph_adoption_pending` until the plan is confirmed, so the existing
   installation stays observed.
 - `mode: apply` plans again and refuses with `home_graph_adoption_stale` when
-  the plan differs from the confirmed digest, and with
+  the plan differs from the confirmed digest (checked before the backup and
+  again right before the first write), and with
   `home_graph_request_invalid` when a conflict has no decision. It then writes
   the Home Assistant registry backup
   (`.stackkit/home-graph/backups/ha-registry-<time>-<pid>.json`,
   `kombify.home_graph.ha_registry_backup.v1`, mode 0600) before any write, and
   fails with `home_graph_backup_failed` without changing anything when it
-  cannot. It applies the resolved projection so confirmed conflict values
+  cannot. An apply that fails part-way leaves the adoption pending; confirm a
+  new inventory to finish it. It applies the resolved projection so confirmed conflict values
   converge, then mirrors the selected leader (status `applied` for kombify or
   `mirrored` for Home Assistant). The result carries the merged
   graph Cloud stores as the next revision, the links, the drift and the backup.
@@ -335,13 +410,29 @@ preselected) and, for an apply, the confirmed `planDigest` with `decisions`
   another leading system fails with `home_graph_adoption_pending`, so a leader
   change goes through the same plan. Nothing is deleted in Home Assistant.
 
+An apply consumes its confirmation even when the registries needed no changes.
+Cloud stores the plan digest with the adopted graph and sends it back as
+`adoptionDigest` on all subsequent requests. Until the node receives the
+matching receipt, even a later revision from an unrelated edit cannot
+authorize a sync, a device link or a new playback snapshot.
+If the acknowledgement was lost, read and review a new inventory at the
+current Cloud revision. Confirm that plan again only if it still matches the intended
+home. If an object is still missing on the side whose deletion was accepted,
+the new preview asks for that decision again. A partial write may
+leave new conflicts to resolve. Changing the leader or adopting another
+household invalidates the old preview. Ordinary synchronization resumes
+once Cloud stores the proposal at a higher revision.
+
 The command-result data uses `stackkit.home-graph-adoption-result/v1`.
 
 The owner can also request `mode: network` to suggest devices from the
 paired Home Assistant registry. This reads the snapshot without starting
 adoption, persisting links, queuing a sync or contacting devices. An empty
 revision-zero home may request suggestions before its first graph write.
-A stored graph must match at admission and again before dispatch.
+A stored graph must match at admission and again before dispatch. For an
+adopted home the lookup must confirm that installation and returns its
+identifier under `inventory.installation`. An unbound lookup omits this
+field. Its suggestions cannot authorize a registry link.
 
 Only unmatched speakers, sensors and actuators with a registered network
 connection qualify. Disabled devices, trackers and private classes stay out.

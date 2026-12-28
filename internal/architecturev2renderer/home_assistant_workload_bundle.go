@@ -196,10 +196,9 @@ func homeAssistantWorkload() governedWorkload {
 	return governedWorkload{
 		kind: "HomeAssistantWorkloadBundle", name: "Home Assistant", slug: "home-assistant", workloadRef: "smart-home",
 		release: homeAssistantRelease, imageRef: homeAssistantImageRef, imageDigest: homeAssistantImageDigest, schema: homeAssistantWorkloadRendererSchema,
-		endpoint:         governedWorkloadEndpoint{port: 8123, dataClasses: []string{"personal"}},
-		expectedStatuses: []int{200, 302},
-		inputs:           governedSettingInputs(homeAssistantNotifySettingRef, HomeAssistantLANDiscoverySettingRef, HomeAssistantMatterServerSettingRef, HomeAssistantHomeKitSettingRef),
-		components:       func([]selectedPaaSRuntimeComponent, string) error { return nil },
+		endpoint:   governedWorkloadEndpoint{port: 8123, dataClasses: []string{"personal"}},
+		inputs:     governedSettingInputs(homeAssistantNotifySettingRef, HomeAssistantLANDiscoverySettingRef, HomeAssistantMatterServerSettingRef, HomeAssistantHomeKitSettingRef),
+		components: func([]selectedPaaSRuntimeComponent, string) error { return nil },
 		materialize: func(unit RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
 			components, err := materializeHomeAssistantLANDiscoveryAndMatter(bundle.Components, inputs.settings, inputs.route, bundle.Target.SiteRef, unit.DataProfile().FullLocal(), path+".inputs")
 			if err != nil {

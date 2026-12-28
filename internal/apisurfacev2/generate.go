@@ -496,21 +496,7 @@ func (g *generator) mcp(id string, raw map[string]any, op *Operation) (*MCP, boo
 		RequiredCapability: str(ext, "requiredCapability"),
 		ActionClass:        str(ext, "actionClass"),
 	}
-	if rb, present := ext["resourceBinding"]; present {
-		if b, ok := rb.(map[string]any); ok {
-			m.ResourceBinding = &ResourceBinding{Argument: str(b, "argument"), Dimension: str(b, "dimension")}
-			if required, present := b["required"]; present {
-				value, ok := required.(bool)
-				if !ok {
-					g.add(id, "mcp", "x-kombify-mcp.resourceBinding.required must be a boolean")
-				} else {
-					m.ResourceBinding.Required = &value
-				}
-			}
-		} else {
-			g.add(id, "mcp", "x-kombify-mcp.resourceBinding must be an object with argument and dimension")
-		}
-	}
+	m.ResourceBinding = g.resourceBinding(id, ext)
 	if cb, present := ext["costBearing"]; present {
 		b, ok := cb.(bool)
 		if !ok {
@@ -548,6 +534,28 @@ func (g *generator) mcp(id string, raw map[string]any, op *Operation) (*MCP, boo
 		*hint.dst = b
 	}
 	return m, false
+}
+
+// resourceBinding reads the optional x-kombify-mcp.resourceBinding object.
+func (g *generator) resourceBinding(id string, ext map[string]any) *ResourceBinding {
+	rb, present := ext["resourceBinding"]
+	if !present {
+		return nil
+	}
+	b, ok := rb.(map[string]any)
+	if !ok {
+		g.add(id, "mcp", "x-kombify-mcp.resourceBinding must be an object with argument and dimension")
+		return nil
+	}
+	binding := &ResourceBinding{Argument: str(b, "argument"), Dimension: str(b, "dimension")}
+	if required, present := b["required"]; present {
+		if value, ok := required.(bool); ok {
+			binding.Required = &value
+		} else {
+			g.add(id, "mcp", "x-kombify-mcp.resourceBinding.required must be a boolean")
+		}
+	}
+	return binding
 }
 
 // derive builds the default tool of an operation without an x-kombify-mcp

@@ -25,6 +25,14 @@ func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localow
 		if err != nil {
 			return err
 		}
+		if request.PasskeyReset != nil {
+			reset := *request.PasskeyReset
+			reset.EndDevices = func(_ context.Context, subject string) error {
+				_, endErr := identity.EndHomeAccountDevices(h.workspace, subject, time.Now())
+				return endErr
+			}
+			request.PasskeyReset = &reset
+		}
 		member, err = service.ProjectHouseholdUser(ctx, request, func(chainCtx context.Context, subject string) error {
 			_, revokeErr := h.revokeMember(chainCtx, subject)
 			return revokeErr

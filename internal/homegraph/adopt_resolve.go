@@ -168,6 +168,7 @@ func (r *resolver) run() {
 	}
 
 	// 2. Imports of Home Assistant objects kombify does not know.
+	r.m.dropSupersededLinks(r.g)
 	r.importHA(reimport)
 
 	// 3. Placement conflicts.
@@ -220,10 +221,11 @@ func deref(s *string) string {
 }
 
 func reverse(m map[string]string, hid string) string {
+	var selected string
 	for k, v := range m {
-		if v == hid {
-			return k
+		if v == hid && (selected == "" || k < selected) {
+			selected = k
 		}
 	}
-	return ""
+	return selected
 }

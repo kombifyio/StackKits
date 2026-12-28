@@ -129,6 +129,13 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		}
 	}
 	expectedComponents, hasMediaLibrary, lanSettings := appModuleV3ExpectedComponents(module)
+	// The input graph must omit a renderer-owned command, even when a plan
+	// supplies exactly the same bytes. Capture the module's private copy.
+	var startup []string
+	if catalog.RenderEntrypoint {
+		startup = expectedComponents[entryIdx].Entrypoint
+		expectedComponents[entryIdx].Entrypoint = nil
+	}
 	wiring, err := appModuleCompanionWiring(entry)
 	if err != nil {
 		return Application{}, err
@@ -239,12 +246,22 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 	} else if len(lanSettings) > 0 {
 		w.inputs = governedSettingInputs(lanSettings...)
 	}
+	if catalog.ForbidAccelerator {
+		w.inputs = governedInputsWithoutAccelerator(name+" admits no accelerator profile", w.inputs)
+	}
 
 	w.materialize = func(unit RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
 		if prevMaterialize != nil {
 			if err := prevMaterialize(unit, inputs, bundle, path); err != nil {
 				return err
 			}
+		}
+		if startup != nil {
+			component := w.entryIn(bundle.Components)
+			if component == nil || len(component.Entrypoint) != 0 {
+				return fail(ErrInvalidPlan, path+".runtime.components", "%s startup belongs to the renderer", name)
+			}
+			component.Entrypoint = slices.Clone(startup)
 		}
 		if catalog.RouteRequiredOnOIDC {
 			if entryComp := w.entryIn(bundle.Components); entryComp != nil && entryComp.PocketIDClient != nil && inputs.route == nil {
@@ -293,6 +310,13 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 	}
 
 	w.rendered = func(bundle *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
+		if startup != nil {
+			component := w.entryIn(components)
+			if component == nil || !slices.Equal(component.Entrypoint, startup) {
+				return fail(ErrInvalidPlan, path+".components", "%s startup differs from its declared bootstrap", name)
+			}
+			component.Entrypoint = nil
+		}
 		if prevRendered != nil {
 			if err := prevRendered(bundle, components, path); err != nil {
 				return err

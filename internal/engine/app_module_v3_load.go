@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
@@ -182,6 +183,31 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 	}
 	if entry.EnabledBySetting != "" {
 		return fail(ErrInvalidModule, path+".entryComponent", "entry component may not be gated by enabledBySetting")
+	}
+	if module.Catalog != nil && module.Catalog.RenderEntrypoint {
+		// The v2 contract commits to the script. Its interpreter and flags
+		// are fixed so the same digest cannot select a different command.
+		cmd := entry.Entrypoint
+		if len(cmd) != 3 || cmd[0] != "/bin/sh" || cmd[1] != "-ec" || strings.TrimSpace(cmd[2]) == "" {
+			return fail(ErrInvalidModule, path+".entryComponent", "renderer-owned bootstrap requires the declared startup script")
+		}
+		boundary := module.Catalog.SchemaBoundary
+		digest := fmt.Sprintf("|startup:sha256:%x|", sha256.Sum256([]byte(cmd[2])))
+		if module.Catalog.SchemaFormat != "workload-bundle/v2" || strings.Count("|"+boundary, "|startup:") != 1 ||
+			!strings.Contains("|"+boundary+"|", digest) {
+			return fail(ErrInvalidModule, path+".catalog.schemaBoundary", "bundle must bind the exact startup script")
+		}
+	}
+	if module.Catalog != nil && module.Catalog.ExpectedStatuses != nil {
+		statuses := module.Catalog.ExpectedStatuses
+		if entry.Health.Kind != "http" || len(statuses) == 0 {
+			return fail(ErrInvalidModule, path+".catalog.expectedStatuses", "only HTTP probes accept a non-empty list of status codes")
+		}
+		for i, status := range statuses {
+			if status < 100 || status > 599 || slices.Contains(statuses[:i], status) {
+				return fail(ErrInvalidModule, path+".catalog.expectedStatuses", "expected unique HTTP status codes within 100..599")
+			}
+		}
 	}
 	if entry.Health.Kind == "http" {
 		if entry.Health.Port <= 0 {

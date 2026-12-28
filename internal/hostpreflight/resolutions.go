@@ -50,6 +50,10 @@ type FileChange struct {
 	AppendUnlessPresent string `json:"appendUnlessPresent,omitempty"`
 
 	Backup bool `json:"backup"`
+
+	// Only public, release-owned APT drop-ins may override the process
+	// umask. This property comes from the built-in resolution, never JSON.
+	aptReadable bool
 }
 
 // Resolution is one fix, bound to the check that justifies it.
@@ -290,8 +294,8 @@ func Resolutions() []Resolution {
 			Summary:       "A selected component requires gVisor (runsc) with the network namespace Docker created for its container.",
 			Distributions: debianFamily,
 			Files: []FileChange{
-				{Path: gvisorKeyring, Mode: 0o644, Content: gvisorArchiveKey},
-				{Path: gvisorSourceList, Mode: 0o644, Content: "deb [signed-by=" + gvisorKeyring + "] https://storage.googleapis.com/gvisor/releases release main\n"},
+				{Path: gvisorKeyring, Mode: 0o644, Content: gvisorArchiveKey, aptReadable: true},
+				{Path: gvisorSourceList, Mode: 0o644, Content: "deb [signed-by=" + gvisorKeyring + "] https://storage.googleapis.com/gvisor/releases release main\n", aptReadable: true},
 				{
 					Path: "/etc/docker/daemon.json", Mode: 0o644, Backup: true,
 					Merge: map[string]any{"runtimes": map[string]any{"runsc": map[string]any{"path": gvisorRunscPath, "runtimeArgs": []any{hostconformance.GvisorRunscNetworkArg}}}},

@@ -17,21 +17,21 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
+    "displayName": "Forgejo",
+    "unitRef": "forgejo",
+    "templateRef": "builtin://workloads/forgejo/bundle/v2.json",
+    "templateVersion": "2.0.0",
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
     ],
-    "displayName": "Forgejo",
     "originSelector": "single-site",
     "routeProtocols": [
       "https"
     ],
     "schemaBoundary": "provider-lifecycle:not-owned|components:forgejo|secret-material:not-included|companions:dev-ci/forgejo-runner",
     "schemaFormat": "workload-bundle/v2",
-    "templateRef": "builtin://workloads/forgejo/bundle/v2.json",
-    "templateVersion": "2.0.0",
-    "unitRef": "forgejo"
+    "allowAnyResources": true
   },
   "delivery": {
     "contract": "opentofu-stage1",

@@ -1,6 +1,7 @@
 package stackblueprint
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,11 +37,14 @@ const (
 // PreviewInput is everything a preview depends on. Current is the existing
 // native StackSpec and stays empty for a new home.
 type PreviewInput struct {
-	Blueprint   Blueprint
-	Binding     Binding
-	Inventory   []byte
-	Current     []byte
-	DataProfile runtimeprofile.DataProfile
+	Blueprint Blueprint
+	// PublicationDigest is a reference into the operator's signed index.
+	// Leaving it empty selects the independent private file path.
+	PublicationDigest string
+	Binding           Binding
+	Inventory         []byte
+	Current           []byte
+	DataProfile       runtimeprofile.DataProfile
 	// Lock is the last accepted import of this home, if there was one.
 	Lock *Lock
 	// target is the portable path read under the held workspace root.
@@ -50,27 +54,29 @@ type PreviewInput struct {
 
 // Preview is the read-only answer to "what would this blueprint change here".
 type Preview struct {
-	APIVersion     string                            `json:"apiVersion"`
-	Kind           string                            `json:"kind"`
-	CLIVersion     string                            `json:"cliVersion"`
-	Status         string                            `json:"status"`
-	Kit            string                            `json:"kit"`
-	NewHome        bool                              `json:"newHome"`
-	Execution      Execution                         `json:"execution"`
-	Choices        []Choice                          `json:"choices"`
-	Issues         []Issue                           `json:"issues"`
-	Effects        []Effect                          `json:"effects"`
-	Changes        []Change                          `json:"changes"`
-	Update         Update                            `json:"update"`
-	Binding        Binding                           `json:"binding"`
-	Candidate      json.RawMessage                   `json:"candidate,omitempty"`
-	BaseSpecHash   string                            `json:"baseSpecHash,omitempty"`
-	CandidateHash  string                            `json:"candidateSpecHash,omitempty"`
-	NormalizedHash string                            `json:"normalizedIntentHash,omitempty"`
-	PlanHash       string                            `json:"planHash,omitempty"`
-	Feasibility    *architecturev2.FeasibilityReport `json:"feasibility,omitempty"`
-	Fit            *Fit                              `json:"fit,omitempty"`
-	Approval       *Approval                         `json:"approval,omitempty"`
+	APIVersion          string                            `json:"apiVersion"`
+	Kind                string                            `json:"kind"`
+	CLIVersion          string                            `json:"cliVersion"`
+	Status              string                            `json:"status"`
+	Kit                 string                            `json:"kit"`
+	NewHome             bool                              `json:"newHome"`
+	Execution           Execution                         `json:"execution"`
+	Choices             []Choice                          `json:"choices"`
+	Issues              []Issue                           `json:"issues"`
+	Effects             []Effect                          `json:"effects"`
+	Changes             []Change                          `json:"changes"`
+	Update              Update                            `json:"update"`
+	Binding             Binding                           `json:"binding"`
+	Candidate           json.RawMessage                   `json:"candidate,omitempty"`
+	BaseSpecHash        string                            `json:"baseSpecHash,omitempty"`
+	CandidateHash       string                            `json:"candidateSpecHash,omitempty"`
+	NormalizedHash      string                            `json:"normalizedIntentHash,omitempty"`
+	PlanHash            string                            `json:"planHash,omitempty"`
+	Feasibility         *architecturev2.FeasibilityReport `json:"feasibility,omitempty"`
+	Fit                 *Fit                              `json:"fit,omitempty"`
+	Publication         *PublicationReview                `json:"publication,omitempty"`
+	RetainedPublication *Provenance                       `json:"retainedPublication,omitempty"`
+	Approval            *Approval                         `json:"approval,omitempty"`
 }
 
 // Execution names who may dispatch the candidate. Several nodes or sites run
@@ -135,10 +141,11 @@ func needs(kind, input string) Repair { return Repair{Kind: kind, Input: input} 
 
 // Previewer compiles blueprints through one StackKits authority.
 type Previewer struct {
-	service *architecturev2.Service
-	release string
-	catalog map[string]usecasecatalog.UseCase
-	digest  string
+	service         *architecturev2.Service
+	release         string
+	catalog         map[string]usecasecatalog.UseCase
+	digest          string
+	executionDigest string
 	// migrations are ordered oldest first and end at this release's catalog.
 	migrations []Migration
 	// evidence is this release's own and has no setter.
@@ -150,7 +157,11 @@ func NewPreviewer(release string) (*Previewer, error) {
 	if err != nil {
 		return nil, err
 	}
-	digest, entries, err := architecturev2.EmbeddedBlueprintCatalog()
+	executionDigest, entries, err := architecturev2.EmbeddedBlueprintCatalog()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := CatalogDigest()
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +173,8 @@ func NewPreviewer(release string) (*Previewer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return (&Previewer{service: service, release: release, catalog: catalog, digest: digest, evidence: evidence}).WithMigrations(releaseMigrations)
+	previewer := &Previewer{service: service, release: release, catalog: catalog, digest: digest, executionDigest: executionDigest, evidence: evidence}
+	return previewer.WithMigrations(releaseMigrations(digest))
 }
 
 // Service is the authority every preview resolves through.
@@ -206,11 +218,34 @@ func (p *Previewer) Preview(input PreviewInput) (Preview, error) {
 	if err := c.openSource(); err != nil {
 		return Preview{}, err
 	}
+	if input.PublicationDigest != "" {
+		review, err := reviewPublication(input.PublicationDigest, c.preview.Update.Source.Digest)
+		if err != nil {
+			if issue, ok := publicationIssue(err); ok {
+				c.fail(issue)
+				return c.finish(), nil
+			}
+			return Preview{}, err
+		}
+		c.preview.Publication = review
+		if review.Status != publicationListed {
+			c.fail(Issue{Code: "publication_" + review.Status, Severity: SeverityBlocked,
+				Message: "This public configuration is " + review.Status + " and cannot be imported.", Repairs: []Repair{}})
+		}
+	} else if prior := input.Lock; prior != nil && prior.Publication != nil && prior.Source.Digest == c.preview.Update.Source.Digest {
+		// A private re-import of the same source must preserve safety notices
+		// even without a gallery key. It grants no new public approval.
+		c.preview.RetainedPublication = prior.Publication
+	}
 	if c.blocked() {
 		return c.finish(), nil
 	}
 	if err := c.admitCatalogFacts(); err != nil {
 		return Preview{}, err
+	}
+	if input.PublicationDigest != "" && !installableChoices(c.input.Blueprint) {
+		c.fail(Issue{Code: "publication_unreleased", Severity: SeverityBlocked,
+			Message: "A public configuration can only select released applications.", Repairs: []Repair{}})
 	}
 	if c.blocked() {
 		return c.finish(), nil
@@ -263,16 +298,38 @@ func (c *compilation) blocked() bool {
 // recorded choices. A document that restates requirements, realizations or
 // roles differently from its pinned catalog is refused as a whole.
 func (c *compilation) admitCatalogFacts() error {
-	for _, id := range slices.Sorted(maps.Keys(c.input.Blueprint.Groups)) {
-		group := c.input.Blueprint.Groups[id]
+	return c.checkCatalogFacts(c.input.Blueprint, "blueprint")
+}
+
+func (c *compilation) checkCatalogFacts(document Blueprint, source string) error {
+	refuse := func(code, message string) {
+		digest := cmp.Or(c.preview.Update.Source.CatalogDigest, document.CatalogDigest)
+		repair := needs("export_again", "blueprint")
+		if source == "accepted" {
+			digest = c.input.Lock.Source.CatalogDigest
+			repair = needs("check_accepted_receipt", LockPath)
+		}
+		repairs := []Repair{}
+		if code != "unknown_group" {
+			repairs = append(repairs, repair)
+		}
+		// A valid source from another projection can contain choices that
+		// are unavailable here. Re-exporting alone cannot make them work.
+		if code == "unknown_group" || digest != c.digest {
+			repairs = append(repairs, needs("use_matching_release", "catalogDigest="+digest))
+		}
+		c.fail(Issue{Code: code, Severity: SeverityBlocked, Message: source + ": " + message, Repairs: repairs})
+	}
+	for _, id := range slices.Sorted(maps.Keys(document.Groups)) {
+		group := document.Groups[id]
 		entry, known := c.catalog[id]
 		if !known {
-			c.fail(Issue{Code: "unknown_group", Severity: SeverityBlocked, Message: fmt.Sprintf("this release has no use case %q", id), Repairs: []Repair{}})
+			refuse("unknown_group", fmt.Sprintf("this release has no use case %q", id))
 			continue
 		}
 		expected, selected, err := projectGroup(entry, intentOf(group, entry.WorkloadRef), group.SetupLevel)
 		if err != nil || !selected {
-			c.fail(Issue{Code: "catalog_facts_mismatch", Severity: SeverityBlocked, Message: fmt.Sprintf("use case %q selects something this release does not offer", id), Repairs: []Repair{}})
+			refuse("catalog_facts_mismatch", fmt.Sprintf("use case %q selects something this release does not offer", id))
 			continue
 		}
 		left, err := json.Marshal(expected)
@@ -288,7 +345,7 @@ func (c *compilation) admitCatalogFacts() error {
 			return err
 		}
 		if !reflect.DeepEqual(want, got) {
-			c.fail(Issue{Code: "catalog_facts_mismatch", Severity: SeverityBlocked, Message: fmt.Sprintf("use case %q states other catalog facts than the catalog it pins", id), Repairs: []Repair{needs("export_again", "blueprint")}})
+			refuse("catalog_facts_mismatch", fmt.Sprintf("use case %q states other catalog facts than the catalog it pins", id))
 		}
 	}
 	return nil

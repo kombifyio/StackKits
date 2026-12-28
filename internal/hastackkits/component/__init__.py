@@ -5,11 +5,15 @@ It sits on an isolated container network behind the router of the home. Two thin
 - Home Assistant treats the `http:` part of its configuration as a trial and drops it after five minutes unless a person
   confirms it in the browser. Without it, every request that comes through the router is refused with 400.
 - A voice device or speaker is given an address of the container network for its audio, which it cannot reach.
+
+It also tells StackKits on the node which installation it is talking to, so that the rooms of one Home Assistant are
+never taken for those of another.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 from functools import wraps
+import hashlib
 from ipaddress import IPv4Interface, ip_address, ip_network
 import json
 import logging
@@ -17,10 +21,11 @@ from pathlib import Path
 import re
 from typing import Any
 
+from homeassistant.components import websocket_api
 from homeassistant.components.http.config import async_get_and_load_store
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Event, HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, instance_id
 from homeassistant.helpers.network import is_hass_url
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.setup import async_when_setup
@@ -44,13 +49,36 @@ _SENDERS = ("send_voice_assistant_event", "send_voice_assistant_announcement_awa
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Keep the router trusted, and give voice devices an address they reach."""
+    """Name this installation, keep the router trusted, and give voice devices an address they reach."""
+    websocket_api.async_register_command(hass, _installation)
     await _async_keep_router_trusted(hass, config.get("http"))
     if await hass.async_add_executor_job(_SOCKET.parent.is_dir):
         lan = _Lan()
         hass.async_create_background_task(lan.async_follow(), "stackkits lan address")
         async_when_setup(hass, "esphome", _audio_over_lan(lan))
     return True
+
+
+# Read by internal/homegraph over the local WebSocket.
+@websocket_api.websocket_command({"type": "stackkits/installation"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _installation(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Name this installation without giving away its own ID.
+
+    The personal kombify integration computes the same name in home_link.async_installation
+    so kombify recognizes one Home Assistant on both routes. Change them only together.
+    """
+    value = await instance_id.async_get(hass)
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", value)
+        or not value.replace("-", "").strip("0")
+    ):
+        connection.send_error(msg["id"], "installation_unavailable", "Home Assistant has no valid instance ID")
+        return
+    digest = hashlib.sha256(value.encode()).hexdigest()
+    connection.send_result(msg["id"], {"installation": f"home-assistant-{digest[:32]}"})
 
 
 async def _async_keep_router_trusted(hass: HomeAssistant, wanted: dict[str, Any] | None) -> None:

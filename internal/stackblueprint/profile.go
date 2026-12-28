@@ -13,7 +13,11 @@ import (
 // a portable document. This has no access to the caller's deployed home.
 // Applying the profile still needs the ordinary local preview and approval.
 func Profile(id, level string, optional []string) ([]byte, error) {
-	digest, catalog, err := architecturev2.EmbeddedBlueprintPicker()
+	_, catalog, err := architecturev2.EmbeddedBlueprintPicker()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := CatalogDigest()
 	if err != nil {
 		return nil, err
 	}

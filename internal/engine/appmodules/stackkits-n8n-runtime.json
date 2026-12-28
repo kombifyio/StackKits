@@ -30,22 +30,22 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "allowAnyResources": true,
+    "displayName": "n8n workflows",
     "bundleKind": "N8nWorkloadBundle",
+    "unitRef": "n8n",
+    "templateRef": "builtin://workloads/n8n/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "routeProtocols": [
+      "https"
+    ],
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
     ],
-    "displayName": "n8n workflows",
-    "originOptional": true,
-    "routeNativeOnly": true,
     "routePrivateOnly": true,
-    "routeProtocols": [
-      "https"
-    ],
-    "templateRef": "builtin://workloads/n8n/bundle/v1.json",
-    "templateVersion": "1.0.0",
-    "unitRef": "n8n"
+    "routeNativeOnly": true,
+    "originOptional": true,
+    "allowAnyResources": true
   },
   "route": {
     "serviceRef": "automation-workflows",

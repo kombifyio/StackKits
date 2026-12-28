@@ -21,6 +21,8 @@ const LockPath = ".stackkit/blueprint-lock.json"
 // ErrStaleApproval means something the approval covers has changed.
 var ErrStaleApproval = errors.New("the approval no longer matches this preview. Nothing was written. Review stackkit blueprint preview again")
 
+var errOriginalBlueprint = fmt.Errorf("preview and accept the originally approved blueprint before updating %s", LockPath)
+
 // Lock is the local record of the last accepted import. It keeps the source as
 // it was read, so a later version can be compared against the same original.
 type Lock struct {
@@ -29,13 +31,14 @@ type Lock struct {
 	CLIVersion string `json:"cliVersion"`
 	// CatalogDigest is the catalog the home's own choices were accepted in. The
 	// source may come from an older one.
-	CatalogDigest        string     `json:"catalogDigest"`
-	Source               LockSource `json:"source"`
-	Approval             Approval   `json:"approval"`
-	Binding              Binding    `json:"binding"`
-	Omitted              []string   `json:"omitted"`
-	Overrides            []Override `json:"overrides"`
-	MaterializedDefaults []string   `json:"materializedDefaults,omitempty"`
+	CatalogDigest        string      `json:"catalogDigest"`
+	Source               LockSource  `json:"source"`
+	Publication          *Provenance `json:"publication,omitempty"`
+	Approval             Approval    `json:"approval"`
+	Binding              Binding     `json:"binding"`
+	Omitted              []string    `json:"omitted"`
+	Overrides            []Override  `json:"overrides"`
+	MaterializedDefaults []string    `json:"materializedDefaults,omitempty"`
 }
 
 // LockSource is the unchanged source document with its frozen defaults.
@@ -53,8 +56,9 @@ type Override struct {
 }
 
 const (
-	lockAPIVersion = "stackkit.blueprint-lock/v2"
-	maxLockBytes   = 16 * MaxBytes
+	lockAPIVersion         = "stackkit.blueprint-lock/v2"
+	publicationLockVersion = "stackkit.blueprint-lock/v3"
+	maxLockBytes           = 16 * MaxBytes
 )
 
 func decodeLock(data []byte, original *Blueprint) (*Lock, error) {
@@ -97,10 +101,10 @@ func decodeLock(data []byte, original *Blueprint) (*Lock, error) {
 		}
 		ref, err := sourceRef(*original)
 		if err != nil || ref.Digest != lock.Approval.Binds["blueprint"] || ref.CatalogDigest != lock.CatalogDigest {
-			return nil, fmt.Errorf("preview and accept the originally approved blueprint before updating %s", LockPath)
+			return nil, errOriginalBlueprint
 		}
 		lock.Source = LockSource{SourceRef: ref, Document: *original}
-	case lockAPIVersion:
+	case lockAPIVersion, publicationLockVersion:
 		// Locks from before target binding have neither identity. Once
 		// present, the target and the local merge decisions travel together.
 		binds := lock.Approval.Binds
@@ -115,7 +119,7 @@ func decodeLock(data []byte, original *Blueprint) (*Lock, error) {
 			return nil, fmt.Errorf("%s no longer matches the accepted catalog and defaults", LockPath)
 		}
 	default:
-		return nil, fmt.Errorf("%s is not a %s document", LockPath, lockAPIVersion)
+		return nil, fmt.Errorf("%s has an unsupported blueprint lock version", LockPath)
 	}
 	document, err := json.Marshal(lock.Source.Document)
 	if err != nil {
@@ -130,6 +134,9 @@ func decodeLock(data []byte, original *Blueprint) (*Lock, error) {
 	}
 	if source != lock.Source.SourceRef || source.Digest != lock.Approval.Binds["blueprint"] {
 		return nil, fmt.Errorf("%s holds another source document than the one it names", LockPath)
+	}
+	if err := lock.checkProvenance(); err != nil {
+		return nil, err
 	}
 	return &lock, nil
 }
@@ -148,6 +155,20 @@ type Accepted struct {
 // only finish or confirm the identical, already installed configuration.
 // The StackSpec store then compares the base intent again under its lock.
 func (p *Previewer) Accept(workspace, specPath, digest string, input PreviewInput) (Accepted, error) {
+	if input.PublicationDigest == "" {
+		return p.accept(workspace, specPath, digest, input)
+	}
+	// Never let a concurrent refresh cross the final trust check and write.
+	var saved Accepted
+	err := withIndexStore(true, func(indexStore) error {
+		var err error
+		saved, err = p.accept(workspace, specPath, digest, input)
+		return err
+	})
+	return saved, err
+}
+
+func (p *Previewer) accept(workspace, specPath, digest string, input PreviewInput) (Accepted, error) {
 	preview, err := p.Preview(input)
 	if err != nil {
 		return Accepted{}, err
@@ -191,6 +212,14 @@ func (p *Previewer) lock(preview Preview, input PreviewInput) (Lock, error) {
 		Source:               LockSource{SourceRef: preview.Update.Source, Document: input.Blueprint},
 		Approval:             *preview.Approval, Binding: input.Binding,
 	}
+	if preview.Publication != nil {
+		lock.Publication = &preview.Publication.Provenance
+	} else {
+		lock.Publication = preview.RetainedPublication
+	}
+	if lock.Publication != nil {
+		lock.APIVersion = publicationLockVersion
+	}
 	lock.Omitted, lock.Overrides = localChoices(preview)
 	// The record is compared with what a later read returns, so it takes the
 	// same shape now.
@@ -228,10 +257,12 @@ func localChoicesDigest(omitted []string, overrides []Override) (string, error) 
 	}{omitted, overrides})
 }
 
-// repeats reports the same import again. Only the approval differs, because it
-// also covers the configuration the first import produced.
+// The starting configuration changes after the first accept. A switch
+// between verified and privately retained attribution is a new decision,
+// even if the source, resulting configuration and publisher are identical.
 func (l Lock) repeats(previous *Lock) bool {
-	if previous == nil {
+	if previous == nil || l.Approval.Binds["publication"] != previous.Approval.Binds["publication"] ||
+		l.Approval.Binds["retainedPublication"] != previous.Approval.Binds["retainedPublication"] {
 		return false
 	}
 	l.Approval = previous.Approval

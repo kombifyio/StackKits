@@ -110,7 +110,11 @@ func Export(data []byte, release string) ([]byte, error) {
 	if err := json.Unmarshal(validation.CanonicalStackSpec, &normalized); err != nil {
 		return nil, err
 	}
-	digest, catalog, err := architecturev2.EmbeddedBlueprintCatalog()
+	_, catalog, err := architecturev2.EmbeddedBlueprintCatalog()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := CatalogDigest()
 	if err != nil {
 		return nil, err
 	}
@@ -174,10 +178,7 @@ func exportedRoleConstraints(blueprint Blueprint, intent desiredIntent) *RoleCon
 }
 
 func projectGroup(entry usecasecatalog.UseCase, intent desiredIntent, level string) (Group, bool, error) {
-	primary := usecasecatalog.AuthoringWorkload{
-		ID: entry.WorkloadRef, DefaultAlternative: entry.DefaultAlternative, Alternatives: entry.Alternatives,
-	}
-	_, selected := intent.Workloads[primary.ID]
+	_, selected := intent.Workloads[entry.WorkloadRef]
 	for _, addOn := range entry.AddOns {
 		if _, ok := intent.Workloads[addOn.ID]; ok {
 			selected = true
@@ -185,6 +186,15 @@ func projectGroup(entry usecasecatalog.UseCase, intent desiredIntent, level stri
 	}
 	if !selected {
 		return Group{}, false, nil
+	}
+	group, err := describeGroup(entry, intent, level)
+	return group, err == nil, err
+}
+
+// describeGroup also describes the catalog itself when given no local choices.
+func describeGroup(entry usecasecatalog.UseCase, intent desiredIntent, level string) (Group, error) {
+	primary := usecasecatalog.AuthoringWorkload{
+		ID: entry.WorkloadRef, DefaultAlternative: entry.DefaultAlternative, Alternatives: entry.Alternatives,
 	}
 	group := Group{
 		SetupLevel: level, Workloads: make(map[string]Workload),
@@ -198,7 +208,7 @@ func projectGroup(entry usecasecatalog.UseCase, intent desiredIntent, level stri
 		}
 		projected, err := projectWorkload(workload, intent, workload.ID == primary.ID)
 		if err != nil {
-			return Group{}, false, err
+			return Group{}, err
 		}
 		group.Workloads[workload.ID] = projected
 	}
@@ -211,7 +221,7 @@ func projectGroup(entry usecasecatalog.UseCase, intent desiredIntent, level stri
 	}
 	projectPreferences(&group, entry, intent.Workloads[primary.ID].Settings)
 	projectCapabilities(&group, entry)
-	return group, true, nil
+	return group, nil
 }
 
 func projectPreferences(group *Group, entry usecasecatalog.UseCase, values map[string]any) {

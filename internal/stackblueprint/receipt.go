@@ -215,6 +215,18 @@ func (p *Previewer) prepareReceipt(workspace string, input PreviewInput, lock Lo
 		if !reflect.DeepEqual(state.active, input.Lock) || (resume && state.pending != nil && !state.installed) {
 			return nil, ErrStaleApproval
 		}
+		if input.PublicationDigest != "" {
+			if lock.Publication == nil || lock.Publication.Digest != input.PublicationDigest {
+				return nil, ErrStaleApproval
+			}
+			review, err := reviewPublication(lock.Publication.Digest, lock.Source.Digest)
+			if err != nil {
+				return nil, err
+			}
+			if review.Status != publicationListed || review.Provenance != *lock.Publication {
+				return nil, ErrStaleApproval
+			}
+		}
 		if state.installed {
 			staged, err := receiptBytes(*state.active)
 			if err != nil {

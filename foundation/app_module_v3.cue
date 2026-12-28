@@ -128,7 +128,7 @@ import "list"
 	templateRef?:              string & !=""
 	templateVersion?:          string & !=""
 	_templatePair:             ((templateRef != _|_) == (templateVersion != _|_)) & true
-	expectedStatuses?:         [...(int & >=100 & <=599)]
+	expectedStatuses?:         [...(int & >=100 & <=599)] & list.MinItems(1) & list.UniqueItems()
 	admitsEarlierContract?:    bool
 	healthPin?:                #AppModuleV3HealthPin
 	maxBundleBytes?:           int & >0
@@ -143,6 +143,8 @@ import "list"
 	routeRequiredOnOIDC?:      bool
 	originOptional?:           bool
 	originUnsetAdmitted?:      bool
+	// A plan with a renderer-owned bootstrap never supplies the entry command.
+	renderEntrypoint?: true
 	// The workload bundle schema describes the stable wire format. Its
 	// component graph and image pins are checked separately at both ends.
 	schemaFormat?:             "workload-bundle/v2"
@@ -553,6 +555,27 @@ import "list"
 	capabilities:   #AppModuleV3Capabilities | *{}
 	catalog?:       #AppModuleV3CatalogMeta
 	route?:         #AppModuleV3Route
+	// Use the very same probe the compiler attaches to the route. Keep the
+	// ordinary [200] implicit so unchanged declarations retain their identity.
+	if route != _|_ if _appModuleV3RouteHealth[moduleRef] != _|_ {
+		let gate = _appModuleV3RouteHealth[moduleRef][route.healthRef]
+		_entryProbe: [for c in components if c.id == entryComponent {
+			kind: c.health.kind
+			path: c.health.path
+			port: c.health.port
+		}] & [{kind: "http", path: gate.path, port: gate.port}]
+		// Nativehost rejects a route that differs from its fixed backend
+		// probe (selectedPaaSApplicationProbeTimeoutSeconds).
+		_nativeHostProbeTimeout: gate.timeoutSeconds & 10
+		if catalog != _|_ if catalog.expectedStatuses != _|_ {
+			_statusMatch: (catalog.expectedStatuses == gate.expectedStatuses) & true
+		}
+		if len(gate.expectedStatuses) != 1 || gate.expectedStatuses[0] != 200 {
+			// Materialize the list here too. A late reference from an
+			// otherwise absent catalog cannot add list fields in CUE v0.15.
+			catalog: expectedStatuses: [for status in gate.expectedStatuses {status}]
+		}
+	}
 	// servicePort is the TCP port of an entry a health command observes. No HTTP
 	// route delivers it; the node binds it on loopback only.
 	servicePort?: int & >0 & <65536
@@ -561,6 +584,10 @@ import "list"
 	// The exact legacy schema has no field for a config file digest.
 	if catalog != _|_ if catalog.schemaFormat != _|_ {
 		configFiles: []
+	}
+	if catalog != _|_ if catalog.renderEntrypoint != _|_ {
+		_bootstrapSchema: (catalog.schemaFormat != _|_ && catalog.schemaFormat == "workload-bundle/v2") & true
+		_bootstrap: [for c in components if c.id == entryComponent {c.entrypoint}] & [["/bin/sh", "-ec", string & =~"\\S"]]
 	}
 	// Name each backed volume once, even when a helper mounts it too.
 	_backupVolumes: [
@@ -665,6 +692,18 @@ AppModuleV3CatalogImages: {
 		(module.metadata.id): {
 			for component in module.runtime.components if component.image.digest != _|_ {
 				(component.id): #AppModuleV3Image & {ref: component.image.ref, digest: component.image.digest}
+			}
+		}
+	}
+}
+
+// Index the released HTTP contracts once. Retired modules keep their own
+// declarations when they no longer have an active catalog entry.
+_appModuleV3RouteHealth: {
+	for module in ArchitectureV2Catalog.modules {
+		(module.metadata.id): {
+			for gate in module.health if gate.kind == "http" {
+				(gate.id): gate
 			}
 		}
 	}

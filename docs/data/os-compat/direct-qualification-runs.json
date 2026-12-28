@@ -2410,6 +2410,53 @@
         "logSha256": "7895e0610aba400cafc9d9ae52183fb20c0aa022a0c4429784ffc186592946d9"
       },
       "facts": null
+    },
+    {
+      "id": "v0.72.26-smart-home-restore-1",
+      "proof": "smart-home-restore",
+      "release": "v0.72.26",
+      "result": "passed",
+      "startedAt": "2026-12-28T17:30:42.344854Z",
+      "finishedAt": "2026-12-28T17:52:39.601546Z",
+      "installedVersion": "0.72.26",
+      "archive": {
+        "name": "stackkits-basement-kit_0.72.26_linux_amd64.tar.gz",
+        "sha256": "726d6d53e3d71ee0dbceefe62b386e223632224ec370f35ba1933871515a15dd"
+      },
+      "releaseChecksumsSha256": "652433a6e5340a0352f711ea6b4981a6ad6445790a65e3a125ebf77bd3d6189e",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-smart-home": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "241d458a9a20f84be1fc81ed2b15e8de42cb00a09b6434786b12304f4c4acd07"
+      },
+      "facts": {
+        "originalSha256": "33985a173005702f546e03ec6634b0edc14c623a928c1c636f7f55909092432e",
+        "changedSha256": "bd5595455e51001d95968a32975912462a9060b933a6b5a4905ca2089bf39593",
+        "restoredSha256": "33985a173005702f546e03ec6634b0edc14c623a928c1c636f7f55909092432e",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false,
+        "restoreStatus": "activated",
+        "ownerSignIn": "verified"
+      }
     }
   ],
   "snapshots": {

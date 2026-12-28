@@ -15,14 +15,9 @@ import (
 // FetchLoxoneStructure reads /data/LoxAPP3.json from the Miniserver at baseURL
 // (https only, without embedded credentials) using HTTP basic auth. It only
 // reads. Credentials are never logged and never included in returned errors.
-func FetchLoxoneStructure(ctx context.Context, baseURL, user, pass string) ([]byte, error) {
-	return FetchLoxoneStructureWith(ctx, nil, baseURL, user, pass)
-}
-
-// FetchLoxoneStructureWith is FetchLoxoneStructure with a caller-supplied HTTP
-// client, for example one that pins the Miniserver's self-signed certificate.
-// A nil client uses a TLS 1.2+ client with a 30 s timeout. Redirects are refused.
-func FetchLoxoneStructureWith(ctx context.Context, client *http.Client, baseURL, user, pass string) ([]byte, error) {
+// A caller-supplied client can pin the Miniserver's self-signed certificate; a
+// nil client uses a TLS 1.2+ client with a 30 s timeout. Redirects are refused.
+func FetchLoxoneStructure(ctx context.Context, client *http.Client, baseURL, user, pass string) ([]byte, error) {
 	targetURL, err := normalizeLoxoneURL(baseURL)
 	if err != nil {
 		return nil, err

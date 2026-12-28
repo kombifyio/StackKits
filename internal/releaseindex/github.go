@@ -161,7 +161,7 @@ func (source *GitHubSource) GetRelease(ctx context.Context, tag string) (Release
 	if err != nil {
 		return Release{}, err
 	}
-	if release == nil || release.TagName != exact {
+	if release == nil || !release.complete() || release.TagName != exact {
 		return Release{}, ErrNoRelease
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
@@ -192,9 +192,6 @@ func decodeGitHubRelease(decoder *json.Decoder) (*Release, error) {
 		assetURLs[asset.Name] = asset.BrowserDownloadURL
 	}
 	indexURL, attestationURL, rootURL := assetURLs[ReleaseIndexAssetName], assetURLs[ReleaseIndexAttestationAssetName], assetURLs[TrustedRootAssetName]
-	if indexURL == "" || attestationURL == "" || rootURL == "" {
-		return nil, nil
-	}
 	return &Release{TagName: item.TagName, Prerelease: item.Prerelease, PublishedAt: item.PublishedAt,
 		IndexURL: indexURL, IndexAttestationURL: attestationURL, TrustedRootURL: rootURL}, nil
 }

@@ -7121,7 +7121,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:b463e98de75e0ceb7a6ad2e61a1d1abcf747acf601a2b17cd16b8f1b1eb20c0e"
+			contractHash:    "sha256:b864aedac3ca0ca63a8bd3ec3fb9f173192ad69675d26426745fcc833b2667b7"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7133,7 +7133,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:0a8f517039bcfbec8c50982cb30d5250f7cb78f206642b94ec24d318e205804d"
+			contractHash:    "sha256:bce74668d83c93d42135934e6f33d9c3954f7405d33b799a12ec42ae4b03eeed"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7145,7 +7145,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:56458478b10012339de86dadd4e03c26b7fdb5eae857cbd41ed8f88a411bcbef"
+			contractHash:    "sha256:5ebe1e6afeca016316bf1ad2776cc88194bc9ad8859fbd6f825460c3c7f34ad3"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7458,7 +7458,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:5e0eca45224c55fcc15b7dea0294e961d36eb19947041ac4e273a7455196570b"
+				contractHash:    "sha256:a3104c4dba53afa884b93e2faad047963dbd821d8f37ecef2aa3d5ecd0c6452c"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7471,7 +7471,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:47df6028720984a38cf48fd40ec970ba0f46ad45dec0f9c226aae9e4bfad2f00"
+				contractHash:    "sha256:341ce47847786990b31a9ccbb553cf365864aefe6788a6dda1f8dd10d468bf0d"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7484,7 +7484,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:49ce29b7e861a862d7416cbadf0e80312dcc85eb4a81163e3e419d884c0fecfc"
+				contractHash:    "sha256:f9eaf03d43e77584a649fb37218f07b45948b19e2eada73ccbf75423397388a1"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs

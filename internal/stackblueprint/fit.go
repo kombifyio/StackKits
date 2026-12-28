@@ -253,7 +253,7 @@ func VerifiedConfiguration(plan resolvedplan.ResolvedPlan, version string) *Conf
 	for _, entry := range entries {
 		catalog[entry.ID] = entry
 	}
-	c := &compilation{Previewer: &Previewer{digest: digest, catalog: catalog}, spec: plan, plan: plan}
+	c := &compilation{Previewer: &Previewer{executionDigest: digest, catalog: catalog}, spec: plan, plan: plan}
 	c.input.Binding.Kit = text(object(plan["kit"])["slug"])
 	if c.indexNodes() != nil {
 		return nil
@@ -270,7 +270,7 @@ func VerifiedConfiguration(plan resolvedplan.ResolvedPlan, version string) *Conf
 func (c *compilation) configuration(release string, facts map[string]any) Configuration {
 	kit, install := object(c.plan["kit"]), object(c.plan["install"])
 	configuration := Configuration{
-		Release: release, CatalogDigest: c.digest, Kit: text(kit["slug"]), KitVersion: text(kit["version"]),
+		Release: release, CatalogDigest: c.executionDigest, Kit: text(kit["slug"]), KitVersion: text(kit["version"]),
 		Mode: c.preview.Execution.Mode, InstallMode: text(install["mode"]), SetupLevel: text(install["bootstrapLevel"]),
 		Nodes: []ConfiguredNode{}, Workloads: map[string]ConfiguredWorkload{}, Effects: []string{},
 	}
@@ -590,7 +590,7 @@ func (c *compilation) choiceFit(choice *Choice, facts map[string]any, configurat
 		if slices.Contains(acceptableGaps, code) && c.optional(*choice) && architecture != "" && choice.NodeRef != "" {
 			if module, ok := resolved.Modules[peer]; ok && module.Version != "" {
 				var err error
-				scope, err = resolvedplan.CanonicalSHA256([]string{configuration.Release, c.digest, configuration.Kit, configuration.Mode,
+				scope, err = resolvedplan.CanonicalSHA256([]string{configuration.Release, configuration.CatalogDigest, configuration.Kit, configuration.Mode,
 					choice.NodeRef, architecture, choice.Alternative, fit.SetupLevel, module.Version, module.ContractHash,
 					module.ComputeProfile, module.StorageProfile, module.AcceleratorProfile})
 				if err != nil {

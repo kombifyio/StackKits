@@ -133,6 +133,17 @@ func ApplyResolution(ctx context.Context, resolution Resolution) (Record, error)
 // applyFileChange performs one declared edit, keeping a backup when asked.
 func applyFileChange(change FileChange) (StepRecord, error) {
 	step := StepRecord{Kind: "file", Target: change.Path, Status: "applied"}
+	if change.aptReadable {
+		skipped, err := installAPTFile(change)
+		if err != nil {
+			step.Status, step.Detail = "failed", boundedRemediationDetail(err.Error())
+			return step, fmt.Errorf("install public APT file %s: %w", change.Path, err)
+		}
+		if skipped {
+			step.Status, step.Detail = "skipped", "already present and readable by APT"
+		}
+		return step, nil
+	}
 	mode := os.FileMode(change.Mode)
 	if mode == 0 {
 		mode = 0o644

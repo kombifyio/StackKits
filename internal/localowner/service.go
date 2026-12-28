@@ -12,6 +12,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/pocketid"
+	"github.com/kombifyio/stackkits/internal/pocketidruntime"
 )
 
 const (
@@ -72,6 +73,8 @@ type pocketIDOwnerClient interface {
 	CreateOneTimeAccessToken(context.Context, string, time.Duration) (string, error)
 	RetireOneTimeAccessToken(context.Context, string) error
 	ListUserWebAuthnCredentials(context.Context, string) ([]pocketid.WebAuthnCredential, error)
+	DeleteUserWebAuthnCredential(context.Context, string, string) error
+	RevokeUserSessions(context.Context, string) error
 	GetOIDCClient(context.Context, string) (*pocketid.OIDCClient, error)
 	RegisterOIDCClient(context.Context, pocketid.RegisterClientRequest) (*pocketid.OIDCClient, error)
 	CreateOIDCClientSecret(context.Context, string) (string, error)
@@ -83,6 +86,9 @@ type Service struct {
 	client        pocketIDOwnerClient
 	domainRuntime domainRuntimeHandoffRuntime
 	now           func() time.Time
+	// welcomeRouted reports whether the running core serves the guided welcome
+	// page; nil means it does.
+	welcomeRouted func(context.Context) bool
 }
 
 type Result struct {
@@ -99,7 +105,7 @@ func NewService(workspaceRoot string) (*Service, error) {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("localowner: workspace root must be an existing plain directory")
 	}
-	return &Service{workspaceRoot: filepath.Clean(absolute), domainRuntime: newDomainRuntimeHost(), now: time.Now}, nil
+	return &Service{workspaceRoot: filepath.Clean(absolute), domainRuntime: newDomainRuntimeHost(), now: time.Now, welcomeRouted: pocketidruntime.RoutesWelcomePage}, nil
 }
 
 func newServiceForTest(workspaceRoot string, client pocketIDOwnerClient, now time.Time) *Service {

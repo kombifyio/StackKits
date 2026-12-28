@@ -757,7 +757,9 @@ const messages = {
     offline: "Offline. Reconnect and try again.",
     check: "Check again",
     ownDevice: "Open the Hub on one of your other connected devices and confirm this request in Notices.",
-    askOwner: "Ask the Owner to confirm your first device in the Hub.",
+    askOwner: "The Owner confirms your first device: in their Hub, under Notices, they tap Confirm.",
+    tellOwner: "Tell the Owner",
+    tellOwnerText: "Please confirm my device “{name}”: open the Hub, go to Notices and tap Confirm.",
     unknown: "Check Notices on another device or ask the Owner.",
     deadline: "Confirm by",
     expired: "The request expired. Sign in again to start a new one.",
@@ -890,7 +892,9 @@ const messages = {
     offline: "Offline. Verbinde dich erneut und versuche es noch einmal.",
     check: "Erneut prüfen",
     ownDevice: "Öffne den Hub auf einem deiner anderen verbundenen Geräte und bestätige die Anfrage unter „Hinweise“.",
-    askOwner: "Bitte den Owner, dein erstes Gerät im Hub zu bestätigen.",
+    askOwner: "Der Owner bestätigt dein erstes Gerät: im eigenen Hub unter „Hinweise“ auf „Bestätigen“ tippen.",
+    tellOwner: "Owner benachrichtigen",
+    tellOwnerText: "Bitte bestätige mein Gerät „{name}“: Hub öffnen, zu „Hinweise“ gehen und auf „Bestätigen“ tippen.",
     unknown: "Prüfe „Hinweise“ auf einem anderen Gerät oder frage den Owner.",
     deadline: "Bestätigen bis",
     expired: "Die Anfrage ist abgelaufen. Melde dich für eine neue Anfrage erneut an.",
@@ -1023,7 +1027,9 @@ const messages = {
     offline: "Hors ligne. Reconnectez-vous et réessayez.",
     check: "Vérifier à nouveau",
     ownDevice: "Ouvrez le Hub sur un autre appareil connecté et confirmez la demande sous « Avis ».",
-    askOwner: "Demandez au propriétaire de confirmer votre premier appareil dans le Hub.",
+    askOwner: "Le propriétaire confirme votre premier appareil : dans son Hub, sous « Avis », il touche « Confirmer ».",
+    tellOwner: "Prévenir le propriétaire",
+    tellOwnerText: "Merci de confirmer mon appareil « {name} » : ouvrez le Hub, allez dans « Avis » et touchez « Confirmer ».",
     unknown: "Consultez « Avis » sur un autre appareil ou contactez le propriétaire.",
     deadline: "Confirmer avant le",
     expired: "La demande a expiré. Reconnectez-vous pour en créer une autre.",
@@ -1156,7 +1162,9 @@ const messages = {
     offline: "Sin conexión. Vuelve a conectarte e inténtalo otra vez.",
     check: "Comprobar de nuevo",
     ownDevice: "Abre el Hub en otro dispositivo conectado y confirma la solicitud en «Avisos».",
-    askOwner: "Pide al propietario que confirme tu primer dispositivo en el Hub.",
+    askOwner: "El propietario confirma tu primer dispositivo: en su Hub, en «Avisos», toca «Confirmar».",
+    tellOwner: "Avisar al propietario",
+    tellOwnerText: "Confirma mi dispositivo «{name}», por favor: abre el Hub, ve a «Avisos» y toca «Confirmar».",
     unknown: "Revisa «Avisos» en otro dispositivo o pregunta al propietario.",
     deadline: "Confirmar antes de",
     expired: "La solicitud ha caducado. Inicia sesión para crear otra.",
@@ -1289,7 +1297,9 @@ const messages = {
     offline: "أنت غير متصل. أعد الاتصال وحاول مجددًا.",
     check: "تحقق مجددًا",
     ownDevice: "افتح Hub على جهاز آخر متصل وأكّد الطلب ضمن «التنبيهات».",
-    askOwner: "اطلب من المالك تأكيد جهازك الأول في Hub.",
+    askOwner: "يؤكد المالك جهازك الأول: في Hub الخاص به، ضمن «التنبيهات»، يضغط «تأكيد».",
+    tellOwner: "أبلغ المالك",
+    tellOwnerText: "من فضلك أكّد جهازي «{name}»: افتح Hub، وانتقل إلى «التنبيهات» واضغط «تأكيد».",
     unknown: "تحقق من «التنبيهات» على جهاز آخر أو اسأل المالك.",
     deadline: "أكّد قبل",
     expired: "انتهت صلاحية الطلب. سجّل الدخول لبدء طلب جديد.",
@@ -1422,7 +1432,9 @@ const messages = {
     offline: "ऑफ़लाइन हैं। दोबारा कनेक्ट करके फिर कोशिश करें।",
     check: "फिर जाँचें",
     ownDevice: "दूसरे जुड़े डिवाइस पर Hub खोलें और “सूचनाएँ” में अनुरोध की पुष्टि करें।",
-    askOwner: "मालिक से Hub में आपके पहले डिवाइस की पुष्टि करने को कहें।",
+    askOwner: "आपके पहले डिवाइस की पुष्टि मालिक करता है: अपने Hub में “सूचनाएँ” के नीचे “पुष्टि करें” पर टैप करके।",
+    tellOwner: "मालिक को बताएँ",
+    tellOwnerText: "कृपया मेरे डिवाइस “{name}” की पुष्टि करें: Hub खोलें, “सूचनाएँ” में जाएँ और “पुष्टि करें” पर टैप करें।",
     unknown: "दूसरे डिवाइस पर “सूचनाएँ” देखें या मालिक से पूछें।",
     deadline: "इस समय तक पुष्टि करें",
     expired: "अनुरोध की समय सीमा समाप्त हो गई। नए अनुरोध के लिए फिर से साइन इन करें।",
@@ -1555,7 +1567,9 @@ const messages = {
     offline: "已离线。请重新连接并重试。",
     check: "重新检查",
     ownDevice: "在另一台已连接设备上打开 Hub，在“提醒”中确认申请。",
-    askOwner: "请所有者在 Hub 中确认你的第一台设备。",
+    askOwner: "你的第一台设备由所有者确认：在自己的 Hub 中打开“提醒”，点“确认”。",
+    tellOwner: "通知所有者",
+    tellOwnerText: "请确认我的设备“{name}”：打开 Hub，进入“提醒”，点“确认”。",
     unknown: "请在另一台设备上查看“提醒”或联系所有者。",
     deadline: "确认截止时间",
     expired: "申请已过期。请重新登录以发起新申请。",
@@ -1747,6 +1761,19 @@ function approvalText(request) {
 }
 $('#approvals-section h3').textContent = copy.approvals;
 let approvalTimer;
+// The message carries the Hub's address and the device's name, no credential.
+async function tellOwner(name) {
+  const url = new URL('./', location.href).href;
+  const text = copy.tellOwnerText.replace('{name}', () => name || '');
+  if (navigator.share) {
+    // Closing the share sheet rejects; that is not a failure.
+    await navigator.share({ text, url }).catch(() => {});
+    return;
+  }
+  await navigator.clipboard.writeText(text + ' ' + url);
+  $('#tell-owner').textContent = copy.copied;
+}
+
 let approvalDelay = 5000;
 async function checkApproval() {
   clearTimeout(approvalTimer);
@@ -1815,6 +1842,11 @@ async function waitForApproval(pending, reason) {
   $('#pending-name').textContent = pending.name || pending.deviceId?.slice(0, 8) || '';
   $('#approval-guidance').textContent = pending.confirmer === 'own-enrolled-device'
     ? copy.ownDevice : pending.confirmer === 'owner' ? copy.askOwner : copy.unknown;
+  // Only the Owner can let a first device in: one tap tells them.
+  const tell = $('#tell-owner');
+  tell.textContent = copy.tellOwner;
+  tell.hidden = !(pending.confirmer === 'owner' && !denied && !expired);
+  tell.onclick = () => tellOwner(pending.name).catch(fail);
   const atHome = Boolean(config.homePresenceUrl) && !expired && !denied;
   showAtHome(atHome);
   // Without a device that can confirm, connecting at home is the way in.

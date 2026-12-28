@@ -61,6 +61,7 @@ func newBlueprintCommand() *cobra.Command {
 		},
 	})
 	group.AddCommand(newBlueprintProfileCommand(), newBlueprintPreviewCommand(), newBlueprintAcceptCommand())
+	group.AddCommand(newBlueprintPublishCommand(), newBlueprintCurateCommand(), newBlueprintGalleryCommand(false), newBlueprintGalleryCommand(true))
 	return group
 }
 
@@ -96,12 +97,20 @@ func newBlueprintProfileCommand() *cobra.Command {
 
 type blueprintInputs struct {
 	binding, inventory string
+	publication        string
 	json               bool
 }
 
 func (in *blueprintInputs) flags(command *cobra.Command) {
 	command.Flags().StringVar(&in.binding, "binding", "", "Local DeploymentBinding JSON file (required)")
 	command.Flags().StringVar(&in.inventory, "inventory", "", "Observed Inventory; defaults to the one this home retains")
+	command.Flags().StringVar(&in.publication, "publication", "", "Require this exact public gallery digest and a fresh signed index")
+	command.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("publication") && in.publication == "" {
+			return fmt.Errorf("provide the publication digest from the gallery")
+		}
+		return nil
+	}
 	command.Flags().BoolVar(&in.json, "json", false, "Emit stackkit.command-result/v1 JSON")
 	_ = command.MarkFlagRequired("binding")
 }
@@ -110,6 +119,7 @@ func (in *blueprintInputs) flags(command *cobra.Command) {
 // is where the native StackSpec is or would be stored.
 func (in *blueprintInputs) read(blueprintPath string) (*stackblueprint.Previewer, stackblueprint.PreviewInput, string, error) {
 	var input stackblueprint.PreviewInput
+	input.PublicationDigest = in.publication
 	fail := func(err error) (*stackblueprint.Previewer, stackblueprint.PreviewInput, string, error) {
 		return nil, input, "", err
 	}
@@ -258,6 +268,18 @@ func blueprintCommandExample(step, kit, specPath string) string {
 
 func writeBlueprintPreview(out io.Writer, preview stackblueprint.Preview) error {
 	var text strings.Builder
+	if public := preview.Publication; public != nil {
+		record := public.Publication
+		fmt.Fprintf(&text, "Gallery %s/%s %s (%s) — %s\n", record.Publisher, record.ID, record.Version, record.License, public.Status)
+		fmt.Fprintf(&text, "Publication %s, signed index #%d, age %ds, expires %s\n", public.Digest, public.Sequence, public.AgeSeconds, public.ExpiresAt)
+		for _, parent := range public.Ancestors {
+			fmt.Fprintf(&text, "Fork of %s/%s %s (%s) %s\n", parent.Publisher, parent.ID, parent.Version, parent.License, record.ForkOf)
+			record = parent
+		}
+	} else if prior := preview.RetainedPublication; prior != nil {
+		fmt.Fprintf(&text, "Private review. Retaining unverified prior attribution %s/%s %s (%s) for notifications. Current gallery trust was not checked.\n",
+			prior.Publication.Publisher, prior.Publication.ID, prior.Publication.Version, prior.Publication.License)
+	}
 	repairs := func(indent string, repairs []stackblueprint.Repair) {
 		for _, repair := range repairs {
 			fmt.Fprintf(&text, "%s  %s", indent, repair.Kind)

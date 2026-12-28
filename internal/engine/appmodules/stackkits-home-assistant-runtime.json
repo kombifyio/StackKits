@@ -54,6 +54,12 @@
     }
   ],
   "workloadRef": "smart-home",
+  "catalog": {
+    "expectedStatuses": [
+      200,
+      302
+    ]
+  },
   "route": {
     "serviceRef": "smart-home",
     "targetPort": 8123,

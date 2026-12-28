@@ -115,13 +115,16 @@ func init() {
 
 func loadApplications() []Application {
 	applications := []Application{}
-	specialized := map[string]bool{}
+	specialized := map[string]int{}
 	for _, source := range applicationSources {
 		for _, application := range source() {
 			if application.ModuleRef == "" {
 				application.ModuleRef = "stackkits-" + application.Slug + "-runtime"
 			}
-			specialized[application.ModuleRef] = true
+			if _, duplicate := specialized[application.ModuleRef]; duplicate {
+				panic("architecturev2renderer: duplicate specialized application for " + application.ModuleRef)
+			}
+			specialized[application.ModuleRef] = len(applications)
 			applications = append(applications, application)
 		}
 	}
@@ -130,7 +133,10 @@ func loadApplications() []Application {
 		panic("architecturev2renderer: " + err.Error())
 	}
 	for _, module := range modules {
-		if specialized[module.ModuleRef] {
+		if index, ok := specialized[module.ModuleRef]; ok {
+			// Specialized bundle parsers use the same release-owned HTTP
+			// response codes as their declarative peers.
+			applications[index].ExpectedStatuses = slices.Clone(appModuleV3Catalog(module).ExpectedStatuses)
 			continue
 		}
 		app, err := AppModuleV3Application(module)

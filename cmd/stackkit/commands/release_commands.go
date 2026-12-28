@@ -21,6 +21,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"github.com/spf13/cobra"
+	"golang.org/x/mod/semver"
 )
 
 var (
@@ -101,7 +102,9 @@ func newPublicUpgradeCmd(deprecatedAlias bool) *cobra.Command {
 		},
 		Long: `Resolve a public StackKit release from GitHub, verify its archive,
 SPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then
-atomically install it under .stackkit/releases/.
+atomically install it under .stackkit/releases/. Without --to the target is the
+newest regular release. When that release is incomplete the command stops; it
+never takes an older one, and it never moves a homelab to an older release.
 
 With --dry-run it generates the verified target only in a bounded shadow
 workspace and reports a canonical plan/artifact diff. Without --dry-run it
@@ -174,6 +177,19 @@ checkpoint.`,
 		"With --recover: approve finishing an operation interrupted after target Apply by rerunning its exact target Apply and Verify.",
 	)
 	return command
+}
+
+// refusePublicUpgradeDowngrade keeps a homelab on its release when the resolved
+// target is older, for example while a newer release is not a regular one yet.
+func refusePublicUpgradeDowngrade(workspace, requestedSpec, target string) error {
+	running, err := currentGenerationSourceHint(workspace, requestedSpec)
+	if err != nil {
+		return err
+	}
+	if running != "" && semver.Compare(target, running) < 0 {
+		return fmt.Errorf("this homelab already runs StackKits %s, and %s is older; nothing was changed", running, target)
+	}
+	return nil
 }
 
 func init() {
@@ -286,6 +302,9 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			followUpgrade(ctx, workspace, result.Version)
 			return reportPublicUpgrade(cmd, result, policy)
 		}
+	}
+	if err := refusePublicUpgradeDowngrade(workspace, specFile, resolution.Asset.Version); err != nil {
+		return machineAwareCommandError(cmd, err)
 	}
 	var bridge publicUpgradeBridge
 	current, compatible, currentErr := inspectPublishedV012Current(

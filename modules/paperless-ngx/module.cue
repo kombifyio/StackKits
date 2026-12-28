@@ -251,7 +251,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		displayName:       "Paperless-ngx"
 		bundleKind:        "PaperlessWorkloadBundle"
 		artifactRef:       "paperless-workload-bundle"
-		expectedStatuses:  [200, 302]
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"
 		dataClasses:       ["personal"]

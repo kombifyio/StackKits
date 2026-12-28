@@ -3,7 +3,12 @@
 // Transitional module contract for the BaseKit files use case.
 package opencloud
 
-import "github.com/kombifyio/stackkits/foundation"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+
+	"github.com/kombifyio/stackkits/foundation"
+)
 
 _runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-opencloud-runtime"]
 
@@ -193,7 +198,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "opencloud"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "opencloud"
-	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["opencloud"]
+	// Keep the plan free of startup commands. Bind the released v1 template
+	// to the same entrypoint that the node runs on first start and restart.
+	let _startup = [for c in components if c.id == entryComponent {c.entrypoint}][0]
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef][entryComponent] & {
+		displayName:       Contract.metadata.displayName
+		schemaFormat:      "workload-bundle/v2"
+		schemaBoundary:    "provider-lifecycle:not-owned|components:opencloud|bootstrap:node-owned-private-env|startup:sha256:\(hex.Encode(sha256.Sum256(_startup[2])))|secret-material:not-included"
+		renderEntrypoint:  true
+		originOptional:    true
+		routeProtocols:    ["https"]
+		routePrivateOnly:  true
+		routeAuthRequired: true
+		dataBinding:       "workload"
+		forbidAccelerator: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

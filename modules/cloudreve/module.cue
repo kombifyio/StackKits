@@ -257,7 +257,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	catalog: {
 		displayName:           "Cloudreve"
 		bundleKind:            "CloudreveWorkloadBundle"
-		expectedStatuses:      [200, 302]
 		admitsEarlierContract: true
 		healthPin:             {port: 5212, path: "/", blocking: true}
 		routeProtocols:        ["http", "https"]

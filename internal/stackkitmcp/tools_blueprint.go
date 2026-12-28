@@ -58,11 +58,30 @@ func (a *App) blueprintProfile(_ context.Context, _ *mcp.CallToolRequest, in blu
 	return result, nil, nil
 }
 
+func (a *App) blueprintGallery(_ context.Context, _ *mcp.CallToolRequest, in specPathInput) (*mcp.CallToolResult, any, error) {
+	baseDir, err := a.workspaceDir(in.BaseDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if in.SpecPath != "" {
+		if _, err := resolveWorkspacePath(baseDir, in.SpecPath); err != nil {
+			return nil, nil, err
+		}
+	}
+	gallery, err := stackblueprint.Gallery()
+	if err != nil {
+		return nil, nil, err
+	}
+	report := gallery.Inspect(baseDir, in.SpecPath, a.opts.Version)
+	return JSONResult(report), report, nil
+}
+
 type blueprintPreviewInput struct {
 	specPathInput
-	BlueprintPath string `json:"blueprint_path" jsonschema:"path to the StackBlueprint JSON"`
-	BindingPath   string `json:"binding_path" jsonschema:"path to the local DeploymentBinding JSON"`
-	InventoryPath string `json:"inventory_path,omitempty" jsonschema:"optional path to an observed Inventory document"`
+	PublicationDigest *string `json:"publication_digest,omitempty" jsonschema:"Exact public gallery digest. Requires a fresh locally pinned index. Omit for a private file."`
+	BlueprintPath     string  `json:"blueprint_path" jsonschema:"path to the StackBlueprint JSON"`
+	BindingPath       string  `json:"binding_path" jsonschema:"path to the local DeploymentBinding JSON"`
+	InventoryPath     string  `json:"inventory_path,omitempty" jsonschema:"optional path to an observed Inventory document"`
 }
 
 func (a *App) blueprintPreview(_ context.Context, _ *mcp.CallToolRequest, in blueprintPreviewInput) (*mcp.CallToolResult, any, error) {
@@ -116,6 +135,12 @@ func (a *App) blueprintPreview(_ context.Context, _ *mcp.CallToolRequest, in blu
 		return nil, nil, err
 	}
 	input := stackblueprint.PreviewInput{Blueprint: blueprint, Binding: binding, Inventory: inventory, DataProfile: profile}
+	if in.PublicationDigest != nil {
+		if *in.PublicationDigest == "" {
+			return nil, nil, errors.New("a public preview requires the publication digest")
+		}
+		input.PublicationDigest = *in.PublicationDigest
+	}
 	if err := previewer.ReadWorkspace(baseDir, target, &input); err != nil {
 		return nil, nil, err
 	}

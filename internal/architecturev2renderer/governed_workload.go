@@ -61,7 +61,7 @@ type governedWorkload struct {
 
 	// inputs reads the unit's public inputs; the default is the delivery
 	// route alone.
-	inputs func(governedWorkload, RenderUnit, string) (governedWorkloadInputs, error)
+	inputs governedInputReader
 	// components admits the component graph in the form the plan declares it.
 	components func([]selectedPaaSRuntimeComponent, string) error
 	// materialize adds what only the inputs know to a freshly built bundle.
@@ -101,6 +101,8 @@ type governedWorkloadEndpoint struct {
 	dataClasses          []string
 	protocols, exposures []string
 }
+
+type governedInputReader func(governedWorkload, RenderUnit, string) (governedWorkloadInputs, error)
 
 type governedWorkloadInputs struct {
 	route          *applicationDeliveryRoute
@@ -553,12 +555,20 @@ func governedProfileInputs(settings ...string) func(governedWorkload, RenderUnit
 
 // governedRouteInputsWithoutAccelerator admits the delivery route alone and
 // refuses a selected accelerator profile.
-func governedRouteInputsWithoutAccelerator(reason string) func(governedWorkload, RenderUnit, string) (governedWorkloadInputs, error) {
+func governedRouteInputsWithoutAccelerator(reason string) governedInputReader {
+	return governedInputsWithoutAccelerator(reason, governedRouteInputs)
+}
+
+// Check the selected profile as well as the component-level grants.
+func governedInputsWithoutAccelerator(reason string, read governedInputReader) governedInputReader {
+	if read == nil {
+		read = governedRouteInputs
+	}
 	return func(w governedWorkload, unit RenderUnit, path string) (governedWorkloadInputs, error) {
 		if _, selected := unit.ModuleAccelerator(); selected {
 			return governedWorkloadInputs{}, fail(ErrInvalidPlan, strings.TrimSuffix(path, ".inputs")+".acceleratorProfile", "%s", reason)
 		}
-		return governedRouteInputs(w, unit, path)
+		return read(w, unit, path)
 	}
 }
 

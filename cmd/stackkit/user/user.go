@@ -355,6 +355,9 @@ func writeHouseholdInvitation(cmd *cobra.Command, invited localowner.HouseholdUs
 		if invited.SetupURL != "" {
 			data["setupURL"] = invited.SetupURL
 		}
+		if invited.PasskeyReset {
+			data["passkeyReset"] = true
+		}
 		if !invited.ExpiresAt.IsZero() {
 			data["expiresAt"] = invited.ExpiresAt.UTC().Format(time.RFC3339)
 		}

@@ -45,6 +45,16 @@ func BindingJSONSchema() ([]byte, error) {
 	return jsonSchema("foundation/deployment_binding.cue", "#DeploymentBinding")
 }
 
+// PublicationJSONSchema describes the record a publisher submits for review.
+func PublicationJSONSchema() ([]byte, error) {
+	return jsonSchema(publicationSchema, "#BlueprintPublication")
+}
+
+// IndexJSONSchema describes the canonical document a curator signs.
+func IndexJSONSchema() ([]byte, error) {
+	return jsonSchema(publicationSchema, "#BlueprintIndex")
+}
+
 func jsonSchema(file, definition string) ([]byte, error) {
 	ctx, contract, err := cueContract(file, definition)
 	if err != nil {

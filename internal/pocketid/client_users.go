@@ -67,6 +67,32 @@ func (c *Client) ListUserWebAuthnCredentials(ctx context.Context, userID string)
 	return credentials, nil
 }
 
+// DeleteUserWebAuthnCredential removes one passkey of one exact user. A
+// passkey that is already gone is not an error.
+func (c *Client) DeleteUserWebAuthnCredential(ctx context.Context, userID, credentialID string) error {
+	userID, credentialID = strings.TrimSpace(userID), strings.TrimSpace(credentialID)
+	if userID == "" || credentialID == "" || strings.ContainsAny(userID+credentialID, "/?#.") {
+		return errors.New("delete user WebAuthn credential: identifier is invalid")
+	}
+	err := c.do(ctx, http.MethodDelete, "/api/admin/users/"+userID+"/webauthn-credentials/"+credentialID, nil, nil)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("delete user WebAuthn credential: %w", err)
+	}
+	return nil
+}
+
+// RevokeUserSessions signs one exact user out of every PocketID session.
+func (c *Client) RevokeUserSessions(ctx context.Context, userID string) error {
+	userID = strings.TrimSpace(userID)
+	if userID == "" || strings.ContainsAny(userID, "/?#") {
+		return errors.New("revoke user sessions: subject is invalid")
+	}
+	if err := c.do(ctx, http.MethodDelete, "/api/admin/users/"+userID+"/sessions", nil, nil); err != nil {
+		return fmt.Errorf("revoke user sessions: %w", err)
+	}
+	return nil
+}
+
 // FindUsersByUsername searches PocketID and returns only exact username
 // matches. PocketID's server-side search is deliberately fuzzy, so the local
 // owner binder must never accept a near-match as identity evidence.

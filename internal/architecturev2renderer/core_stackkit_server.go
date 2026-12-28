@@ -359,10 +359,12 @@ const (
       - traefik.http.middlewares.stackkit-passkey-guard.forwardauth.address=http://stackkit-server:8083/v1/gate/passkey
       - traefik.http.middlewares.stackkit-passkey-guard.forwardauth.trustForwardHeader=false
 `
-	// pocketIDProofRule names exactly the routes of passkeyguard.Register.
-	pocketIDProofRule = "(Host(`id.{{STACKKIT_DOMAIN}}`)) && Method(`POST`) && (" +
+	// pocketIDProofRule names exactly the routes of passkeyguard.Register: the
+	// welcome page of a new member (platform-5zt06v.2) and the requests that
+	// earn or spend a proof.
+	pocketIDProofRule = "(Host(`id.{{STACKKIT_DOMAIN}}`)) && (Method(`GET`) && Path(`/welcome`) || Method(`POST`) && (" +
 		"Path(`/api/webauthn/reauthenticate`) || Path(`/api/webauthn/register/finish`) || Path(`/api/one-time-access-token`) || " +
-		"Path(`/api/signup`) || Path(`/api/admin/signup-tokens`) || PathRegexp(`^/api/admin/users/[^/]+/one-time-access-token`))"
+		"Path(`/api/signup`) || Path(`/api/admin/signup-tokens`) || PathRegexp(`^/api/admin/users/[^/]+/one-time-access-token`)))"
 	stackKitServerRemoteGateEdgeHeaderStrip = `      # A Cloudflare edge adds its CF-* headers to every tunneled request (and
       # True-Client-IP where enabled); no backend behind the remote listener
       # receives one (the gate answers none, so a match only removes them).
