@@ -1,7 +1,28 @@
 # Changelog
 
+All notable changes to kombify-StackKits are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Released by 0.72.7 without a version of their own
+
+- Fixed a restore check that could reject an unchanged Kopia snapshot after a repeat backup of symbolic links. Creation and lookup now use the same size from the snapshot manifest.
+
+- Fixed an invitation failure when Files uses Nextcloud. A new member signs in through Pocket ID without a separate Cloudreve account.
+
+- App backups now follow the owning persistent mounts. Catalog, renderer, installation, cloning and removal agree on each volume name. Shared mounts are backed up once. The existing volume names and the contents of backups stay the same (kombify-StackKits-skblue.4).
+
+- Fixed: on a fresh Advanced installation with Nextcloud and Euro-Office, the editor now waits for Nextcloud to create its private Docker network on the same server. Both the generated Terramate configuration and the execution graph enforce this order.
+
+- Hardened: the Home firewall's remote connector bridge (`skremote0`) now also denies forwarding to Modern Homelab's inter-site link (`198.18.0.0/15`) and special-use IPv6 ranges (`::/127`, `::ffff:0:0/96`, `64:ff9b::/96`, `100::/64`) on new installs and firewall repairs, matching `skremote1`, while preserving existing recorded pre-upgrade policies without spurious drift until repaired (platform-41zuen).
+
+- Fixed: establishing Basement runtime custody during `stackkit init` now reads the actual initialized StackSpec (including `stack-spec.v2.json` and any explicit `--spec` path) instead of only `stack-spec.yaml`, and fails closed on unreadable, corrupt, or invalid specs instead of silently sealing `id.<domain>` into `pocketid.env` while the plan routes to `h<hash>.kombifyid.com` (platform-9mw1xx).
+
+- Added: importing a newer version of a homelab configuration keeps the household's own changes. `stackkit blueprint preview` compares the accepted version, this home and the new version, names who decided each value and asks when both sides changed the same one. Configurations from earlier catalogs are read through migrations that ship with the release. What a release cannot translate stops the import and leaves the home as it is. Importing the same version again changes nothing (kombify-StackKits-skblue.7).
+
 - Native StackSpec candidate resolution and Apply expose the same typed diagnostic paths and reasons. Candidate validation runs the full compiler even when host binding is pending. With supplied Inventory, it also returns the bound plan hash (kombify-StackKits-skblue.1).
 
+- Security: the release archives and packages carry OpenTofu 1.12.15 instead of 1.12.6, with every security fix of the 1.12 line. Renovate now follows each program bundled in an archive or image, so none of them stays behind unnoticed again.
 - Fixed: releases of Homelab Guard and StackKits now require an exact source commit on `main` before building or signing. This also applies when a release uses a commit selected by an earlier delivery step.
 - Improved: the Pocket ID device sign-in client (`stackkit-home-device`) now registers and converges its `launchURL` to the Home Hub (`https://<base>/`, updated on domain migration unless customized), giving the owner a direct return link from Pocket ID's My Apps view after passkey enrollment (platform-zfxjx0.13).
 - Added: an own application can run an image built on the server itself (`local-build/<name>@sha256:<64 hex>`). StackKits never looks it up in a registry or pulls it: it checks that the local container engine holds exactly that image ID and refuses with `local_build_image_missing` or `local_build_image_digest_mismatch` otherwise. Such an image starts only on the managed own-application firewall bridge, without outbound Internet and with a non-empty allowlist of pinned private (RFC1918) addresses (D-2026-12-25-10, WP-7B). The own-application contract admits these images once the local-build contract lands.
@@ -689,12 +710,6 @@
 
 - Fixed: `stackkit service restart` accepts `--expected-plan-hash` and compares it with the applied plan under the same lifecycle lock immediately before restarting the service. When they differ, nothing is restarted and the command refuses with `restart_plan_changed` (`retryable: false`) (platform-7rni.6.49).
 
-All notable changes to kombify-StackKits are documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
-## Unreleased
-
 - Changed: on a server with a bound off-site target, `stackkit backup run` (without `--scheduled`) now also copies the data off site and reports it as `offsite` in the result. If the local snapshot succeeds and the copy fails, the command exits non-zero with `backup_offsite_copy_failed`; a retry with the same operation ID copies again without a second local snapshot. A busy node is waited for up to 10 minutes.
 
 - Fixed: verified release archives download through a separate long-body client with a 30 s stalled-read guard while metadata requests keep their 30 s timeout. Pocket ID owner enrollment accepts only the custody-derived `id.<domain>` sign-in host (including the subdomain-prefix rule) or a lowercase key-bound `h<24 hex>.kombifyid.com` site, refusing uppercase, empty-domain and foreign hosts.
@@ -729,7 +744,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Added: "Stack it" for any existing single container StackKits did not install (platform-o70q3u, package 1). `stackkit app own --from-container <container>` runs `--phase inspect`, `plan`, `adopt` and `verify` and rebuilds the container as an own application (`techstack.own-application/v4`: the v2 form plus `adoptedFrom` and `publishedPorts`), so it gets digest-pinned update and rollback, volume backup, logs, stop and status. The plan rows each setting as kept, changed or refused, states that the container is recreated as a new container with its expected downtime, measures the one data source against free disk (at least twice its size) and returns a `planDigest`; adopt requires that digest and `--owner-approve`. Refused: Compose projects (later), user-defined networks shared with other containers, host or container networking, privileged mode, capabilities, devices, host namespaces, relaxed security profiles, the Docker socket, `/` or bind mounts outside `/srv`, `/opt`, `/data`, `/home`, `/mnt`, `/media`, more than one data mount, custom commands, user overrides and images without a registry digest. Every non-empty environment value moves into application-scoped encrypted secret custody and appears only by name (`--secret-env` classifies more names as credentials). Published host ports keep exactly their original host address; outbound Internet stays on through the managed host firewall when the original had it (`--no-outbound` drops it and the ports). Adopt stops the original (restart policy `no`), copies its data read-only with a checksum comparison using the installed backup helper, creates the application and requires signed status, answering published ports and a 2-minute restart-free window; any failure removes the new workload and starts the original (outcome `rolled_back`, or `rollback_failed`). The original is kept: `--restore-original` returns to it within 7 days and also recovers an interrupted adoption or a failed rollback, `--release-original` removes it on owner approval, nothing is deleted automatically. New lifecycle profile `own-application-adopted/v1` (`#OwnApplicationAdoptedLifecycle`), catalog operations `application.stack.plan`, `application.stack`, `application.stack.verify`, `application.stack.restore-original` and `application.stack.release-original`, and schemas `techstack-own-application-v4` and `stackkit-own-application-adoption-v1`. Only adoption creates a v4 application (a v4 document is refused on `--action create`), and an existing application volume of the same name is refused. Rollback of an adopted application keeps its outbound grant and ports; an update may clear the ports but never add or change them. The Home Assistant in-place adoption is unchanged.
 - Add the versioned own-application Direct Compose lifecycle, signed review/operation receipts, default Homelab sign-in and backup membership through the shared catalog renderer/executor.
-
 
 - Fix: keep the verified public release receipt when optional stale R2 object cleanup fails; report pending cleanup without hiding asset or index publication errors (kombify-StackKits-v237).
 
@@ -888,6 +902,142 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.72.18 (2026-12-28)
+
+### Fixed
+
+* **stackkits:** use the active module release source for OpenHands and registry aliases
+* **stackkits:** bind release watches and shared advisories to their application owners
+
+## 0.72.17 (2026-12-28)
+
+### Fixed
+
+* **release,rollback:** support offline rollback across provider bumps and bundle hashicorp/local 2.9.1
+* **homelab:** verify the two enrolled browsers after a Basement restore
+* **stackkits:** accept unchanged Family exports from the four-profile catalogs
+* **stackkits:** require the installed runtime ID for app update qualification
+
+## 0.72.16 (2026-12-28)
+
+### Fixed
+
+* **stackkits:** derive shared Core image pins from the installed catalog
+
+## 0.72.15 (2026-12-27)
+
+### Fixed
+
+* **stackkits:** follow single-service image ownership through publication
+* **stackkits:** bind Coolify and Basement service images to the installed catalog
+
+## 0.72.14 (2026-12-27)
+
+### Fixed
+
+* **setup:** explain when to retry a rate-limited Vault sign-in
+* **setup:** keep working Immich add-on keys when the plan changes
+* **backup:** bound snapshot checks and report interrupted restore drills (platform-629qcn)
+
+## 0.72.13 (2026-12-27)
+
+### Added
+
+* **catalog:** plan a Property Management use case and a Paperwork Beta Tester profile
+
+### Fixed
+
+* **stackkits:** expose missing application update qualifications in the daily report
+* **stackkits:** resolve local build versions from release tags on the checked-out history
+* **stackkits:** derive app releases and module bumps from installed catalog images
+
+## 0.72.12 (2026-12-27)
+
+### Added
+
+* **use-cases:** let a workload raise one application's memory limit (platform-7rni.10.145)
+
+## 0.72.11 (2026-12-27)
+
+### Fixed
+
+* **setup:** stage Immich add-on credentials until the next authorized deployment
+* **apply:** finish pending setup without repeating the runtime
+* **stackkits:** explain occupied host ports without exposing listener identities (platform-nmrmy6)
+
+## 0.72.10 (2026-12-27)
+
+### Fixed
+
+* **apply:** start app network owners before their add-ons
+* **blueprint:** show the local setup steps after importing a home
+* **homelab:** propose the newest published StackKits version automatically
+
+## 0.72.9 (2026-12-27)
+
+### Fixed
+
+* **blueprint:** safely resume a Family import after an interrupted save
+
+## 0.72.8 (2026-12-27)
+
+### Highlights
+
+- Blueprint previews separate deployment readiness from technical support. Each selected server shows measured capacity, phase peaks and remaining headroom. Unknown or older measurements are identified. Approval covers the evidence shown.
+- You can preview a released profile with `stackkit blueprint profile`. For Family, you can leave out the photo kiosk or choose the required setup levels for Photos and the kiosk and review the extra permissions. Files and Vault keep their own setup choices.
+
+### Added
+
+* **blueprint:** publish release-owned profiles and explicit per-application setup repairs
+* **blueprint:** assess measured capacity and qualify exact configuration evidence
+
+### Fixed
+
+* **stackkits:** disable installed Nextcloud user during household removal
+* **stackkits:** join a second local Basement on its own child zone before first apply
+
+## 0.72.7 (2026-12-27)
+
+### Added
+
+* **blueprint:** preserve household changes across catalog and template updates
+
+### Fixed
+
+* **backup:** bind Kopia receipts to the manifest size
+* **stackkits:** use native Pocket ID for Nextcloud invitations
+
+## 0.72.6 (2026-12-27)
+
+### Added
+
+* **blueprint:** bind local choices and preview verified StackSpec changes
+* **setup:** resolve module prerequisites and bootstrap levels before apply
+
+### Fixed
+
+* **stackkits:** order Euro-Office after the local Nextcloud network
+
+## 0.72.5 (2026-12-27)
+
+### Added
+
+* **engine,renderer:** make AppModuleV3 single source for app rendering and lifecycle
+
+## 0.72.4 (2026-12-27)
+
+### Fixed
+
+* **hostsecurity:** deny Modern inter-site link and special IPv6 ranges on skremote0 with backward-compatible transition
+* **release:** bundle OpenTofu 1.12.15 and let Renovate follow every bundled program
+* **release:** bundle Terramate 0.17.4 for fixed advisories
+
+## 0.72.3 (2026-12-27)
+
+### Fixed
+
+* **stackkits:** derive Basement runtime custody sign-in site from initialized StackSpec
 
 ## 0.72.2 (2026-12-27)
 

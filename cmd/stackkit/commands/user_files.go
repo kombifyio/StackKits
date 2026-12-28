@@ -10,9 +10,12 @@ import (
 	"github.com/kombifyio/stackkits/cmd/stackkit/user"
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/appsetup"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
 type nativeFilesHouseholdProvisioner struct{}
@@ -52,6 +55,77 @@ func (nativeFilesHouseholdProvisioner) RevealFilesCredential(ctx context.Context
 	return material, nil
 }
 
+// RevokeFilesAccess disables the removed Pocket ID subject's Nextcloud account
+// when `files=nextcloud` is applied on this node, ending active Nextcloud web,
+// OCS and WebDAV sessions before Pocket ID user deletion. Callers already hold
+// the node lifecycle mutation lock via liveHousehold.
+func (nativeFilesHouseholdProvisioner) RevokeFilesAccess(ctx context.Context, workspace, subject string) ([]identity.HomeRevokedArtifact, error) {
+	authority, err := inspectNativeV2OwnerSetupAuthority(ctx, workspace, specFile)
+	if err != nil {
+		if errors.Is(err, errNativeV2ClosureUnavailable) && !stackSpecPresent(workspace) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("inspect applied workload authority before revoking Files sessions: %w", err)
+	}
+	plan, err := resolvedplan.DecodeCanonicalPlan(authority.Plan.Canonical())
+	if err != nil {
+		return nil, err
+	}
+	contracts, err := applicationlifecycle.ContractsFromResolvedPlan(plan)
+	if err != nil {
+		return nil, err
+	}
+	hasFiles := false
+	for i := range contracts {
+		if contracts[i].WorkloadRef == "files" {
+			hasFiles = true
+			break
+		}
+	}
+	if !hasFiles {
+		return nil, nil
+	}
+	deployment, err := nativeAppliedWorkloadDeployment(authority, "files")
+	if err != nil {
+		return nil, fmt.Errorf("resolve applied Files workload before revoking sessions: %w", err)
+	}
+	if deployment.ModuleRef != "stackkits-nextcloud-runtime" {
+		return nil, nil
+	}
+	beforeCustody, err := nativehost.ObserveStandaloneComposeContainerCustody(ctx, authority.WorkspaceRoot, deployment)
+	if err != nil {
+		return nil, fmt.Errorf("observe Nextcloud container custody before user revocation: %w", err)
+	}
+	ncHost, err := nativehost.NewStandaloneComposeNextcloud(ctx, authority.WorkspaceRoot, deployment)
+	if err != nil {
+		return nil, err
+	}
+	result, err := appsetup.RevokeNextcloudUser(ctx, ncHost, subject)
+	if err != nil {
+		return nil, err
+	}
+	afterCustody, err := nativehost.ObserveStandaloneComposeContainerCustody(ctx, authority.WorkspaceRoot, deployment)
+	if err != nil {
+		return nil, fmt.Errorf("verify Nextcloud container custody after user revocation: %w", err)
+	}
+	if beforeCustody["nextcloud"] == "" || beforeCustody["nextcloud"] != afterCustody["nextcloud"] {
+		return nil, errors.New("Nextcloud container identity changed during user revocation")
+	}
+	artifact := identity.HomeRevokedArtifact{ID: "nextcloud-account"}
+	switch {
+	case !result.Present:
+		artifact.Status = "not-present"
+		artifact.Detail = "removed member had no Nextcloud account"
+	case result.AlreadyDisabled:
+		artifact.Status = "disabled"
+		artifact.Detail = "Nextcloud account was already disabled"
+	default:
+		artifact.Status = "disabled"
+		artifact.Detail = "Nextcloud user disabled and active web, OCS and WebDAV sessions invalidated"
+	}
+	return []identity.HomeRevokedArtifact{artifact}, nil
+}
+
 func ensureNativeFilesHouseholdAccount(ctx context.Context, workspace string, member localowner.HouseholdUser) (user.FilesAccount, error) {
 	authority, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
 	if err != nil {
@@ -77,11 +151,12 @@ func ensureNativeFilesHouseholdAccount(ctx context.Context, workspace string, me
 		return user.FilesAccount{Selected: false}, nil
 	}
 	setup := architectureV2SetupInput(plan, *files, nil)
-	if setup.Policy != "on-demand" || len(setup.ActionRefs) != 1 || setup.ActionRefs[0] != "cloudreve-owner-bootstrap" {
-		return user.FilesAccount{}, errors.New("the selected Files workload has no supported Cloudreve owner authority")
-	}
 	deployment, err := nativeAppliedWorkloadDeployment(authority, "files")
 	if err != nil {
+		return user.FilesAccount{}, err
+	}
+	required, err := requiresCloudreveAccount(setup, deployment.ModuleRef, deployment.Bundle)
+	if err != nil || !required {
 		return user.FilesAccount{}, err
 	}
 	adapter, err := nativeApplicationSetupAdapter(deployment)
@@ -142,4 +217,23 @@ func ensureNativeFilesHouseholdAccount(ctx context.Context, workspace string, me
 		}
 	}
 	return user.FilesAccount{Selected: true, AccountRef: observed.UserID, Email: observed.Email}, nil
+}
+
+// requiresCloudreveAccount distinguishes app-local provisioning from native
+// Pocket ID sign-in. An invitation alone cannot prove a Nextcloud session.
+func requiresCloudreveAccount(setup applicationlifecycle.SetupInput, moduleRef string, bundle []byte) (bool, error) {
+	if setup.Policy != "on-demand" || len(setup.ActionRefs) != 1 {
+		return false, errors.New("the selected Files workload has no supported account setup")
+	}
+	switch {
+	case setup.ActionRefs[0] == "cloudreve-owner-bootstrap" && moduleRef == "stackkits-cloudreve-runtime":
+		return true, nil
+	case setup.ActionRefs[0] == appsetup.NextcloudOwnerLoginAction && moduleRef == "stackkits-nextcloud-runtime":
+		if _, err := architecturev2renderer.ParseNextcloudWorkloadBundle(bundle); err != nil {
+			return false, fmt.Errorf("verify Nextcloud sign-in bundle: %w", err)
+		}
+		return false, nil
+	default:
+		return false, errors.New("the selected Files setup does not match a supported account provider")
+	}
 }

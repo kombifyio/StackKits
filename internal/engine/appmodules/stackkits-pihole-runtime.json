@@ -13,7 +13,51 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "pihole-filter-lists-check"
+    ]
+  },
+  "settings": [
+    {
+      "id": "lan-listener",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Opt-in LAN listener setting for Pi-hole"
+    }
+  ],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Pi-hole",
+    "description": "Opt-in filtered DNS on port 53535 for a trusted home LAN. No router, DHCP, NTP or host DNS changes.",
+    "bundleKind": "PrivateServiceWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "originSelector": "control-authority-site",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true,
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "supportedSiteKinds": [
+      "home"
+    ]
   },
   "route": {
     "serviceRef": "network",
@@ -124,5 +168,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": true,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

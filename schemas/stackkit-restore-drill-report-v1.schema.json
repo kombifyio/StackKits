@@ -68,8 +68,8 @@
       }
     },
     "reasonCode": {
-      "description": "Closed reason of a failed drill. restore_drill_no_space and restore_drill_space_unknown: refused before anything was restored. restore_drill_leftovers: something this drill or an earlier one created could not be removed; the next drill and the next backup run try again. Absent for every other failure, which its phases name.",
-      "enum": ["restore_drill_no_space", "restore_drill_space_unknown", "restore_drill_leftovers"]
+      "description": "Closed reason of a failed drill. restore_drill_check_interrupted: the snapshot check ended before staging and gave no verdict on the backup. restore_drill_no_space and restore_drill_space_unknown: refused before anything was restored. restore_drill_leftovers: something this drill or an earlier one created could not be removed; the next drill and the next backup run try again. Absent for every other failure, which its phases name.",
+      "enum": ["restore_drill_check_interrupted", "restore_drill_no_space", "restore_drill_space_unknown", "restore_drill_leftovers"]
     },
     "activated": {
       "description": "A drill never activates staged data.",

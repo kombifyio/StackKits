@@ -143,7 +143,7 @@ func executeOllamaModels(ctx context.Context, workspace string, deployment nativ
 }
 
 func wikiReadBearerRef(raw []byte) (string, error) {
-	if _, err := architecturev2renderer.ParseWikiWorkloadBundle(raw); err != nil {
+	if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-wiki-runtime", raw); err != nil {
 		return "", err
 	}
 	descriptor, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(raw)

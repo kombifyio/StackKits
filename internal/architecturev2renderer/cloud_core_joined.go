@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
@@ -33,10 +34,10 @@ const (
 	cloudJoinedCoreTerramateStackRef      = "platform/cloud-core-joined/stack.tm.hcl"
 	cloudJoinedCoreComposeProjectName     = "stackkit-cloud-core-joined"
 	cloudJoinedCoreOpenTofuResourcePrefix = "cloud_core_joined"
-	cloudJoinedCoreImageRef               = "docker.io/library/alpine:3.24"
-	cloudJoinedCoreImageDigest            = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+	cloudJoinedCoreImageRef               = coreimages.ServerBaseRef
+	cloudJoinedCoreImageDigest            = coreimages.ServerBaseDigest
 	cloudJoinedCoreComposeSchema          = `stackkit.cloud-core-joined-compose/v1|artifact-revision:2|resolved-network-domain:not-rendered|resolved-subdomain-prefix:refused|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,stackkit-server,kopia-agent|networks:cloud-core-joined-host-reachable,cloud-control-joined-internal,cloud-backup-outbound-no-peer|volumes:public-tls-acme,kopia-repository,kopia-config,kopia-cache,kopia-restore-staging|kopia:member-local-source-policy,node-application-volumes|public-routes:declared-default-closed|access-gate:remote-only,joined-trust,no-core-routes,browser-session-user-routes-only,no-lan-listener|joined-state:link-relay-only,host-gateway-18087|tls:acme-http01-only|launch-routers:websecure-remote-gate,container-read-only-with-routes,closed-reconstruction|mcp:none|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped`
-	cloudJoinedCoreOpenTofuSchema         = `stackkit.cloud-core-joined-opentofu/v1|artifact-revision:1|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-cloud-core-joined,local-provider-2.5.3,opentofu-1.12|payload:` + cloudJoinedCoreComposeSchema
+	cloudJoinedCoreOpenTofuSchema         = `stackkit.cloud-core-joined-opentofu/v1|artifact-revision:2|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-cloud-core-joined,local-provider-2.9.1,opentofu-1.12|payload:` + cloudJoinedCoreComposeSchema
 	cloudJoinedCoreTerramateSchema        = `stackkit.cloud-core-joined-terramate/v1|artifact-revision:1|engine:terramate|underlay:opentofu|outputs:main.tf,stack.tm.hcl|stack:terramatestackgraph-core,project-root-per-host|tls:acme-http01-only,no-origin-ca|root:` + cloudJoinedCoreOpenTofuSchema
 )
 

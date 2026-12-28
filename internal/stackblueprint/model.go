@@ -12,6 +12,15 @@ type Blueprint struct {
 	Intent         string           `json:"intent"`
 	FrozenDefaults FrozenDefaults   `json:"frozenDefaults"`
 	Groups         map[string]Group `json:"groups"`
+	// RoleConstraints is absent unless the shared home needs a role set beyond
+	// its kit's own nodes, or its author requires separation.
+	RoleConstraints *RoleConstraints `json:"roleConstraints,omitempty"`
+}
+
+// RoleConstraints permits role co-location or requires role separation.
+type RoleConstraints struct {
+	CoLocation [][]string `json:"coLocation,omitempty"`
+	Separation [][]string `json:"separation,omitempty"`
 }
 
 type FrozenDefaults struct {

@@ -27,6 +27,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // One Authority across servers (homelab identity target §4, §14.1, P2).
@@ -183,9 +184,17 @@ func PrepareHomeJoin(root string, hostnames []string, authorityRoot string, now 
 				return HomeJoinRequest{}, errors.New("identity: this server's LAN address is not a private address the homelab zone can name")
 			}
 		}
-		for _, name := range localevidence.JoinedCoreNames(own.Domain) {
+		ownDomain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(own.Domain)), ".")
+		for _, name := range localevidence.JoinedCoreNames(ownDomain) {
 			if !slices.ContainsFunc(request.Server.Hostnames, func(tree string) bool { return name == tree || strings.HasSuffix(name, "."+tree) }) {
-				return HomeJoinRequest{}, errors.New("identity: include this server's own domain " + own.Domain + " as a hostname: its joined core serves " + name)
+				return HomeJoinRequest{}, errors.New("identity: include this server's own domain " + ownDomain + " as a hostname: its joined core serves " + name)
+			}
+		}
+		if resolvedplan.IsLocalOnlyChildZone(ownDomain) {
+			for _, host := range request.Server.Hostnames {
+				if host != ownDomain && !strings.HasSuffix(host, "."+ownDomain) {
+					return HomeJoinRequest{}, errors.New("identity: a local-only joined server on " + ownDomain + " may request hostnames only inside " + ownDomain + ", not " + host)
+				}
 			}
 		}
 	}

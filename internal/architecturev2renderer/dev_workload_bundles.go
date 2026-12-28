@@ -10,13 +10,9 @@ import (
 	"strings"
 )
 
-// Agent-first Dev workloads (D-2026-12-16-02):
-//   - OpenCode Server (`opencode`): gVisor-sandboxed alternative in `dev-workbench`
-//   - Woodpecker CI (`woodpecker`): host-Docker-socket-free CI control plane + gVisor local-backend agent in `dev-ci`
-//   - Forgejo Actions Runner (`forgejo-runner`): gVisor-sandboxed host-mode runner (`docker_host: "-"`) in `dev-ci`
-//   - Redroid (`redroid`): ephemeral Android 16 KVM+binder container in `dev-test-devices`
-//   - dockur/windows (`dockur-windows`): ephemeral KVM Windows test VM in `dev-test-devices`
-//   - Browserless (`browserless`): stateless headless Chromium/Playwright grid (no /dev/kvm) in `dev-browser-testing`
+// Agent-first Dev workloads with bespoke multi-component or unrouted ADB logic
+// (D-2026-12-16-02). Standard Dev workloads (opencode, forgejo-runner,
+// dockur-windows, browserless) render directly from #AppModuleV3.
 const (
 	opencodeWorkloadModuleID      = "stackkits-opencode-runtime"
 	woodpeckerWorkloadModuleID    = "stackkits-woodpecker-runtime"
@@ -32,137 +28,6 @@ const (
 	redroidWorkloadRef = "dev-test-devices"
 	redroidADBPort     = 5555
 )
-
-func opencodeWorkload() singleContainerWorkload {
-	command, err := pinnedStringListClone(opencodeCommandJSON)
-	if err != nil {
-		panic(err)
-	}
-	return singleContainerWorkload{
-		kind: "OpenCodeWorkloadBundle", name: "OpenCode", moduleID: opencodeWorkloadModuleID, unitID: "opencode",
-		workloadRef: "dev-workbench", alternativeRef: "opencode", release: opencodeRelease,
-		imageRef: opencodeImageRef, imageDigest: opencodeImageDigest, port: 4096,
-		dataBinding:       "dev-workbench",
-		schemaBoundary:    "|sandbox:runsc|docker-socket:none|init:true|peer:none",
-		requiredPrivilege: "admin", ingressAuth: "forward-auth",
-		component: selectedPaaSRuntimeComponent{
-			ID: "opencode", Role: "application", Lifecycle: "daemon", Egress: true, Init: true,
-			SandboxRuntime: SandboxRuntimeRunsc,
-			Image:          selectedPaaSRuntimeImage{Ref: opencodeImageRef, Digest: opencodeImageDigest},
-			DependsOn:      []string{}, NetworkRefs: []string{"opencode-internal"},
-			Command: command,
-			Environment: map[string]string{
-				"XDG_DATA_HOME":   "/var/lib/opencode/data",
-				"XDG_CONFIG_HOME": "/var/lib/opencode/config",
-				"XDG_STATE_HOME":  "/var/lib/opencode/state",
-				"XDG_CACHE_HOME":  "/var/cache/opencode",
-			},
-			Volumes: []selectedPaaSRuntimeVolume{
-				{ID: "state", Target: "/var/lib/opencode", Class: "persistent", Backup: true},
-				{ID: "workspace", Target: "/workspace", Class: "persistent", Backup: true},
-				{ID: "cache", Target: "/var/cache/opencode", Class: "cache", Backup: false},
-			},
-			Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/global/health", Port: 4096},
-			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "4g", MemoryReservation: "512m", CPUs: 2},
-		},
-	}
-}
-
-func forgejoRunnerWorkload() singleContainerWorkload {
-	command, err := pinnedStringListClone(forgejoRunnerCommandJSON)
-	if err != nil {
-		panic(err)
-	}
-	return singleContainerWorkload{
-		kind: "ForgejoRunnerWorkloadBundle", name: "Forgejo Runner", moduleID: forgejoRunnerWorkloadModuleID, unitID: "forgejo-runner",
-		workloadRef: "dev-ci", alternativeRef: "forgejo-runner", release: forgejoRunnerRelease,
-		imageRef: forgejoRunnerImageRef, imageDigest: forgejoRunnerImageDigest, port: 8088,
-		secretRefs: []string{"registration-token"}, dataBinding: "dev-ci",
-		schemaBoundary:    "|sandbox:runsc|docker-socket:none|executor:host-in-gvisor|peer:dev/forgejo-internal|bootstrap:register-if-absent|volume-init:chown-1000",
-		requiredPrivilege: "admin", ingressAuth: "forward-auth",
-		component: selectedPaaSRuntimeComponent{
-			ID: "forgejo-runner", Role: "application", Lifecycle: "daemon", Egress: true,
-			SandboxRuntime: SandboxRuntimeRunsc,
-			Image:          selectedPaaSRuntimeImage{Ref: forgejoRunnerImageRef, Digest: forgejoRunnerImageDigest},
-			DependsOn:      []string{}, NetworkRefs: []string{"forgejo-runner-internal"},
-			PeerNetworks:      []selectedPaaSPeerNetwork{{WorkloadRef: "dev", NetworkRef: "forgejo-internal"}},
-			Command:           command,
-			SecretEnvironment: map[string]string{"FORGEJO_RUNNER_REGISTRATION_TOKEN": "registration-token"},
-			Volumes: []selectedPaaSRuntimeVolume{
-				{ID: "data", Target: "/data", Class: "persistent", Backup: true},
-				{ID: "cache", Target: "/data/cache", Class: "cache", Backup: false},
-			},
-			Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 8088},
-			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "4g", MemoryReservation: "512m", CPUs: 2},
-		},
-	}
-}
-
-func dockurWindowsWorkload() singleContainerWorkload {
-	return singleContainerWorkload{
-		kind: "DockurWindowsWorkloadBundle", name: "dockur/windows", moduleID: dockurWindowsWorkloadModuleID, unitID: "dockur-windows",
-		workloadRef: "dev-test-devices", alternativeRef: "dockur-windows", release: dockurWindowsRelease,
-		imageRef: dockurWindowsImageRef, imageDigest: dockurWindowsImageDigest, port: 8006,
-		schemaBoundary:    "|host-kernel:kvm,tun|storage:ephemeral-no-backup|peer:none",
-		requiredPrivilege: "admin", ingressAuth: "forward-auth",
-		component: selectedPaaSRuntimeComponent{
-			ID: "dockur-windows", Role: "application", Lifecycle: "daemon", Egress: true,
-			HostKernelCapabilities: []string{HostKernelCapabilityKVM, HostKernelCapabilityTun},
-			Image:                  selectedPaaSRuntimeImage{Ref: dockurWindowsImageRef, Digest: dockurWindowsImageDigest},
-			DependsOn:              []string{}, NetworkRefs: []string{"dockur-windows-internal"},
-			Environment: map[string]string{
-				"VERSION":   "11",
-				"RAM_SIZE":  "4G",
-				"CPU_CORES": "2",
-				"DISK_SIZE": "32G",
-			},
-			Volumes:   []selectedPaaSRuntimeVolume{{ID: "storage", Target: "/storage", Class: "cache", Backup: false}},
-			Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 8006},
-			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "6g", MemoryReservation: "4g", CPUs: 2},
-		},
-	}
-}
-
-func browserlessWorkload() singleContainerWorkload {
-	return singleContainerWorkload{
-		kind: "BrowserlessWorkloadBundle", name: "Browserless", moduleID: browserlessWorkloadModuleID, unitID: "browserless",
-		workloadRef: "dev-browser-testing", alternativeRef: "browserless", release: browserlessRelease,
-		imageRef: browserlessImageRef, imageDigest: browserlessImageDigest, port: 3000,
-		secretRefs:     []string{"token"},
-		schemaBoundary: "|kvm:not-required|storage:ephemeral-no-backup|ingress:native|health:devtools-well-known-200|peer:none",
-		ingressAuth:    "native",
-		component: selectedPaaSRuntimeComponent{
-			ID: "browserless", Role: "application", Lifecycle: "daemon", Egress: true,
-			Image:     selectedPaaSRuntimeImage{Ref: browserlessImageRef, Digest: browserlessImageDigest},
-			DependsOn: []string{}, NetworkRefs: []string{"browserless-internal"},
-			Environment: map[string]string{
-				"HOST":       "0.0.0.0",
-				"PORT":       "3000",
-				"CONCURRENT": "4",
-				"TIMEOUT":    "60000",
-			},
-			SecretEnvironment: map[string]string{"TOKEN": "token"},
-			Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/.well-known/appspecific/com.chrome.devtools.json", Port: 3000},
-			Resources:         &selectedPaaSRuntimeLimits{MemoryLimit: "2g", MemoryReservation: "1g", CPUs: 2},
-		},
-	}
-}
-
-func ParseOpenCodeWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	return opencodeWorkload().parse(data)
-}
-
-func ParseForgejoRunnerWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	return forgejoRunnerWorkload().parse(data)
-}
-
-func ParseDockurWindowsWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	return dockurWindowsWorkload().parse(data)
-}
-
-func ParseBrowserlessWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	return browserlessWorkload().parse(data)
-}
 
 // --- Woodpecker CI (2-component bundle: server + gVisor local-backend agent) ---
 
@@ -419,20 +284,6 @@ func redroidExpectedComponent() selectedPaaSRuntimeComponent {
 	}
 }
 
-func init() { registerSingleContainerApplication("OpenCode", opencodeWorkload) }
-
 func init() { registerGovernedApplication(woodpeckerWorkload) }
 
-func init() {
-	registerApplication(func() Application {
-		application := singleContainerApplication("Forgejo Runner", forgejoRunnerWorkload())
-		application.ExpectedStatuses = []int{200, 404}
-		return application
-	})
-}
-
 func init() { registerGovernedApplication(redroidWorkload) }
-
-func init() { registerSingleContainerApplication("dockur/windows", dockurWindowsWorkload) }
-
-func init() { registerSingleContainerApplication("Browserless", browserlessWorkload) }

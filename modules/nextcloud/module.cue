@@ -312,10 +312,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-nextcloud-runtime"
 	workloadRef:    "files"
 	alternativeRef: "nextcloud"
-	release:        "35.0.3-apache"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "nextcloud"
 	delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle:      {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "on-demand"
+		setupActionRefs: ["nextcloud-owner-login"]
+	}
 	route: {
 		serviceRef:        "files"
 		targetPort:        80
@@ -330,10 +334,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"owner-password": purpose:    "Custody secret slot owner-password for nextcloud"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "nextcloud", volumeRef: "html"},
-			{componentRef: "nextcloud-postgres", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -346,6 +346,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:                "application"
 			lifecycle:           "daemon"
 			image:               _images["nextcloud"]
+			// The Nextcloud entrypoint uses file_env for its credentials.
+			nativeSecretReader: "file-suffix"
 			// app-address.php lets the answers to Nextcloud's own apps carry the
 			// personal server address they came in with (docs/IDENTITY-STACKKITS.md,
 			// "Phone and desktop apps"); links to share stay without it.
@@ -394,6 +396,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["nextcloud-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB:   "nextcloud"
 				POSTGRES_USER: "nextcloud"

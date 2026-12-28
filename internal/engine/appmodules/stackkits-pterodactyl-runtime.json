@@ -5,6 +5,22 @@
   "alternativeRef": "pterodactyl",
   "release": "v1.15.3",
   "entryComponent": "panel",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "unitRef": "pterodactyl",
+    "templateRef": "builtin://workloads/pterodactyl/bundle/v1.json",
+    "templateVersion": "1.0.0"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -13,10 +29,16 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
       "panel-bootstrap"
+    ],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "pterodactyl-game-server-setup"
     ]
   },
+  "settings": [],
   "route": {
     "serviceRef": "game",
     "targetPort": 80,
@@ -514,6 +536,7 @@
         "ref": "docker.io/library/mariadb:11.8",
         "digest": "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "MARIADB_DATABASE": "panel",
@@ -556,5 +579,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

@@ -66,14 +66,16 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 			NotApplicable map[string]struct {
 				Reason string `json:"reason"`
 			} `json:"notApplicable"`
-			Settings     []Setting    `json:"settings"`
-			Capabilities []Capability `json:"capabilities"`
-			Bundles      []Bundle     `json:"bundles"`
-			Templates    []Template   `json:"templates"`
-			FirstSteps   []FirstStep  `json:"firstSteps"`
-			Docs         string       `json:"docs"`
-			MainUseCase  MainUseCase  `json:"mainUseCase"`
+			Settings     []Setting       `json:"settings"`
+			Capabilities []Capability    `json:"capabilities"`
+			Bundles      []Bundle        `json:"bundles"`
+			Templates    []Template      `json:"templates"`
+			FirstSteps   []FirstStep     `json:"firstSteps"`
+			Docs         string          `json:"docs"`
+			MainUseCase  MainUseCase     `json:"mainUseCase"`
+			Planned      *PlannedUseCase `json:"planned"`
 		} `json:"entries"`
+		BlueprintProfiles []BlueprintProfile `json:"blueprintProfiles"`
 	}
 	if err := decodeCUEExpression(foundationVal, "foundation", "UseCaseCatalog", &registry); err != nil {
 		return sourceCatalog{}, err
@@ -116,7 +118,7 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		if err := validateOnboarding(key, components, settings, entry.Templates, entry.FirstSteps); err != nil {
 			return sourceCatalog{}, err
 		}
-		result.UseCases = append(result.UseCases, UseCase{ID: key, Layer: entry.Layer, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Templates: entry.Templates, FirstSteps: entry.FirstSteps, Docs: entry.Docs})
+		result.UseCases = append(result.UseCases, UseCase{ID: key, Layer: entry.Layer, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Templates: entry.Templates, FirstSteps: entry.FirstSteps, Docs: entry.Docs, Planned: entry.Planned})
 		if len(entry.NotApplicable) > 0 {
 			result.NotApplicable[key] = map[string]string{}
 			for gateID, exception := range entry.NotApplicable {
@@ -151,6 +153,17 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		}
 		result.Workloads[ref] = workload
 	}
+	// A planned use case installs nothing: no application workload, add-on
+	// or lifecycle may reference it, so no release can deliver it silently.
+	for key, entry := range registry.Entries {
+		if entry.Planned == nil {
+			continue
+		}
+		if result.Workloads[key] != nil || len(result.AddOnWorkloads[key]) > 0 {
+			return sourceCatalog{}, fmt.Errorf("planned use case %q is referenced by an application workload", key)
+		}
+	}
+	result.BlueprintProfiles = registry.BlueprintProfiles
 	for _, lifecycle := range architecture.ApplicationLifecycles {
 		ref := stringField(lifecycle, "useCaseRef")
 		if _, ok := registry.Entries[ref]; !ok {

@@ -13,7 +13,45 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "nextcloud-euro-office-setup"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "files",
+        "alternativeRef": "nextcloud"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "Eurooffice",
+    "bundleKind": "EuroofficeWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routeRequired": true,
+    "routeNativeOnly": true,
+    "routeAuthRequired": true,
+    "allowAnyResources": true,
+    "forbidAccelerator": true
   },
   "route": {
     "serviceRef": "files-office",
@@ -101,5 +139,23 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "files/nextcloud-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

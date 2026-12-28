@@ -14,6 +14,8 @@ package socket_proxy
 
 import "github.com/kombifyio/stackkits/foundation"
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
+
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
 	metadata: {
@@ -76,8 +78,8 @@ Contract: foundation.#ModuleContract & {
 	services: "socket-proxy": foundation.#ServiceDefinition & {
 		name:     "socket-proxy"
 		type:     "infrastructure"
-		image:    "tecnativa/docker-socket-proxy"
-		tag:      "latest"
+		image:    _runtimeImages["socket-proxy"].image
+		tag:      _runtimeImages["socket-proxy"].tag
 		upstream: {
 			github: {repo: "Tecnativa/docker-socket-proxy"}
 		}

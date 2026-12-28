@@ -103,10 +103,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-paperclip-runtime"
 	workloadRef:    "ai-control-plane"
 	alternativeRef: "paperclip"
-	release:        "2026.916.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "paperclip"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "ai-control-plane"
 		targetPort:        3100
@@ -121,10 +124,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"session-secret": purpose: "Custody secret slot session-secret for paperclip"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "paperclip", volumeRef: "home"},
-			{componentRef: "paperclip-postgres", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -175,6 +174,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["paperclip-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB: "paperclip"
 				POSTGRES_USER: "paperclip"

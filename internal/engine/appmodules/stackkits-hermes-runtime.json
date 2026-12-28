@@ -13,7 +13,38 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "ai"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "Hermes",
+    "bundleKind": "HermesWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true,
+    "forbidAccelerator": true
   },
   "route": {
     "serviceRef": "ai-assistant",
@@ -152,5 +183,23 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

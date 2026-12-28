@@ -19,17 +19,17 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 )
 
+// EmbyPinnedVersion is the admitted Emby release. Emby reports its full
+// four-component version in /System/Info/Public (unlike Jellyfin, whose
+// image tag omits the patch component).
+var EmbyPinnedVersion = architecturev2renderer.EmbyRelease
+
 const (
 	// EmbyOwnerBootstrapAction is the native setup action that verifies the
 	// administrator and library readiness of an installed Emby media server.
 	// Emby's first administrator is always created in Emby's own first-run
 	// wizard; this action never creates one and never completes the wizard.
 	EmbyOwnerBootstrapAction = "emby-owner-bootstrap"
-
-	// EmbyPinnedVersion is the admitted Emby release. Emby reports its full
-	// four-component version in /System/Info/Public (unlike Jellyfin, whose
-	// image tag omits the patch component).
-	EmbyPinnedVersion = architecturev2renderer.EmbyRelease
 
 	// embyMediaMountPath is the container path of the owner-custodied,
 	// read-only library volume declared by the Emby workload bundle.

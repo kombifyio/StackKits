@@ -1,15 +1,17 @@
 package architecturev2renderer
 
+import (
+	"maps"
+
+	"github.com/kombifyio/stackkits/internal/engine"
+)
+
 // nativeDockerSecretReader is how one container reads its secret values
 // from files (ADR-0045 addendum A1 secret delivery rule; plan 20 S2.2).
 // Exactly one form is set.
 type nativeDockerSecretReader struct {
-	// EnvFile names the variable that receives the path of one mounted
-	// dotenv file holding every secret value of the container.
-	EnvFile string
-	// FileSuffix delivers every secret variable NAME as its own mounted file
-	// whose path the container reads from NAME_FILE.
-	FileSuffix bool
+	// Mode names the pinned image's built-in file reader.
+	Mode engine.AppModuleV3NativeSecretReader
 	// Shim is the governed entrypoint shim for an image that reads a secret
 	// only from its environment (owner decision 2026-10-02, plan 20 option
 	// 1): every secret variable is its own mounted file, which the shim
@@ -60,39 +62,38 @@ type nativeDockerShim struct {
 	Command     []string
 }
 
-// nativeDockerSecretReaders is the governed per-image inventory of
-// file-based secret inputs, keyed by module and Compose service. Each entry
-// is verified against the upstream source of the pinned image (plan 20,
-// "Secret delivery inventory"); an image upgrade re-verifies its entry. A
-// container with secret environment values and no entry here cannot render
-// natively: its values would otherwise enter the root, the state or the
-// container environment. Readers never get the plain variable and its file
-// form at once (several entrypoints exit when both are set).
-var nativeDockerSecretReaders = map[string]map[string]nativeDockerSecretReader{
-	// Vaultwarden loads ENV_FILE with dotenv semantics; real environment
-	// variables would win, so none of the secret ones are set.
-	"stackkits-vaultwarden-runtime": {"vaultwarden": {EnvFile: "ENV_FILE"}},
-	// immich-server start.sh exports DB_PASSWORD_FILE; the Immich Postgres
-	// image maps POSTGRES_PASSWORD_FILE. The init job runs psql and
-	// createdb as root; libpq reads PGPASSFILE only when it is a 0600 file.
-	"stackkits-immich-runtime": {
-		"immich-server": {FileSuffix: true}, "immich-postgres": {FileSuffix: true}, "immich-postgres-init": immichInitPgpassReader,
-	},
-	"stackkits-immich-lite-runtime": {
-		"immich-server": {FileSuffix: true}, "immich-postgres": {FileSuffix: true}, "immich-postgres-init": immichInitPgpassReader,
-	},
-	// docker-library nextcloud and postgres entrypoints (file_env).
-	"stackkits-nextcloud-runtime": {"nextcloud": {FileSuffix: true}, "nextcloud-postgres": {FileSuffix: true}},
-	// passbolt env.sh (file_env) and the mariadb entrypoint.
-	"stackkits-passbolt-runtime": {"passbolt": {FileSuffix: true}, "passbolt-mariadb": {FileSuffix: true}},
-	// paperless-ngx s6 init-env-file reads PAPERLESS_*_FILE (a trailing
-	// newline would be kept; the file is written without one).
-	"stackkits-paperless-runtime":   {"paperless": {FileSuffix: true}, "paperless-postgres": {FileSuffix: true}},
-	"stackkits-paperclip-runtime":   {"paperclip-postgres": {FileSuffix: true}},
-	"stackkits-pterodactyl-runtime": {"panel-database": {FileSuffix: true}},
-	"stackkits-calagopus-runtime":   {"panel-database": {FileSuffix: true}},
-	// immich-kiosk reads KIOSK_IMMICH_API_KEY_FILE (trimmed; overrides env).
-	"stackkits-immich-kiosk-runtime": {"immich-kiosk": {FileSuffix: true}},
+// nativeDockerReadersFor combines image capabilities owned by the embedded
+// release module with the few readers requiring a typed adapter. Neither the
+// input Compose document nor a Blueprint can register a reader.
+func nativeDockerReadersFor(moduleRef string) (map[string]nativeDockerSecretReader, error) {
+	module, ok, err := engine.EmbeddedAppModuleV3(moduleRef)
+	if err != nil {
+		return nil, wrap(ErrRendererFailure, "renderer.native-docker.module", "read embedded module", err)
+	}
+	readers := maps.Clone(nativeDockerSpecialReaders[moduleRef])
+	if !ok {
+		return readers, nil
+	}
+	for _, c := range module.Components {
+		if c.NativeSecretReader == "" {
+			continue
+		}
+		if _, exists := readers[c.ID]; exists {
+			return nil, fail(ErrRendererFailure, "renderer.native-docker.module", "component %s declares two secret readers", c.ID)
+		}
+		if readers == nil {
+			readers = make(map[string]nativeDockerSecretReader)
+		}
+		readers[c.ID] = nativeDockerSecretReader{Mode: c.NativeSecretReader}
+	}
+	return readers, nil
+}
+
+// Fixed formats and entrypoint shims are verified against the pinned image.
+var nativeDockerSpecialReaders = map[string]map[string]nativeDockerSecretReader{
+	// The init job runs psql and createdb as root. libpq requires mode 0600.
+	"stackkits-immich-runtime":      {"immich-postgres-init": immichInitPgpassReader},
+	"stackkits-immich-lite-runtime": {"immich-postgres-init": immichInitPgpassReader},
 	// immich-power-tools reads IMMICH_API_KEY (and DB_PASSWORD) only from
 	// its environment. Image config at the pin: Entrypoint
 	// ["docker-entrypoint.sh"], Cmd ["node", "server.js"], user nextjs.

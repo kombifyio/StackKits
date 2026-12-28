@@ -137,7 +137,7 @@ func terramateGenericContract(templateRef, schema string) RendererContract {
 // TerramateWorkloadStackRendererContract identifies the companion stack unit
 // of the selected-PaaS workload bundles.
 func TerramateWorkloadStackRendererContract() RendererContract {
-	return terramateGenericContract(terramatestackgraph.WorkloadStackTemplateRef, terramateStackSchema+"|role:workload")
+	return terramateGenericContract(terramatestackgraph.WorkloadStackTemplateRef, terramateStackSchema+"|role:workload|after:required-network-owner-v1")
 }
 
 // TerramateEdgeStackRendererContract identifies the companion stack unit of

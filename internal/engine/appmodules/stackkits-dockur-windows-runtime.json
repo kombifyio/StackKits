@@ -13,7 +13,29 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "dockur/windows",
+    "bundleKind": "DockurWindowsWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "none",
+    "routePrivateOnly": true,
+    "routeAuthRequired": true
   },
   "route": {
     "serviceRef": "dev-test-devices",
@@ -84,5 +106,19 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": true,
+    "peerNetworks": [],
+    "persistentBackup": false,
+    "maxExposure": "remote-private",
+    "dataClasses": []
+  }
 }

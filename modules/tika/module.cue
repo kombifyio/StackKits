@@ -81,10 +81,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-tika-runtime"
 	workloadRef:    "ai-documents"
 	alternativeRef: "tika"
-	release:        "4.0.0-1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "tika"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:      "Tika"
+		bundleKind:       "TikaWorkloadBundle"
+		routeProtocols:   ["https"]
+		dataBinding:      "none"
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "ai-documents"
 		targetPort:        9998

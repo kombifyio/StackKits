@@ -216,10 +216,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-activepieces-runtime"
 	workloadRef:    "automation-workflows"
 	alternativeRef: "activepieces"
-	release:        "0.95.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "activepieces"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["activepieces"] & {
+		displayName:       "Activepieces workflows"
+		bundleKind:        "ActivepiecesWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routePrivateOnly:  true
+		routeNativeOnly:   true
+		originOptional:    true
+		allowAnyResources: true
+	}
 	route: {
 		serviceRef:        "automation-workflows"
 		targetPort:        80
@@ -235,10 +253,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"jwt-secret":        purpose: "Custody secret slot jwt-secret (AP_JWT_SECRET) for Activepieces"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "activepieces", volumeRef: "data"},
-			{componentRef: "activepieces-postgres", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

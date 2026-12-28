@@ -13,12 +13,11 @@ import (
 	skerrors "github.com/kombifyio/stackkits/internal/errors"
 )
 
-const (
-	// CloudrevePinnedVersion is the default of the native Files workload. The
-	// server ping is checked before any owner mutation.
-	CloudrevePinnedVersion              = architecturev2renderer.CloudreveRelease
-	cloudreveOwnerSessionCleanupTimeout = 5 * time.Second
-)
+// CloudrevePinnedVersion is the default of the native Files workload. The
+// server ping is checked before any owner mutation.
+var CloudrevePinnedVersion = architecturev2renderer.CloudreveRelease
+
+const cloudreveOwnerSessionCleanupTimeout = 5 * time.Second
 
 // CloudreveOwnerRequest contains only owner choices supplied by the caller.
 // Password is used during this bounded operation and is never copied into

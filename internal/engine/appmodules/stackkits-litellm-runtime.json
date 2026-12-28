@@ -13,7 +13,34 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "ai"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "Litellm",
+    "bundleKind": "LitellmWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "none",
+    "routePrivateOnly": true,
+    "routeNativeOnly": true,
+    "routeAuthRequired": true
   },
   "route": {
     "serviceRef": "ai-gateway",
@@ -87,5 +114,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": false,
+    "maxExposure": "remote-private",
+    "dataClasses": []
+  }
 }

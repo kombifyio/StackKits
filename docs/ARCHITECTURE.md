@@ -1515,7 +1515,8 @@ resource prefix `cloud_core_joined`.
   (`<runtime>/../../custody`); every other Compose interpolation variable
   (owner email, stackkit-server user) must come from the environment the
   executor gives the `tofu` process (`NativeComposeRuntime.ComposeEnvironment`).
-- Provider pin: `hashicorp/local` `= 2.5.3`, OpenTofu `~> 1.12.0` (the release package pins `1.12.6`).
+- Provider pin: `hashicorp/local` `= 2.9.1`, OpenTofu `~> 1.12.0` (the exact bundled release is in
+  `scripts/release/fetch-opentofu.sh`).
 - Workload bundles (Immich, Jellyfin and the other selected-PaaS bundles),
   the Kopia source policy and the runtime adapters are target-neutral
   `native-config` units; their Compose projects are materialized by the
@@ -1586,7 +1587,7 @@ described above and the only one that applies a generated plan.
   diagnostics. Executor-state checkpoints therefore capture and restore the
   encrypted bytes without needing to decrypt them. Checkpoints made by the
   earlier 1.11.5 runtime can still restore plaintext state; the supported
-  1.12.6 executor performs the same migration before its next plan. Binary
+  1.12 executor performs the same migration before its next plan. Binary
   downgrade is outside the supported recovery path. The executor never runs
   a refresh-only plan, `-replace`, or destroy. The apply observation (exit
   codes, plan summary, state digest, verify result) is written to
@@ -1612,7 +1613,7 @@ described above and the only one that applies a generated plan.
 - **Offline providers.** Release archives ship a filesystem mirror in
   `providers/` beside `tofu` (`scripts/release/fetch-opentofu-providers.sh`;
   the Debian package installs it at `/usr/local/lib/stackkit/providers`). Its
-  canonical manifest pins `hashicorp/local` 2.5.3, `coolify-terraform/coolify`
+  canonical manifest pins `hashicorp/local` 2.9.1, `coolify-terraform/coolify`
   0.1.27 and `kreuzwerker/docker` 4.6.0 (used only by roots of modules opted
   in to ADR-0045 Stage 2 native rendering through `STACKKIT_OPENTOFU_NATIVE_MODULES`)
   for the five release platforms, verifies each upstream archive `zh:` against the published
@@ -1722,7 +1723,7 @@ both use it, so the files and the graph cannot disagree.
 - Project root: every host is one self-contained Terramate project rooted at
   the executor-managed runtime tree `.stackkit/runtime`. The Core host
   bootstrap module emits its `terramate.tm.hcl` once per node
-  (`required_version = "~> 0.17"`, the release pins 0.17.1). The runtime tree
+  (`required_version = "~> 0.17"`, the release pins 0.17.4). The runtime tree
   is not a Git repository, so ordering is explicit and no Git change detection
   is assumed.
 - Stacks and roles: `core` for Basement core, Basement core Lite, Cloud core,
@@ -1747,7 +1748,11 @@ both use it, so the files and the graph cannot disagree.
   every Site, so a Modern link starts only when the Home core and the Cloud
   edge exist. In `stack.tm.hcl` this is expressed with Terramate tag queries
   (`after = ["tag:role/core"]`, and `tag:role/edge` for federation), which
-  resolve inside one host project. Cross-host order exists only in the graph.
+  resolve inside one host project. Euro-Office also waits for
+  `tag:module/stackkits-nextcloud-runtime` on its own host. Nextcloud creates
+  the private network that the editor joins. The graph requires this local
+  dependency even when another node has a Nextcloud stack. Cross-host order
+  exists only in the graph.
   Only the host pre-step below is a stack among the host owners; the other
   host owners (PKI, TLS, backup, edge, federation, policy manifests) are not.
 - Host pre-step (owner decision O1, ADR-0045 addendum A4): host preparation and
@@ -1906,7 +1911,17 @@ Terramate (`stackkit apply` under `opentofu` is unchanged).
   prior release: when the applied release is the running one and no cache
   entry exists, the executor-state snapshot captures the running executable
   (and the `stackkit-server` beside it) with release authority
-  `running-executable` instead of an attested archive identity. An existing
+  `running-executable` instead of an attested archive identity. Rolling back a
+  `running-executable` checkpoint across an OpenTofu provider version change
+  works offline when a Sigstore-verified release archive under
+  `.stackkit/releases/<kit>/<version>/<os>-<arch>/` carries a `stackkit`
+  executable whose sha256 equals the captured executable (and matching
+  `stackkit-server` when captured), or when an already-verified kept mirror in
+  `.stackkit/provider-mirrors/` matches the captured executable; without either,
+  rollback refuses before mutating the workspace and changes nothing. Kept
+  verified mirrors under `.stackkit/provider-mirrors/` remain on disk after
+  upgrades and are not pruned, because active OpenTofu roots can retain links
+  into them and rollback paths may reuse them. An existing
   cache entry must still verify, and a cross-version target (`stackkit
   upgrade --to`, or any target that is not the running release) always
   requires the Sigstore-verified workspace release cache and fails closed

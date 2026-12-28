@@ -129,17 +129,61 @@ type DiskFact struct {
 	Observed bool    `json:"observed"`
 }
 
+// PortRefusalReason describes a missing proof without disclosing host details.
+type PortRefusalReason string
+
+const (
+	bindUnknown               PortRefusalReason = "bind_unverified"
+	containerInventoryMissing PortRefusalReason = "container_inventory_unavailable"
+	socketInventoryMissing    PortRefusalReason = "socket_inventory_unavailable"
+	processBound              PortRefusalReason = "socket_in_use"
+	multipleContainers        PortRefusalReason = "multiple_container_bindings"
+	systemSocket              PortRefusalReason = "system_socket"
+	invalidListener           PortRefusalReason = "invalid_listener"
+	runtimeMissing            PortRefusalReason = "runtime_unavailable"
+	stoppedWithSocket         PortRefusalReason = "stopped_container_with_socket"
+	composeLabelsInvalid      PortRefusalReason = "compose_labels_invalid"
+	runtimeDiffers            PortRefusalReason = "runtime_path_mismatch"
+	composeHashInvalid        PortRefusalReason = "compose_hash_invalid"
+	composeUnavailable        PortRefusalReason = "compose_unavailable"
+	composeDiffers            PortRefusalReason = "compose_hash_mismatch"
+	priorComposeUnavailable   PortRefusalReason = "prior_compose_unavailable"
+	priorComposeDiffers       PortRefusalReason = "prior_compose_hash_mismatch"
+	publicationDiffers        PortRefusalReason = "publication_mismatch"
+)
+
+var portExplanations = map[PortRefusalReason]string{
+	bindUnknown:               "could not be checked on the host",
+	containerInventoryMissing: "lacks a complete container inventory",
+	socketInventoryMissing:    "lacks a complete system socket inventory",
+	processBound:              "is already bound by another process",
+	multipleContainers:        "has overlapping bindings from multiple containers",
+	systemSocket:              "is reserved by a system socket",
+	invalidListener:           "has an invalid listener or workspace",
+	runtimeMissing:            "has no readable core Compose file in this workspace",
+	stoppedWithSocket:         "has both a live socket and a stopped container's reservation",
+	composeLabelsInvalid:      "has a container without valid Compose project and service labels",
+	runtimeDiffers:            "has a container whose Compose paths do not match this workspace",
+	composeHashInvalid:        "has a container without a valid Compose configuration hash",
+	composeUnavailable:        "has a container whose current Compose definition could not be verified",
+	composeDiffers:            "has a container that differs from the current Compose definition",
+	priorComposeUnavailable:   "could not be verified against the current or saved Compose definition",
+	priorComposeDiffers:       "failed current verification and differs from the saved Compose definition",
+	publicationDiffers:        "has no unique publication for the requested address and protocol",
+}
+
 // PortFact records whether a port Apply must publish is already bound.
 type PortFact struct {
-	ListenerID            string `json:"listenerId,omitempty"`
-	Transport             string `json:"transport,omitempty"`
-	BindAddress           string `json:"bindAddress,omitempty"`
-	Namespace             string `json:"namespace,omitempty"`
-	Observed              bool   `json:"observed"`
-	Port                  int    `json:"port"`
-	InUse                 bool   `json:"inUse"`
-	OwnedByCurrentRuntime bool   `json:"ownedByCurrentRuntime,omitempty"`
-	Detail                string `json:"detail,omitempty"`
+	ListenerID            string            `json:"listenerId,omitempty"`
+	Transport             string            `json:"transport,omitempty"`
+	BindAddress           string            `json:"bindAddress,omitempty"`
+	Namespace             string            `json:"namespace,omitempty"`
+	Observed              bool              `json:"observed"`
+	Port                  int               `json:"port"`
+	InUse                 bool              `json:"inUse"`
+	OwnedByCurrentRuntime bool              `json:"ownedByCurrentRuntime,omitempty"`
+	RefusalReason         PortRefusalReason `json:"refusalReason,omitempty"`
+	Detail                string            `json:"detail,omitempty"`
 }
 
 // Facts is everything the probe measured about the host.

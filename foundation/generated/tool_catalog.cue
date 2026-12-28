@@ -5,7 +5,7 @@
 //   stackkit registry bake-from-cue
 //   stackkit registry emit-cue
 //
-// Snapshot: source=cue generated_at=2026-11-27T08:49:39Z
+// Snapshot: source=cue generated_at=2026-12-27T23:40:56Z
 // Snapshot content_hash: (none — CUE-baked snapshot)
 // Services: rendered from CUE module contracts (modules/<slug>/module.cue),
 // the same source 'registry bake-from-cue' uses.
@@ -257,7 +257,7 @@ package foundation
 		layer:       "foundation"
 		category:    "auth"
 		status:      "ga"
-		homepage:    "https://github.com/steveiliop56/tinyauth"
+		homepage:    "https://github.com/tinyauthapp/tinyauth"
 		tags: ["auth-proxy", "passkeys", "oauth", "traefik"]
 	}
 	"traefik": {
@@ -409,7 +409,7 @@ package foundation
 	"dokploy": {
 		key:                     "dokploy"
 		displayName:             "Dokploy"
-		description:             "Self-hosted PaaS with PostgreSQL and Redis for deploying applications"
+		description:             "Self-hosted PaaS for deploying applications."
 		toolName:                "dokploy"
 		moduleSlug:              "dokploy"
 		localSlug:               "dokploy"
@@ -447,7 +447,7 @@ package foundation
 		section:          "Applications"
 		order:            60
 		enableVar:        "enable_files"
-		guideUrl:         "https://docs.kombify.io/guides/stackkits/use-cases/files"
+		guideUrl:         "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files"
 		clients: [
 			{platform: "windows", kind: "store", url: "https://apps.microsoft.com/store/detail/9p3gh5rnnzfd"},
 		]
@@ -470,6 +470,7 @@ package foundation
 		description:             "IaC-managed homelab start dashboard generated from the StackKits service catalog"
 		toolName:                "homepage"
 		moduleSlug:              "homepage"
+		alternatives: ["homarr"]
 		localSlug:               "home"
 		publicSlug:              "home"
 		legacyAliases: ["homepage", "homelab-dashboard"]
@@ -577,6 +578,34 @@ package foundation
 		setupPolicy:      "manual"
 		default:          false
 	}
+	"marketplace": {
+		key:                     "marketplace"
+		displayName:             "Coolify"
+		description:             "Optional Layer-3 Marketplace (359 templates) and Custom-Apps/Git-build extensibility behind Kit-Traefik and zero-custody cookie-scrubber (never manages curated core apps)"
+		toolName:                "coolify"
+		moduleSlug:              "coolify"
+		localSlug:               "marketplace"
+		publicSlug:              "marketplace"
+		legacyAliases: []
+		identityPolicy:          "forwardauth"
+		ownerProvisioningPolicy: "required"
+		icon:             "&#128722;"
+		logoUrl:          "https://cdn.simpleicons.org/coolify/ffffff"
+		badge:            "L3 · Marketplace"
+		layer:            "L3-application"
+		section:          "Applications"
+		order:            60
+		enableVar:        "enable_coolify"
+		guideUrl:         "https://docs.kombify.io/stackkits/apps/coolify"
+		vendor: {
+			name:    "Coolify"
+			website: "https://coolify.io"
+			docs:    "https://coolify.io/docs"
+			license: "Apache-2.0"
+		}
+		setupPolicy:      "manual"
+		default:          false
+	}
 	"media": {
 		key:                     "media"
 		displayName:             "Jellyfin"
@@ -598,8 +627,11 @@ package foundation
 		guideUrl:         "https://docs.kombify.io/stackkits/apps/jellyfin"
 		clients: [
 			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=org.jellyfin.mobile"},
+			{platform: "android", kind: "store", url: "https://f-droid.org/packages/org.jellyfin.mobile/"},
 			{platform: "ios", kind: "store", url: "https://apps.apple.com/us/app/jellyfin-mobile/id1480192618"},
 			{platform: "windows", kind: "download", url: "https://github.com/jellyfin/jellyfin-media-player/releases"},
+			{platform: "macos", kind: "download", url: "https://jellyfin.org/downloads/clients/"},
+			{platform: "linux", kind: "download", url: "https://jellyfin.org/downloads/clients/"},
 		]
 		vendor: {
 			name:    "Jellyfin"
@@ -635,6 +667,7 @@ package foundation
 		clients: [
 			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=app.alextran.immich"},
 			{platform: "android", kind: "download", url: "https://github.com/immich-app/immich/releases/latest/download/app-release.apk"},
+			{platform: "android", kind: "store", url: "https://f-droid.org/packages/app.alextran.immich/"},
 			{platform: "ios", kind: "store", url: "https://apps.apple.com/us/app/immich/id1613945652"},
 		]
 		vendor: {
@@ -692,6 +725,7 @@ package foundation
 		guideUrl:         "https://docs.kombify.io/guides/stackkits/use-cases/smart-home"
 		clients: [
 			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=io.homeassistant.companion.android"},
+			{platform: "android", kind: "store", url: "https://f-droid.org/packages/io.homeassistant.companion.android.minimal/"},
 			{platform: "ios", kind: "store", url: "https://apps.apple.com/app/id1099568401"},
 		]
 		vendor: {
@@ -699,6 +733,9 @@ package foundation
 			website: "https://www.home-assistant.io"
 			docs:    "https://www.home-assistant.io/docs/"
 			license: "Apache-2.0"
+			support: [
+				{kind: "purchase", url: "https://www.nabucasa.com/"},
+			]
 		}
 		setupPolicy:      "manual"
 		default:          false
@@ -706,7 +743,7 @@ package foundation
 	"traefik": {
 		key:                     "traefik"
 		displayName:             "Traefik"
-		description:             "Reverse proxy configuration — middlewares, security headers, ForwardAuth (shipped by PaaS)"
+		description:             "Reverse proxy configuration for Core ingress, security headers and ForwardAuth"
 		toolName:                "traefik"
 		moduleSlug:              "traefik"
 		localSlug:               "traefik"
@@ -748,6 +785,8 @@ package foundation
 			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=com.x8bit.bitwarden"},
 			{platform: "ios", kind: "store", url: "https://apps.apple.com/app/bitwarden-free-password-manager/id1137397744"},
 			{platform: "windows", kind: "download", url: "https://bitwarden.com/download/?app=desktop&platform=windows&variant=exe"},
+			{platform: "macos", kind: "download", url: "https://bitwarden.com/download/?app=desktop&platform=macos&variant=dmg"},
+			{platform: "linux", kind: "download", url: "https://bitwarden.com/download/?app=desktop&platform=linux&variant=appimage"},
 		]
 		vendor: {
 			name:    "Vaultwarden"

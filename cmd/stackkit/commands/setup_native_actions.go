@@ -27,7 +27,7 @@ type nativeOwnerSetupObservation struct {
 func custodiedOwnerPasswordRef(deployment nativehost.SelectedPaaSWorkloadDeployment, action string) (string, error) {
 	switch action {
 	case appsetup.PiholeFilterListsAction:
-		bundle, err := architecturev2renderer.ParsePiholeWorkloadBundle(deployment.Bundle)
+		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-pihole-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.AdguardHomePolicyAction:
 		bundle, err := architecturev2renderer.ParseAdguardHomeWorkloadBundle(deployment.Bundle)
@@ -36,13 +36,13 @@ func custodiedOwnerPasswordRef(deployment nativehost.SelectedPaaSWorkloadDeploym
 		bundle, err := architecturev2renderer.ParseGuacamoleWorkloadBundle(deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.PaperlessOwnerLoginAction:
-		bundle, err := architecturev2renderer.ParsePaperlessWorkloadBundle(deployment.Bundle)
+		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-paperless-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.NextcloudOwnerLoginAction:
 		bundle, err := architecturev2renderer.ParseNextcloudWorkloadBundle(deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.GiteaOwnerLoginAction:
-		bundle, err := architecturev2renderer.ParseGiteaWorkloadBundle(deployment.Bundle)
+		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-gitea-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.ForgejoOwnerLoginAction:
 		bundle, err := architecturev2renderer.ParseForgejoWorkloadBundle(deployment.Bundle)
@@ -53,6 +53,9 @@ func custodiedOwnerPasswordRef(deployment nativehost.SelectedPaaSWorkloadDeploym
 }
 
 func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDeployment, action string, options nativeSetupOptions) error {
+	if options.rotateImmichKey && (action != immichAddOnAPIKeyAction || !options.ownerApproved || options.automaticPlanBinding != nil) {
+		return errors.New("--rotate-immich-key requires explicit owner approval for Immich Kiosk or Power Tools")
+	}
 	if options.mediaFile != "" && action != "jellyfin-owner-bootstrap" {
 		return errors.New("--media-file belongs only to the Jellyfin owner setup action")
 	}
@@ -67,13 +70,13 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding {
 			return errors.New("Audiobookshelf setup completes its native library bootstrap; omit --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseAudiobookshelfWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-audiobookshelf-runtime", deployment.Bundle)
 		return err
 	case appsetup.NavidromeOwnerBootstrapAction:
 		if options.completeOnboarding {
 			return errors.New("Navidrome has no separate startup wizard; omit --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseNavidromeWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-navidrome-runtime", deployment.Bundle)
 		return err
 	case appsetup.AdguardHomePolicyAction:
 		if options.completeOnboarding || options.credentialsFile != "" {
@@ -85,19 +88,19 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding || options.credentialsFile != "" {
 			return errors.New("Pi-hole filter policy check uses installed owner custody; omit credentials and onboarding flags")
 		}
-		_, err := architecturev2renderer.ParsePiholeWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-pihole-runtime", deployment.Bundle)
 		return err
 	case appsetup.NtfyLiveDeliveryAction:
 		if options.completeOnboarding || options.credentialsFile != "" {
 			return errors.New("ntfy-live uses its admitted node transport; omit credentials and onboarding flags")
 		}
-		_, err := architecturev2renderer.ParseNtfyLiveWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-ntfy-live-runtime", deployment.Bundle)
 		return err
 	case appsetup.WikiStarterSetupAction:
 		if options.completeOnboarding || options.credentialsFile != "" {
 			return errors.New("Wiki starter setup uses installed local custody; omit --credentials-file and --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseWikiWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-wiki-runtime", deployment.Bundle)
 		return err
 	case appsetup.PaperlessOwnerLoginAction, appsetup.NextcloudOwnerLoginAction, appsetup.GiteaOwnerLoginAction, appsetup.ForgejoOwnerLoginAction, appsetup.GuacamoleOwnerLoginAction:
 		if options.completeOnboarding || options.credentialsFile != "" {
@@ -115,22 +118,22 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding || options.credentialsFile != "" {
 			return errors.New("Euro-Office connector setup uses installed workload custody; omit --credentials-file and --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseEuroofficeWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-euro-office-runtime", deployment.Bundle)
 		return err
 	case "jellyfin-owner-bootstrap":
-		_, err := architecturev2renderer.ParseJellyfinWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-jellyfin-runtime", deployment.Bundle)
 		return err
 	case appsetup.EmbyOwnerBootstrapAction:
 		if options.completeOnboarding {
 			return errors.New("Emby first-run wizard completion is the owner's own step; omit --complete-onboarding and re-run setup after the wizard to verify")
 		}
-		_, err := architecturev2renderer.ParseEmbyWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-emby-runtime", deployment.Bundle)
 		return err
 	case "cloudreve-owner-bootstrap":
 		if options.completeOnboarding {
 			return errors.New("Files storage and sharing settings belong to the owner; omit --complete-onboarding to verify the administrator account")
 		}
-		_, err := architecturev2renderer.ParseCloudreveWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-cloudreve-runtime", deployment.Bundle)
 		return err
 	case "immich-owner-bootstrap":
 		_, err := architecturev2renderer.ParseImmichWorkloadBundle(deployment.Bundle)
@@ -139,7 +142,7 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding {
 			return errors.New("the Immich add-on API key has no separate onboarding; omit --complete-onboarding")
 		}
-		_, err := immichAddOnAPIKeyRef(deployment)
+		_, err := nativehost.ImmichAddOnCredentialRef(deployment)
 		return err
 	case "home-assistant-owner-bootstrap":
 		_, err := architecturev2renderer.ParseHomeAssistantWorkloadBundle(deployment.Bundle)
@@ -187,7 +190,7 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding {
 			return errors.New("the mailbox login check has no separate onboarding; omit --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseRoundcubeWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-roundcube-runtime", deployment.Bundle)
 		return err
 	case appsetup.SnappyMailMailboxLoginAction:
 		if options.completeOnboarding {
@@ -205,7 +208,7 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		if options.completeOnboarding {
 			return errors.New("the owner completes the personal encryption setup in the Web Vault; omit --complete-onboarding")
 		}
-		_, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
+		_, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-vaultwarden-runtime", deployment.Bundle)
 		return err
 	default:
 		return errors.New("the declared application setup action is not implemented")
@@ -213,7 +216,7 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 }
 
 func parsePrivateSetupBundle(slug string, data []byte) (architecturev2renderer.SingleContainerWorkloadBundleDescriptor, error) {
-	app, ok := architecturev2renderer.PrivateServiceBySlug(slug)
+	app, ok := architecturev2renderer.ApplicationBySlug(slug)
 	if !ok {
 		return architecturev2renderer.SingleContainerWorkloadBundleDescriptor{}, errors.New("private setup requires a registered application")
 	}

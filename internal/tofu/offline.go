@@ -25,7 +25,8 @@ const (
 	ProvidersDirName              = "providers"
 	KeptProviderMirrorsDirName    = "provider-mirrors"
 	ProviderRegistryHost          = "registry.opentofu.org"
-	PinnedLocalProviderVersion    = "2.5.3"
+	PinnedOpenTofuVersion         = "1.12.15"
+	PinnedLocalProviderVersion    = "2.9.1"
 	PinnedDockerProviderVersion   = "4.6.0"
 	PinnedCoolifyProviderVersion  = "0.1.27"
 	ProviderManifestFile          = "stackkit-provider-manifest.json"
@@ -92,6 +93,24 @@ func (c *ProviderClosure) LockForConfiguration(config []byte) ([]byte, error) {
 		return nil, ErrProviderClosureInvalid
 	}
 	return providerLockForConfiguration(config, c.manifest)
+}
+
+// ProviderVersion returns the exact version pinned for source in this closure.
+// A two-segment source such as "hashicorp/local" is normalized under
+// ProviderRegistryHost.
+func (c *ProviderClosure) ProviderVersion(source string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	if strings.Count(source, "/") == 1 {
+		source = ProviderRegistryHost + "/" + source
+	}
+	for _, provider := range c.manifest.Providers {
+		if provider.Source == source {
+			return provider.Version, true
+		}
+	}
+	return "", false
 }
 
 func PackagedProvidersDir() (string, bool) {
@@ -227,6 +246,57 @@ func ReleaseProviderLock(manifest []byte) ([]byte, error) {
 		return nil, err
 	}
 	return renderProviderLock(decoded), nil
+}
+
+// ReleaseLockForConfiguration selects and renders the dependency lock for
+// config against the provider manifest of another verified release. Normal
+// runs always use LoadProviderClosure / CanonicalLockForConfiguration against
+// the compiled canonical manifest; this helper exists solely to synthesize the
+// lock of an Owner-signed legacy lockless checkpoint during offline rollback.
+func ReleaseLockForConfiguration(config, manifest []byte) ([]byte, error) {
+	decoded, err := decodeProviderManifestStructure(manifest)
+	if err != nil {
+		return nil, err
+	}
+	return providerLockForConfiguration(config, decoded)
+}
+
+// ReleaseProviderVersion returns the exact version pinned for source in an
+// authenticated release provider manifest without requiring an unpacked mirror.
+func ReleaseProviderVersion(manifest []byte, source string) (string, bool) {
+	decoded, err := decodeProviderManifestStructure(manifest)
+	if err != nil {
+		return "", false
+	}
+	if strings.Count(source, "/") == 1 {
+		source = ProviderRegistryHost + "/" + source
+	}
+	for _, provider := range decoded.Providers {
+		if provider.Source == source {
+			return provider.Version, true
+		}
+	}
+	return "", false
+}
+
+// LoadReleaseProviderClosure validates the provider mirror in dir against the
+// authenticated manifest of another verified release (via
+// VerifyReleaseProviderMirror) and returns its ProviderClosure for offline
+// rollback execution. Normal runs must call LoadProviderClosure, which admits
+// only the manifest compiled into this CLI.
+func LoadReleaseProviderClosure(dir string, manifest []byte) (*ProviderClosure, error) {
+	if err := VerifyReleaseProviderMirror(dir, manifest); err != nil {
+		return nil, err
+	}
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: resolve mirror: %v", ErrProviderClosureInvalid, err)
+	}
+	decoded, err := decodeProviderManifestStructure(manifest)
+	if err != nil {
+		return nil, err
+	}
+	return &ProviderClosure{directory: absolute, manifest: decoded}, nil
 }
 
 // VerifyReleaseProviderMirror closes the provider mirror in dir over the

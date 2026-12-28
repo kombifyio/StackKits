@@ -7,20 +7,14 @@ import "list"
 _architectureV2CloudCoreBaseComponents: [
 	{
 		id: "router", role: "application", lifecycle: "daemon"
-		image: {
-			ref:    "ghcr.io/traefik/traefik:v3"
-			digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
-		}
+		image: _architectureV2CoreRouterImage
 		dependsOn: ["socket-proxy"], networkRefs: ["cloud-core", "cloud-control"]
 		health: {kind: "http", path: "/ping", port: 8080}
 		resources: {memoryLimit: "256m"}
 	},
 	{
 		id: "socket-proxy", role: "application", lifecycle: "daemon"
-		image: {
-			ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-			digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
-		}
+		image: _architectureV2CoreSocketProxyImage
 		dependsOn: [], networkRefs: ["cloud-control"]
 		health: {kind: "image"}
 		resources: {memoryLimit: "128m"}
@@ -41,10 +35,7 @@ _architectureV2CloudCoreBaseComponents: [
 	},
 	{
 		id: "tinyauth", role: "application", lifecycle: "daemon"
-		image: {
-			ref:    "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-			digest: "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
-		}
+		image: _architectureV2CoreTinyAuthImage
 		dependsOn: ["pocketid"], networkRefs: ["cloud-core"]
 		volumes: [{id: "tinyauth-data", target: "/data", class: "persistent", backup: true}]
 		health: {kind: "command", command: ["tinyauth", "healthcheck"]}
@@ -54,10 +45,7 @@ _architectureV2CloudCoreBaseComponents: [
 
 _architectureV2CloudCoreHubComponent: {
 	id: "hub", role: "application", lifecycle: "daemon"
-	image: {
-		ref:    "docker.io/library/nginx:alpine"
-		digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-	}
+	image: _architectureV2CoreHubImage
 	dependsOn: ["tinyauth"], networkRefs: ["cloud-core"]
 	health: {kind: "http", path: "/healthz", port: 80}
 	resources: {memoryLimit: "256m"}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 func (r *nativeDockerRender) secretEnvironment(servicePath, name string, secrets []NativeDockerSecretBinding, environment *[]string) ([]NativeDockerSecretFile, error) {
@@ -23,15 +24,25 @@ func (r *nativeDockerRender) secretEnvironment(servicePath, name string, secrets
 	if !governed {
 		return nil, fail(ErrRendererFailure, servicePath+".environment", "service has secret values but no governed file-based secret input")
 	}
+	// Secret bindings were removed from the literal environment above. Check
+	// the original service too, including bindings added by active settings.
+	if reader.Mode != "" {
+		for _, binding := range secrets {
+			variable := reader.Mode.FileVariable(binding.Name)
+			if _, conflict := r.document.Services[name].Environment[variable]; conflict {
+				return nil, fail(ErrRendererFailure, servicePath+".environment", "secret file variable %s is already bound", variable)
+			}
+		}
+	}
 	var files []NativeDockerSecretFile
 	switch {
-	case reader.EnvFile != "":
+	case reader.Mode == engine.NativeSecretEnvFile:
 		files = append(files, NativeDockerSecretFile{
 			Service: name, RelPath: NativeDockerSecretDir + "/" + name + ".env",
 			Format: NativeDockerSecretFormatDotenv, Bindings: secrets,
 		})
-		*environment = append(*environment, reader.EnvFile+"="+nativeDockerSecretMountDir+"/"+name+".env")
-	case reader.FileSuffix || reader.Shim != nil:
+		*environment = append(*environment, reader.Mode.FileVariable("")+"="+nativeDockerSecretMountDir+"/"+name+".env")
+	case reader.Mode == engine.NativeSecretFileSuffix || reader.Shim != nil:
 		for _, binding := range secrets {
 			if reader.Shim != nil {
 				// The shim reads the file; the container gets no variable.
@@ -45,7 +56,7 @@ func (r *nativeDockerRender) secretEnvironment(servicePath, name string, secrets
 				Service: name, RelPath: NativeDockerSecretDir + "/" + name + "." + binding.Name,
 				Format: NativeDockerSecretFormatValue, Bindings: []NativeDockerSecretBinding{binding},
 			})
-			*environment = append(*environment, binding.Name+"_FILE="+nativeDockerSecretMountDir+"/"+name+"."+binding.Name)
+			*environment = append(*environment, reader.Mode.FileVariable(binding.Name)+"="+nativeDockerSecretMountDir+"/"+name+"."+binding.Name)
 		}
 	case len(reader.Files) > 0:
 		readerFiles, err := nativeReaderFiles(servicePath, name, reader, secrets)

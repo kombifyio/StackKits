@@ -1,8 +1,11 @@
 package coolify
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -243,4 +246,79 @@ func sanitizeRouteSlug(host string) string {
 		return "app"
 	}
 	return out
+}
+
+// BindDomain validates the custom domain, enforces AgentFacade and
+// D-2026-11-20-06 public-exposure approval, patches the owned Coolify
+// application with an Option-A HTTP-only internal FQDN, and returns the
+// Kit-Traefik dynamic route YAML pointing at coolify-cookie-scrubber.
+//
+// Compose services fail closed here because Coolify's /api/v1/applications
+// domains PATCH applies to applications only; Compose services bind Option-A
+// HTTP-only routing through their Compose bundle on Deploy.
+func (e *Executor) BindDomain(ctx context.Context, req deploy.DomainBindRequest) (deploy.OperationResult, error) {
+	projectID := e.resolveProjectID(req.ProjectID)
+	resID := strings.TrimSpace(req.ResourceID)
+	if resID == "" {
+		return deploy.OperationResult{}, errors.New("coolify executor: domain-bind requires resourceId")
+	}
+	routePlan, err := RenderCustomDomainRoute(req.Binding, e.scrubberBackend)
+	if err != nil {
+		return deploy.OperationResult{}, err
+	}
+	if err := ValidateOptionAFQDN(routePlan.InternalFQDN); err != nil {
+		return deploy.OperationResult{}, err
+	}
+	if preDec, preErr := e.preflightProjectAndScope(ctx, "domain-bind", projectID); preErr != nil {
+		return e.deniedResult("domain-bind", projectID, resID, preDec), preErr
+	}
+	resources, ownedMap, err := e.fetchOwnedResources(ctx)
+	if err != nil {
+		return deploy.OperationResult{}, err
+	}
+	pubID := strings.TrimSpace(req.Binding.PublicationID)
+	newPublic := req.NewPublicExposure || (req.Binding.Exposure == deploy.ExposurePublic && !e.admittedPubs[pubID])
+	dec, err := e.AuthorizeRaw(ctx, ToolCallRequest{
+		Tool:               "domain-bind",
+		ProjectUUID:        projectID,
+		ResourceUUID:       resID,
+		PublicationID:      pubID,
+		NewPublicExposure:  newPublic,
+		HumanApprovalToken: req.HumanApprovalToken,
+	}, ownedMap)
+	if err != nil {
+		return e.deniedResult("domain-bind", projectID, resID, dec), err
+	}
+
+	observedKind := findResourceKind(resources, resID)
+	requestedKind := strings.TrimSpace(req.ResourceKind)
+	if requestedKind != "" && observedKind != "" && requestedKind != observedKind {
+		return deploy.OperationResult{}, fmt.Errorf("coolify executor: domain-bind resourceKind %q does not match owned resource kind %q", requestedKind, observedKind)
+	}
+	kind := observedKind
+	if kind == "" {
+		kind = requestedKind
+	}
+	if kind != "application" {
+		return deploy.OperationResult{}, fmt.Errorf("coolify executor: domain-bind via API PATCH is supported for applications only (resource %s has kind %q); for Compose services, attach Option-A routing via Deploy with ComposeYAML and Domain", resID, kind)
+	}
+	if err := e.doJSON(ctx, http.MethodPatch, "/api/v1/applications/"+url.PathEscape(resID), map[string]any{
+		"domains": routePlan.InternalFQDN,
+	}, nil); err != nil {
+		return deploy.OperationResult{}, err
+	}
+	return deploy.OperationResult{
+		Engine:          "coolify",
+		ContractVersion: deploy.ContractVersion,
+		Action:          "domain-bind",
+		ProjectID:       e.projectUUID,
+		ResourceID:      resID,
+		Status:          "bound",
+		ApprovalClass:   dec.ApprovalClass,
+		GovernanceRef:   dec.GovernanceRef,
+		InternalFQDN:    routePlan.InternalFQDN,
+		PublicHostname:  routePlan.Hostname,
+		RouteYAML:       routePlan.RouteYAML,
+		Detail:          fmt.Sprintf("bound %s via Option-A Kit-Traefik + cookie-scrubber (Coolify internal FQDN %s)", routePlan.Hostname, routePlan.InternalFQDN),
+	}, nil
 }

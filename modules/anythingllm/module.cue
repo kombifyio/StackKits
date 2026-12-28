@@ -130,10 +130,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-anythingllm-runtime"
 	workloadRef:    "ai"
 	alternativeRef: "anythingllm"
-	release:        "1.16.2"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "anythingllm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "ai"
 		targetPort:        3001
@@ -148,9 +151,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"session-key": purpose: "Custody secret slot session-key for anythingllm"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "anythingllm", volumeRef: "storage"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

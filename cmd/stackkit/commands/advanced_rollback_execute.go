@@ -26,6 +26,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/terramatehost"
 	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
+	"github.com/kombifyio/stackkits/internal/tofu"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"github.com/spf13/cobra"
 )
@@ -251,9 +252,25 @@ func (rollback *coordinatedRollback) phases(
 		// The per-stack convergence runs in process after the checkpoint
 		// generation exists and before the joined apply, so an interrupted
 		// run resumes it here and skips the stacks that already converged.
-		// The release being restored stages its own stackkit-server.
+		// The release being restored stages its own stackkit-server and
+		// verified provider mirror.
+		targetMirror, hasTargetMirror, mirrorErr := upgradelifecycle.ReleaseProviderMirrorFor(binary)
+		if mirrorErr != nil {
+			return fmt.Errorf("resolve rollback provider mirror: %w", mirrorErr)
+		}
+		currentMirror, hasCurrentMirror := tofu.PackagedProvidersDir()
+		if !hasTargetMirror && hasCurrentMirror {
+			targetMirror = currentMirror
+		}
+		request.TargetProviderMirror = targetMirror
+		if hasCurrentMirror {
+			request.CurrentProviderMirror = currentMirror
+		}
+		request.DestroyProviderMirror = func(ctx context.Context, runtimeRoot string) (string, error) {
+			return (upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}).ResolveDestroyRootProviderMirror(ctx, rollback.workspace, snapshot.ID, runtimeRoot)
+		}
 		request.RecreateRoots = func(ctx context.Context, admission *opentofu.GenericRestoreAdmission, roots []string) error {
-			return (upgradelifecycle.ExecutorStateStore{}).PrepareRollbackRecreatedRoots(ctx, rollback.workspace, snapshot.ID, roots, admission)
+			return (upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}).PrepareRollbackRecreatedRoots(ctx, rollback.workspace, snapshot.ID, roots, admission)
 		}
 		request.Native = advancedRollbackNativeSteps{
 			workspace: rollback.workspace, executable: binary, artifacts: rollback.custody.Artifacts,
@@ -371,7 +388,8 @@ func executeAdvancedRollback(
 		rolloutFailure(advancedRollbackRolloutPrefix+"resolve-target", err)
 		return report, err
 	}
-	custody, err := (upgradelifecycle.ExecutorStateStore{}).LoadRollbackCustody(workspace, snapshotID)
+	custodyStore := upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}
+	custody, err := custodyStore.LoadRollbackCustody(workspace, snapshotID)
 	if err != nil {
 		rolloutFailure(advancedRollbackRolloutPrefix+"resolve-target", err)
 		return report, err
@@ -429,6 +447,22 @@ func executeAdvancedRollback(
 		return report, err
 	}
 	defer rollback.admission.Close()
+	// Run the read-only provider, recreated-root, and destroyed-root preflights
+	// before opening/reopening the lifecycle mutation, copying replaced inputs,
+	// or writing a journal, on both fresh and resumed standalone rollbacks.
+	preflightOpID := "preflight-new"
+	if resume {
+		preflightOpID = active.OperationID
+	}
+	if err := preflightCoordinatedRollback(ctx, custodyStore, advancedrollback.Request{
+		WorkspaceRoot: workspace, TargetSnapshotID: snapshotID,
+		LifecycleOperationID: preflightOpID,
+		Current:              currentStacks,
+		Target:               advancedRollbackStacks(target),
+		TargetRoots:          advancedRollbackTargetRoots(custody),
+	}); err != nil {
+		return report, err
+	}
 	var session publicUpgradeLifecycleSession
 	if resume {
 		recovered, record, openErr := openSettledPublicUpgradeRecovery(ctx, workspace, active.OperationID)
@@ -451,16 +485,6 @@ func executeAdvancedRollback(
 			rollback.report.ChangeSetID = journal.ChangeSetID
 		}
 	} else {
-		current := *rollback.current
-		// The plan is computed once without writing before the lifecycle
-		// mutation begins, so an unplannable workspace fails before it can
-		// leave an active mutation behind.
-		if _, planErr := advancedrollback.Plan(advancedrollback.Request{
-			WorkspaceRoot: workspace, Current: advancedRollbackStacks(current),
-			Target: advancedRollbackStacks(target), TargetRoots: advancedRollbackTargetRoots(custody),
-		}); planErr != nil {
-			return report, planErr
-		}
 		rollback.rollbackID = lifecyclemutation.CoordinatedRollbackOperationPrefix + strings.TrimPrefix(snapshotID, "sha256:")[:16] + "-" +
 			strings.ToLower(request.now.Format("20060102t150405z"))
 		if err := release.withExecutable(ctx, func(string) error { return nil }); err != nil {
@@ -603,10 +627,8 @@ func rollbackAdvancedChangeSetCoordinated(
 	}
 	ctx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
-	if err := removePublicUpgradeCommittedSuccess(control, checkpoint.OperationID); err != nil {
-		return &report, fmt.Errorf("remove stale upgrade success authority before rollback: %w", err)
-	}
-	custody, err := (upgradelifecycle.ExecutorStateStore{}).LoadRollbackCustody(workspace, checkpoint.ExecutorStateSnapshotID)
+	custodyStore := upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}
+	custody, err := custodyStore.LoadRollbackCustody(workspace, checkpoint.ExecutorStateSnapshotID)
 	if err != nil {
 		return &report, err
 	}
@@ -618,6 +640,20 @@ func rollbackAdvancedChangeSetCoordinated(
 	current, err := terramatehost.PlanFromArtifacts(verified.candidate.Artifacts(), binding.SiteRef, binding.NodeRef)
 	if err != nil {
 		return &report, err
+	}
+	// Run read-only provider and recreated-root preflights before removing any
+	// stale success authority or writing rollback state.
+	if err := preflightCoordinatedRollback(ctx, custodyStore, advancedrollback.Request{
+		WorkspaceRoot: workspace, TargetSnapshotID: checkpoint.ExecutorStateSnapshotID,
+		LifecycleOperationID: mutation.Record().OperationID,
+		Current:              advancedRollbackStacks(current),
+		Target:               advancedRollbackStacks(target),
+		TargetRoots:          advancedRollbackTargetRoots(custody),
+	}); err != nil {
+		return &report, err
+	}
+	if err := removePublicUpgradeCommittedSuccess(control, checkpoint.OperationID); err != nil {
+		return &report, fmt.Errorf("remove stale upgrade success authority before rollback: %w", err)
 	}
 	rollback := &coordinatedRollback{
 		workspace: workspace, session: mutation, release: release, custody: custody,
@@ -919,4 +955,60 @@ func currentGenericRuntimePlan(workspace, specPath string) (generationartifact.V
 		return generationartifact.VerifiedPlan{}, err
 	}
 	return plan, nil
+}
+
+// preflightCoordinatedRollback verifies offline provider availability and any
+// pending recreated roots read-only BEFORE the rollback mutates journals,
+// lifecycle state, outbound grants, or workspace files.
+func preflightCoordinatedRollback(
+	ctx context.Context,
+	store upgradelifecycle.ExecutorStateStore,
+	request advancedrollback.Request,
+) error {
+	if err := store.VerifyRollbackProviderAvailability(ctx, request.WorkspaceRoot, request.TargetSnapshotID); err != nil {
+		return err
+	}
+	existing, found, err := advancedrollback.LoadJournal(request.WorkspaceRoot, request.TargetSnapshotID)
+	if err != nil {
+		return err
+	}
+	var steps []advancedrollback.Step
+	var results map[string]advancedrollback.StepResult
+	if found && ((existing.InProgress() && request.LifecycleOperationID == "") ||
+		(existing.LifecycleOperationID == request.LifecycleOperationID && request.LifecycleOperationID != "")) {
+		steps, results = existing.Steps, existing.Results
+	} else if len(request.Current) > 0 {
+		steps, err = advancedrollback.Plan(request)
+		if err != nil {
+			return err
+		}
+	}
+	if err := store.PreflightRollbackRecreatedRoots(
+		ctx, request.WorkspaceRoot, request.TargetSnapshotID, pendingActionRootsFromSteps(steps, results, advancedrollback.ActionRecreated),
+	); err != nil {
+		return err
+	}
+	return store.PreflightDestroyRoots(
+		ctx, request.WorkspaceRoot, request.TargetSnapshotID, pendingActionRootsFromSteps(steps, results, advancedrollback.ActionDestroyed),
+	)
+}
+
+func pendingActionRootsFromSteps(steps []advancedrollback.Step, results map[string]advancedrollback.StepResult, action string) []string {
+	var pending []string
+	for _, step := range steps {
+		if step.Action != action {
+			continue
+		}
+		if results != nil {
+			prev := results[step.RuntimeRoot]
+			if prev.Status == advancedrollback.StackConverged || prev.Status == advancedrollback.StackSkipped {
+				continue
+			}
+			if action == advancedrollback.ActionRecreated && prev.FilesRestored {
+				continue
+			}
+		}
+		pending = append(pending, step.RuntimeRoot)
+	}
+	return pending
 }

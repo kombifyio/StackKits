@@ -1,0 +1,4676 @@
+{
+  "schemaVersion": "stackkits-fit-evidence/v1",
+  "profiles": [
+    {
+      "moduleId": "stackkits-adguard-home-runtime",
+      "computeProfile": "high",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-adguard-home-runtime/high.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "network-active",
+          "memoryMiB": 29.55,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "network-idle",
+          "memoryMiB": 28.3,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": []
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-adguard-home-runtime",
+      "computeProfile": "low",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-adguard-home-runtime/low.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "network-active",
+          "memoryMiB": 29.33,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "network-idle",
+          "memoryMiB": 27.83,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": []
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-adguard-home-runtime",
+      "computeProfile": "standard",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-adguard-home-runtime/standard.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "network-active",
+          "memoryMiB": 29.4,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "network-idle",
+          "memoryMiB": 27.78,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": []
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-cloudreve-runtime",
+      "computeProfile": "low",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-cloudreve-runtime/low.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 107.2,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 131.2,
+          "cpuPercent": 0.06,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 128.2,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 128,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 106.2,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.7,
+          "cpuPercent": 0.66,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 127.2,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104.1,
+          "cpuPercent": 0.07,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 128.4,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105.7,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 129,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 126.2,
+          "cpuPercent": 0.6,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105.7,
+          "cpuPercent": 0.78,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105.7,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 126.5,
+          "cpuPercent": 0.61,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 130.3,
+          "cpuPercent": 0.06,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 106.7,
+          "cpuPercent": 0.04,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 106.6,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 107.1,
+          "cpuPercent": 0.59,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 155.7,
+          "cpuPercent": 0.07,
+          "observations": 5,
+          "releases": [
+            "v0.53.10"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 151.8,
+          "cpuPercent": 0.14,
+          "observations": 3,
+          "releases": [
+            "v0.54.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 109.2,
+          "cpuPercent": 0.07,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 136.2,
+          "cpuPercent": 0.06,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 134.6,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 133.7,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.5,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 105.9,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 133.5,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.5,
+          "cpuPercent": 0.62,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.5,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 134.4,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.1,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 134.7,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 132.6,
+          "cpuPercent": 0.63,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107.9,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.1,
+          "cpuPercent": 0.11,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 109.1,
+          "cpuPercent": 0.07,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 133.2,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 135.4,
+          "cpuPercent": 0.26,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 109.8,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.8,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.6,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 109.6,
+          "cpuPercent": 0.35,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 136.2,
+          "cpuPercent": 0.31,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 134.6,
+          "cpuPercent": 0.34,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 133.4,
+          "cpuPercent": 0.34,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.9,
+          "cpuPercent": 0.4,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.33,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 133.4,
+          "cpuPercent": 0.37,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.9,
+          "cpuPercent": 0.36,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.9,
+          "cpuPercent": 0.33,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 134.6,
+          "cpuPercent": 0.21,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.5,
+          "cpuPercent": 0.32,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 135.6,
+          "cpuPercent": 0.34,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 132.6,
+          "cpuPercent": 0.37,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.4,
+          "cpuPercent": 0.31,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.5,
+          "cpuPercent": 0.48,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.9,
+          "cpuPercent": 0.34,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 133.4,
+          "cpuPercent": 0.33,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 135.8,
+          "cpuPercent": 0.36,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 109.4,
+          "cpuPercent": 0.31,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 109.2,
+          "cpuPercent": 0.44,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 109.6,
+          "cpuPercent": 0.43,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-cloudreve-runtime",
+      "computeProfile": "standard",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-cloudreve-runtime/standard.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104,
+          "cpuPercent": 0.09,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.6,
+          "cpuPercent": 0.07,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105,
+          "cpuPercent": 0.08,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.8,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104,
+          "cpuPercent": 0.57,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104,
+          "cpuPercent": 0.08,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.1,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.8,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104.5,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105.4,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.2,
+          "cpuPercent": 0.09,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.9,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104.5,
+          "cpuPercent": 0.08,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.7,
+          "cpuPercent": 0.08,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.6,
+          "cpuPercent": 0.57,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.7,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.9,
+          "cpuPercent": 0.62,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104.2,
+          "cpuPercent": 0.06,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 103.6,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 104,
+          "cpuPercent": 0.59,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 105.6,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 105.5,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.5,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107.8,
+          "cpuPercent": 0.06,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.1,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 105.8,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107,
+          "cpuPercent": 0.58,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 108.7,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106,
+          "cpuPercent": 0.09,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 105.5,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.4,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107.3,
+          "cpuPercent": 0.6,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.7,
+          "cpuPercent": 0.66,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107,
+          "cpuPercent": 0.61,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.9,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107.1,
+          "cpuPercent": 0.57,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.5,
+          "cpuPercent": 0.62,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 107.8,
+          "cpuPercent": 0.6,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.6,
+          "cpuPercent": 0.09,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.2,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.2,
+          "cpuPercent": 0.12,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.2,
+          "cpuPercent": 0.16,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.8,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.4,
+          "cpuPercent": 0.06,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 105.7,
+          "cpuPercent": 0.03,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.3,
+          "cpuPercent": 0.15,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.3,
+          "cpuPercent": 0.68,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.3,
+          "cpuPercent": 0.08,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 105.9,
+          "cpuPercent": 0.07,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.8,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.7,
+          "cpuPercent": 0.16,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.4,
+          "cpuPercent": 0.09,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.2,
+          "cpuPercent": 0.08,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.5,
+          "cpuPercent": 0.13,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.5,
+          "cpuPercent": 0.12,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.5,
+          "cpuPercent": 0.08,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 106.3,
+          "cpuPercent": 0.11,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 107.3,
+          "cpuPercent": 0.09,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 108.9,
+          "cpuPercent": 0.06,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-immich-lite-runtime",
+      "computeProfile": "low",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-immich-lite-runtime/low.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 980.27,
+          "cpuPercent": 4.28,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 976.18,
+          "cpuPercent": 2.76,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1120.14,
+          "cpuPercent": 1.15,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 945,
+          "cpuPercent": 1.36,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 935.68,
+          "cpuPercent": 1.33,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 969.49,
+          "cpuPercent": 0.81,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 939.9,
+          "cpuPercent": 0.41,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 978.77,
+          "cpuPercent": 2.08,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 996.15,
+          "cpuPercent": 0.67,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 931.25,
+          "cpuPercent": 1.7,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 986,
+          "cpuPercent": 1.38,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1112.72,
+          "cpuPercent": 0.37,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1031.53,
+          "cpuPercent": 3.79,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 969.49,
+          "cpuPercent": 3.42,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 970.05,
+          "cpuPercent": 0.51,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 996.95,
+          "cpuPercent": 1.09,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 892.82,
+          "cpuPercent": 2.21,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1068.77,
+          "cpuPercent": 0.84,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1012.31,
+          "cpuPercent": 4.09,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1008.61,
+          "cpuPercent": 2.68,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 953.96,
+          "cpuPercent": 0.84,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 980.66,
+          "cpuPercent": 0.92,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 982.17,
+          "cpuPercent": 4.5,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1123.32,
+          "cpuPercent": 0.44,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 928.78,
+          "cpuPercent": 2.65,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 937.49,
+          "cpuPercent": 1.77,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 971.73,
+          "cpuPercent": 2.51,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 918.48,
+          "cpuPercent": 0.63,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 981.59,
+          "cpuPercent": 2.7,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 982.9,
+          "cpuPercent": 0.31,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 934.92,
+          "cpuPercent": 0.65,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 989.19,
+          "cpuPercent": 0.63,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1116.54,
+          "cpuPercent": 0.72,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1010.91,
+          "cpuPercent": 4.04,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 972.55,
+          "cpuPercent": 2.85,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 955.88,
+          "cpuPercent": 0.34,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 996.96,
+          "cpuPercent": 2.14,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 895.12,
+          "cpuPercent": 2.49,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1071.17,
+          "cpuPercent": 0.45,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1013.8,
+          "cpuPercent": 2.63,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 990.35,
+          "cpuPercent": 1.89,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 937.56,
+          "cpuPercent": 4.38,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 979.44,
+          "cpuPercent": 0.73,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 977.38,
+          "cpuPercent": 4.24,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1120.41,
+          "cpuPercent": 0.21,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 925.68,
+          "cpuPercent": 2.47,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 935.3,
+          "cpuPercent": 1.55,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 969.96,
+          "cpuPercent": 2.44,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 915.38,
+          "cpuPercent": 5.41,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 979.01,
+          "cpuPercent": 1.65,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 979.31,
+          "cpuPercent": 2.42,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 931.37,
+          "cpuPercent": 0.25,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 986.1,
+          "cpuPercent": 0.68,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1113.93,
+          "cpuPercent": 3.63,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1010.34,
+          "cpuPercent": 3.94,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 970.38,
+          "cpuPercent": 3.46,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 954.77,
+          "cpuPercent": 0.19,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 997,
+          "cpuPercent": 1.66,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 894.22,
+          "cpuPercent": 0.59,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1069.07,
+          "cpuPercent": 1.14,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1012.26,
+          "cpuPercent": 0.63,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1006.47,
+          "cpuPercent": 3.81,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 934.96,
+          "cpuPercent": 0.63,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-immich-runtime",
+      "computeProfile": "standard",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-immich-runtime/standard.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1440.5,
+          "cpuPercent": 26.75,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1160.31,
+          "cpuPercent": 25.82,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1425.38,
+          "cpuPercent": 31.65,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1185.85,
+          "cpuPercent": 23.95,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1397.41,
+          "cpuPercent": 27.98,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1407.59,
+          "cpuPercent": 26.61,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1377.86,
+          "cpuPercent": 0.73,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1156.09,
+          "cpuPercent": 25.09,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1451.33,
+          "cpuPercent": 26.11,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1181.08,
+          "cpuPercent": 25.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1471.8,
+          "cpuPercent": 28.29,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1410.29,
+          "cpuPercent": 0.72,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1416.09,
+          "cpuPercent": 29.75,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1414.3,
+          "cpuPercent": 27.68,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1422.07,
+          "cpuPercent": 26.05,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1212.2,
+          "cpuPercent": 4.8,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1427.98,
+          "cpuPercent": 5.07,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1368.64,
+          "cpuPercent": 31.78,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1504.17,
+          "cpuPercent": 27.62,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1372.27,
+          "cpuPercent": 28.82,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1352.21,
+          "cpuPercent": 25.44,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1417.56,
+          "cpuPercent": 26.23,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1313.7,
+          "cpuPercent": 28.11,
+          "observations": 3,
+          "releases": [
+            "v0.53.10"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 1287.86,
+          "cpuPercent": 13.94,
+          "observations": 3,
+          "releases": [
+            "v0.54.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2352.25,
+          "cpuPercent": 27.06,
+          "observations": 2,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1189.03,
+          "cpuPercent": 24.25,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2422.5,
+          "cpuPercent": 27.67,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1212.18,
+          "cpuPercent": 25.66,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2370.83,
+          "cpuPercent": 25.82,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2384.73,
+          "cpuPercent": 27.57,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2303.03,
+          "cpuPercent": 29.86,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1182.7,
+          "cpuPercent": 27.44,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2330.6,
+          "cpuPercent": 26.5,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1209.22,
+          "cpuPercent": 25.81,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2428.59,
+          "cpuPercent": 28.35,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2384.79,
+          "cpuPercent": 1.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2341.69,
+          "cpuPercent": 31.15,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2387.16,
+          "cpuPercent": 32.6,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2386.76,
+          "cpuPercent": 29.73,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 1240.39,
+          "cpuPercent": 0.55,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2402.86,
+          "cpuPercent": 28.34,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2296.82,
+          "cpuPercent": 33.61,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2443.08,
+          "cpuPercent": 27.06,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2308.85,
+          "cpuPercent": 27.41,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2280.1,
+          "cpuPercent": 34.34,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 2367.9,
+          "cpuPercent": 27.73,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2456.65,
+          "cpuPercent": 68.66,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1164.69,
+          "cpuPercent": 1.78,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2662.72,
+          "cpuPercent": 48.76,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1188.72,
+          "cpuPercent": 2.36,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2440.43,
+          "cpuPercent": 57.18,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2388.35,
+          "cpuPercent": 81.59,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2916.93,
+          "cpuPercent": 83.35,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1160.04,
+          "cpuPercent": 3.92,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2388.75,
+          "cpuPercent": 66.84,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1208.48,
+          "cpuPercent": 0.29,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2472.46,
+          "cpuPercent": 26.91,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2429.29,
+          "cpuPercent": 5.47,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2371.97,
+          "cpuPercent": 16.5,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2403.54,
+          "cpuPercent": 35.84,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2778.06,
+          "cpuPercent": 102.94,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 1240.33,
+          "cpuPercent": 24.85,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2435.32,
+          "cpuPercent": 30.09,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2468.59,
+          "cpuPercent": 100.43,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2904.56,
+          "cpuPercent": 114.5,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2633.66,
+          "cpuPercent": 99.95,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2294.41,
+          "cpuPercent": 25.65,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 2396.99,
+          "cpuPercent": 61.66,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-jellyfin-runtime",
+      "computeProfile": "standard",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-jellyfin-runtime/standard.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 291.8,
+          "cpuPercent": 0.02,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 289.3,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 280.6,
+          "cpuPercent": 7.66,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 205.8,
+          "cpuPercent": 0.14,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 251,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 272.1,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 254.8,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 218.9,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 288.9,
+          "cpuPercent": 0.12,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 223.5,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 214.2,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 230,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 276,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 288.9,
+          "cpuPercent": 11.69,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 276.1,
+          "cpuPercent": 6.5,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 289.2,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 301.9,
+          "cpuPercent": 0.01,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 247.4,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 315.2,
+          "cpuPercent": 5.8,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 250.8,
+          "cpuPercent": 3.93,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 212.4,
+          "cpuPercent": 2.94,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 229.9,
+          "cpuPercent": 7.51,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 284.4,
+          "cpuPercent": 0.09,
+          "observations": 2,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 291.3,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 281.8,
+          "cpuPercent": 0.09,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 202.7,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 252.3,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 269.1,
+          "cpuPercent": 7.12,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 249,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 215.5,
+          "cpuPercent": 0.03,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 284.7,
+          "cpuPercent": 6,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 227.1,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 214.4,
+          "cpuPercent": 0.18,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 230.7,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 272.8,
+          "cpuPercent": 0.12,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 288.9,
+          "cpuPercent": 7.89,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 264,
+          "cpuPercent": 0.22,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 288.4,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 293.3,
+          "cpuPercent": 0.01,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 248.8,
+          "cpuPercent": 0.04,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 307.3,
+          "cpuPercent": 0.2,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 248.2,
+          "cpuPercent": 0.24,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 215.9,
+          "cpuPercent": 0.02,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 227.7,
+          "cpuPercent": 0.08,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 287.4,
+          "cpuPercent": 0.05,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 286.5,
+          "cpuPercent": 0.2,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 283.8,
+          "cpuPercent": 13.16,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 201.2,
+          "cpuPercent": 1,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 246.6,
+          "cpuPercent": 0.1,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 269.6,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 252.1,
+          "cpuPercent": 0.03,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 216.8,
+          "cpuPercent": 1.07,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 283.1,
+          "cpuPercent": 0.05,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 227.4,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 211,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 225.8,
+          "cpuPercent": 0.03,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 274.3,
+          "cpuPercent": 0.05,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 286.8,
+          "cpuPercent": 3.04,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 274.4,
+          "cpuPercent": 0.02,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 289.4,
+          "cpuPercent": 12.52,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 293.8,
+          "cpuPercent": 0.03,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 244.1,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 314.2,
+          "cpuPercent": 0.03,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 250.8,
+          "cpuPercent": 0.02,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 212.3,
+          "cpuPercent": 0.03,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 227,
+          "cpuPercent": 0.35,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-vaultwarden-runtime",
+      "computeProfile": "low",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-vaultwarden-runtime/low.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 7.62,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.95,
+          "cpuPercent": 0.01,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.97,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 7.61,
+          "cpuPercent": 2.39,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.07,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.87,
+          "cpuPercent": 2.17,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 7.59,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 10.46,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.97,
+          "cpuPercent": 2.2,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.67,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 12.59,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.91,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.89,
+          "cpuPercent": 0,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.06,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 15.99,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.51,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 9.62,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.05,
+          "cpuPercent": 0,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.37,
+          "cpuPercent": 0.09,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 11.32,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 7.64,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 7.57,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.16,
+          "cpuPercent": 2.2,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.18,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 7.93,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.25,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.07,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 7.88,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 10.43,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.23,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 15.89,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 12.95,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.13,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.28,
+          "cpuPercent": 0.01,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.22,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.14,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.88,
+          "cpuPercent": 2.36,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 9.75,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.24,
+          "cpuPercent": 0,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.62,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 11.37,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 7.71,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 7.39,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": []
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.81,
+          "cpuPercent": 0.03,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.8,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 7.38,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.88,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.81,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 7.43,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 10.46,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.85,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.54,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 12.61,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.9,
+          "cpuPercent": 1.92,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.78,
+          "cpuPercent": 2.08,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.93,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.89,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.52,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 9.6,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.14,
+          "cpuPercent": 0,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.41,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 11.32,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 7.46,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    },
+    {
+      "moduleId": "stackkits-vaultwarden-runtime",
+      "computeProfile": "standard",
+      "evidenceRef": "docs/data/resource-evidence/stackkits-vaultwarden-runtime/standard.json",
+      "peaks": [
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 20.65,
+          "cpuPercent": 2.18,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.18,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.17,
+          "cpuPercent": 0.14,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.08,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.33,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 12.91,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 26.76,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.66,
+          "cpuPercent": 2.19,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.93,
+          "cpuPercent": 0.13,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 11.93,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 18.09,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 18.93,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 18.78,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 23.21,
+          "cpuPercent": 0.05,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 18.78,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 12.04,
+          "cpuPercent": 2.14,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 11.74,
+          "cpuPercent": 2.08,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 9.64,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 24.9,
+          "cpuPercent": 0.01,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 16.86,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 9.96,
+          "cpuPercent": 0.09,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-apply-idle",
+          "memoryMiB": 11.99,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 18.93,
+          "cpuPercent": 0.17,
+          "observations": 2,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.32,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.37,
+          "cpuPercent": 2.26,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.33,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.42,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 15.37,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 15.87,
+          "cpuPercent": 0.01,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.82,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 17.21,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 12.04,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.09,
+          "cpuPercent": 0.2,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.89,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 19.23,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 24.08,
+          "cpuPercent": 2.29,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.79,
+          "cpuPercent": 2.29,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 12.29,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 13.52,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 12.02,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 16.77,
+          "cpuPercent": 2.33,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 17.03,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 12.12,
+          "cpuPercent": 2.45,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "after-setup-idle",
+          "memoryMiB": 14.16,
+          "cpuPercent": 0.01,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 20.51,
+          "cpuPercent": 0,
+          "observations": 3,
+          "releases": [
+            "v0.48.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.18,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.06,
+          "cpuPercent": 0,
+          "observations": 3,
+          "releases": [
+            "v0.48.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 15.99,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.29,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 13.09,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 26.57,
+          "cpuPercent": 0.03,
+          "observations": 1,
+          "releases": [
+            "v0.48.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.54,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.48.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.89,
+          "cpuPercent": 0.1,
+          "observations": 2,
+          "releases": [
+            "v0.48.9"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 11.83,
+          "cpuPercent": 0.02,
+          "observations": 1,
+          "releases": [
+            "v0.49.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 17.92,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 18.79,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 19.12,
+          "cpuPercent": 0.23,
+          "observations": 1,
+          "releases": [
+            "v0.49.3"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 23.08,
+          "cpuPercent": 0,
+          "observations": 6,
+          "releases": [
+            "v0.49.4"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 18.78,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.5"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 12.07,
+          "cpuPercent": 0,
+          "observations": 1,
+          "releases": [
+            "v0.49.6"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 12.04,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.49.7"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 9.85,
+          "cpuPercent": 0.16,
+          "observations": 1,
+          "releases": [
+            "v0.49.8"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 24.7,
+          "cpuPercent": 2.12,
+          "observations": 3,
+          "releases": [
+            "v0.50.0"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 16.83,
+          "cpuPercent": 0.58,
+          "observations": 2,
+          "releases": [
+            "v0.50.1"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 11.99,
+          "cpuPercent": 0,
+          "observations": 2,
+          "releases": [
+            "v0.50.2"
+          ]
+        },
+        {
+          "architecture": "amd64",
+          "phase": "setup-active",
+          "memoryMiB": 11.96,
+          "cpuPercent": 0.12,
+          "observations": 2,
+          "releases": [
+            "v0.50.3"
+          ]
+        }
+      ]
+    }
+  ],
+  "configurations": []
+}

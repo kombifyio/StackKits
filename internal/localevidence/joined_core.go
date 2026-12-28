@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"go.step.sm/crypto/pemutil"
 )
 
@@ -141,6 +142,27 @@ func validJoinedCoreLANAddress(value string) bool {
 func JoinedCoreActive(workspaceRoot string) bool {
 	_, err := LoadJoinedCore(workspaceRoot)
 	return !errors.Is(err, ErrJoinedCoreMissing)
+}
+
+// RequireJoinedCoreForLocalChildZone refuses an independent apply on a
+// local-only child zone (<child>.lab.home): a child zone below lab.home exists
+// only for a server joined to the lab.home Authority, never as a second
+// independent Pocket ID issuer.
+func RequireJoinedCoreForLocalChildZone(workspaceRoot, domain string) error {
+	if !resolvedplan.IsLocalOnlyChildZone(domain) {
+		return nil
+	}
+	joined, err := LoadJoinedCore(workspaceRoot)
+	if err != nil {
+		return fmt.Errorf("localevidence: local-only child zone %s must join the lab.home Authority before its first apply (refusing a second independent issuer): %w", domain, err)
+	}
+	if _, err := LoadJoinedTinyAuthPocketIDBinding(workspaceRoot); err != nil {
+		return fmt.Errorf("localevidence: local-only child zone %s has no Authority Pocket ID client binding yet (bind the client before first apply): %w", domain, err)
+	}
+	if strings.TrimSpace(joined.AuthoritySiteRef) == "" || strings.TrimSpace(joined.AuthorityOwnerSubject) == "" || strings.TrimSpace(joined.AuthorityIdentityHost) == "" {
+		return fmt.Errorf("localevidence: local-only child zone %s has an incomplete Authority binding", domain)
+	}
+	return nil
 }
 
 // ReplayBasementRuntimeRewrites finishes a joined-core or homelab-zone

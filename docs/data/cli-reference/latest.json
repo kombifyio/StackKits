@@ -4016,9 +4016,55 @@
       "examples": [],
       "flags": [],
       "subcommands": [
+        "stackkit blueprint accept",
         "stackkit blueprint export",
+        "stackkit blueprint preview",
+        "stackkit blueprint profile",
         "stackkit blueprint validate"
       ]
+    },
+    {
+      "path": "stackkit blueprint accept",
+      "name": "accept",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint accept <file> [flags]",
+      "short": "Save the previewed choices as this home's desired configuration",
+      "description": "Compute the preview again and save its StackSpec only when the approval digest still matches. Any change to the blueprint, binding, StackSpec, plan, policy, catalog or measured nodes makes the approval stale, and nothing is written. If saving was interrupted, repeat the same command with the original approval. Preview again if any input changed. The command installs nothing. On an existing home, run stackkit secrets materialize locally before generate and plan. Review the plan before applying.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint accept family-blueprint.json --binding binding.json --inventory inventory.yaml --approval sha256:..."
+        }
+      ],
+      "flags": [
+        {
+          "name": "approval",
+          "type": "string",
+          "description": "Approval digest of the preview you accept (required)",
+          "required": true
+        },
+        {
+          "name": "binding",
+          "type": "string",
+          "description": "Local DeploymentBinding JSON file (required)",
+          "required": true
+        },
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "Observed Inventory; defaults to the one this home retains",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit blueprint export",
@@ -4036,6 +4082,75 @@
         }
       ],
       "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint preview",
+      "name": "preview",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint preview <file> [flags]",
+      "short": "Show what a blueprint would change on this home",
+      "description": "Bind the portable choices to the local kit, nodes and storage, resolve the native plan and check it against the measured nodes. The report names the status, node and repairs of every choice, each wider access that needs your consent and the exact StackSpec changes. On a home that accepted a blueprint before, it compares the accepted version, your own changes and the new version, and names who decided each value. The command writes nothing. A ready preview carries the approval digest for stackkit blueprint accept.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint preview family-blueprint.json --binding binding.json --inventory inventory.yaml --json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "binding",
+          "type": "string",
+          "description": "Local DeploymentBinding JSON file (required)",
+          "required": true
+        },
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "Observed Inventory; defaults to the one this home retains",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint profile",
+      "name": "profile",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint profile [id] [flags]",
+      "short": "List released profiles or write one as a portable StackBlueprint",
+      "description": "List the profiles of this StackKits release as JSON. With an ID, write the application choices of that profile. Optional applications require --with. Preview the file for the receiving home before accepting it.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint profile\nstackkit blueprint profile family --with photos-kiosk --setup-level clean > family.json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "setup-level",
+          "type": "string",
+          "default": "identity",
+          "description": "Requested setup level (clean, identity or tailored)",
+          "required": false
+        },
+        {
+          "name": "with",
+          "type": "stringArray",
+          "description": "Optional workload of this profile to include (repeatable)",
+          "required": false
+        }
+      ],
       "subcommands": []
     },
     {
@@ -13846,6 +13961,12 @@
           "type": "bool",
           "description": "Approve this Plan-bound application setup",
           "required": false
+        },
+        {
+          "name": "rotate-immich-key",
+          "type": "bool",
+          "description": "Replace the Kiosk or Power Tools key in Immich. This revokes the existing key until the next approved apply delivers its replacement",
+          "required": false
         }
       ],
       "subcommands": [
@@ -14646,7 +14767,7 @@
       "group": "reference",
       "usage": "stackkit use-cases configure <slug> [flags]",
       "short": "Update one selected application's settings and module profiles",
-      "description": "Merge named public settings, secret references and module profiles into one\nselected application. Omitted settings, data, routes, placement, adapter and\nunrelated applications are retained. Application swaps and relocation require\nexplicit migration. Use normal generate/plan/apply, or --output and Advanced\nchange-set dispatch. This command authors intent only.",
+      "description": "Merge named public settings, secret references and module profiles into one\nselected application. Omitted settings, data, routes, placement, adapter and\nunrelated applications are retained. Application swaps and relocation require\nexplicit migration. An application that runs out of memory takes a higher limit\nwith --setting 'memoryLimit.<component-id>=\"4g\"', held at three times the catalog\ndefault; a value at or below the default returns to it. Use normal generate/plan/apply, or --output and Advanced\nchange-set dispatch. This command authors intent only.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -15598,7 +15719,7 @@
       "group": "care",
       "usage": "stackkit user remove <username> [flags]",
       "short": "Remove a household user and everything they hold on this Authority",
-      "description": "Remove one household member with the local removal chain: every device of\nthe member is revoked (with its credentials, VPN add-on peer, sessions and app\ncredentials), the member's account joins the revoked accounts of the\nOwner-signed Home trust and can never enroll again, and then the PocketID user\nis deleted, which ends the member's passkeys and PocketID sessions. The output\nlists each revocation-registry artifact and what the chain did for it.",
+      "description": "Remove one household member with the local removal chain: every device of\nthe member is revoked (with its credentials, VPN add-on peer, sessions and app\ncredentials), any installed Nextcloud account for that subject is disabled so\nactive web, OCS and WebDAV sessions end immediately, the member's account joins\nthe revoked accounts of the Owner-signed Home trust and can never enroll again,\nand then the PocketID user is deleted, which ends the member's passkeys and\nPocketID sessions. The output lists each revocation-registry artifact and what\nthe chain did for it.",
       "runnable": true,
       "examples": [
         {

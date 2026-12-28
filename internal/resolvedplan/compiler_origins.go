@@ -2,10 +2,36 @@ package resolvedplan
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/kombifyio/stackkits/foundation"
 )
+
+var localOnlyChildZonePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.lab\.home$`)
+
+// IsLocalOnlyChildZone reports a single-label child zone directly below
+// lab.home reserved for a local-only joined server. Authority core hosts
+// (id, base, auth, ca) are excluded so a child zone never collides with them.
+func IsLocalOnlyChildZone(domain string) bool {
+	lower := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	if !localOnlyChildZonePattern.MatchString(lower) {
+		return false
+	}
+	switch strings.TrimSuffix(lower, ".lab.home") {
+	case "id", "base", "auth", "ca":
+		return false
+	default:
+		return true
+	}
+}
+
+// IsLocalOnlyZone reports lab.home or an isolated single-label child zone
+// directly below lab.home.
+func IsLocalOnlyZone(domain string) bool {
+	lower := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	return lower == "lab.home" || IsLocalOnlyChildZone(lower)
+}
 
 func buildIdentity(profile *profileView, spec *specView) (map[string]any, error) {
 	domain, err := objectField(spec.network, "spec.network", "domain")
@@ -181,7 +207,8 @@ func ClassifyIdentityOrigin(domainBase, explicitSignInOrigin string) (host, sour
 	managedAddressSuffix := "." + strings.ToLower(ManagedAddressParentDomain)
 	managedSignInSuffix := "." + strings.ToLower(ManagedSignInParentDomain)
 	switch {
-	case lowerHost == "id.lab.home" || lowerHost == "lab.home":
+	case lowerHost == "id.lab.home" || lowerHost == "lab.home" ||
+		(strings.HasPrefix(lowerHost, "id.") && IsLocalOnlyChildZone(strings.TrimPrefix(lowerHost, "id."))):
 		return host, "local-only", "homelab-root"
 	case identityOriginReservedName(lowerHost):
 		return host, "reserved-name", "homelab-root"

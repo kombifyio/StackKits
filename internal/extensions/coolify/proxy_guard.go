@@ -9,16 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Exact pinned Coolify 4.7.5+ runtime and sidecar image coordinates matching
-// foundation/architecture_v2_marketplace.cue and core_stackkit_server.go.
 const (
-	CoolifyPinnedVersion          = "4.7.5"
-	CoolifyPinnedImageRef         = "coollabsio/coolify:4.7.5"
-	CoolifyPinnedImageDigest      = "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee"
-	CoolifyPostgresImageRef       = "postgres:15-alpine"
-	CoolifyPostgresImageDigest    = "sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81"
-	CoolifyRedisImageRef          = "redis:7-alpine"
-	CoolifyRedisImageDigest       = "sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499"
 	CookieScrubberBaseImageRef    = "docker.io/library/alpine:3.24"
 	CookieScrubberBaseImageDigest = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
 	CoolifyProxyImageRef          = "traefik:v3.6.13"

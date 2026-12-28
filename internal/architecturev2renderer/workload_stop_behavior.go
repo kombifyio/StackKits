@@ -13,11 +13,6 @@ var governedStopBehavior = map[string]struct {
 	comfyUIWorkloadModuleID: {component: "comfyui", stopSignal: "SIGINT"},
 	// The entrypoint shell has no signal handlers; the engine's init forwards.
 	anythingLLMWorkloadModuleID: {component: "anythingllm", init: true},
-	// t3 runs as PID 1 and spawns shells and agent CLIs; the engine's init reaps
-	// their orphans and forwards SIGTERM.
-	workbenchHostWorkloadModuleID: {component: "workbench-host", init: true},
-	// opencode serve spawns coding agent subshells; init reaps orphans.
-	opencodeWorkloadModuleID: {component: "opencode", init: true},
 }
 
 // validateStopBehavior admits a stop signal or init only as the exact
@@ -26,8 +21,13 @@ func validateStopBehavior(moduleRef string, component selectedPaaSRuntimeCompone
 	if component.StopSignal == "" && !component.Init {
 		return nil
 	}
+	declared, standard := standardAppModuleComponent(moduleRef, component.ID)
 	rights, ok := governedStopBehavior[moduleRef]
-	if !ok || rights.component != component.ID || rights.stopSignal != component.StopSignal || rights.init != component.Init {
+	admitted := ok && rights.component == component.ID && rights.stopSignal == component.StopSignal && rights.init == component.Init
+	if standard {
+		admitted = component.StopSignal == declared.StopSignal && component.Init == (declared.Init != nil && *declared.Init)
+	}
+	if !admitted {
 		return fail(ErrInvalidPlan, path, "a stop signal or init is admitted only for its governed component")
 	}
 	return nil

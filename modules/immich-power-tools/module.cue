@@ -56,7 +56,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "varun-raj/immich-power-tools"
+			github: repo: "varun-raj/immich-power-tools"
 			registry: image: "ghcr.io/immich-power-tools/immich-power-tools"
 			track: "minor"
 		}
@@ -103,10 +103,32 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-immich-power-tools-runtime"
 	workloadRef:    "photos-tools"
 	alternativeRef: "immich-power-tools"
-	release:        "0.24.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "immich-power-tools"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "identity"
+		setupMode:          "on-demand"
+		setupActionRefs: ["immich-add-on-api-key"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef:        "photos"
+			alternativeRef:     "immich"
+			minFunctionalLevel: "identity"
+		}]
+	}
+	catalog: {
+		displayName:       "ImmichPowerTools"
+		bundleKind:        "ImmichPowerToolsWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "photos-tools"
 		targetPort:        3000
@@ -121,9 +143,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"immich-api-key": purpose:    "Custody secret slot immich-api-key for immich-power-tools"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "immich-power-tools", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

@@ -13,7 +13,37 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "ai"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "Qdrant",
+    "bundleKind": "QdrantWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true
   },
   "route": {
     "serviceRef": "ai-vectors",
@@ -98,5 +128,23 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

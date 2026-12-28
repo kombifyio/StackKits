@@ -123,6 +123,11 @@ func rollbackPublicUpgrade(
 			return nil
 		}
 	} else if mutation.Record().Phase != lifecyclemutation.PhaseRollbackStarted {
+		if err := (upgradelifecycle.ExecutorStateStore{
+			Attestations: newPublicAttestationVerifier(),
+		}).VerifyRollbackProviderAvailability(ctx, workspace, checkpoint.ExecutorStateSnapshotID); err != nil {
+			return err
+		}
 		if err := requirePublicUpgradeReplayRoom(mutation); err != nil {
 			return err
 		}

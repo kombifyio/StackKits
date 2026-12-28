@@ -2,6 +2,7 @@ package generationartifact
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
@@ -99,7 +100,31 @@ func appendApplySecretSource(owner map[string]any, path, sourceKind, sourceRef s
 	return nil
 }
 
+// ImmichAddOnUsesIssuedCredential identifies the only two workloads whose
+// setup can replace an Immich add-on key in the selected runtime.
+func ImmichAddOnUsesIssuedCredential(module string) bool {
+	return module == "stackkits-immich-kiosk-runtime" || module == "stackkits-immich-power-tools-runtime"
+}
+
 func validateApplySecretSourceClosure(requirements []ApplySecretRequirement) error {
+	// Every issued add-on key belongs to one workload and one slot.
+	// An unrelated consumer would gain access to the owner's Photos library.
+	for _, target := range requirements {
+		if !ImmichAddOnUsesIssuedCredential(target.ModuleRef) || target.InputRef != "immich-api-key" {
+			continue
+		}
+		if target.SourceKind != "workload" || target.SourceInputRef != target.InputRef {
+			return fail(ErrInvalidPlan, "resolvedPlan.workloads", "an issued Immich credential needs a workload-owned slot")
+		}
+		for _, other := range requirements {
+			if strings.TrimSpace(other.SecretRef) == strings.TrimSpace(target.SecretRef) &&
+				(other.SourceKind != target.SourceKind || other.SourceRef != target.SourceRef ||
+					other.SourceInputRef != target.SourceInputRef || other.InputRef != target.InputRef ||
+					other.ModuleRef != "" && other.ModuleRef != target.ModuleRef) {
+				return fail(ErrInvalidPlan, "resolvedPlan.workloads."+target.SourceRef+".secretRefs", "an issued Immich credential needs a dedicated slot")
+			}
+		}
+	}
 	for _, source := range requirements {
 		if source.OwnerKind != "capability-intent" && source.OwnerKind != "workload-intent" && source.OwnerKind != "module-intent" && source.OwnerKind != "addon-intent" {
 			continue

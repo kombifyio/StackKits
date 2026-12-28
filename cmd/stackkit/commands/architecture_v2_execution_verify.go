@@ -17,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
+	"github.com/kombifyio/stackkits/internal/stackblueprint"
 	"path/filepath"
 	"strings"
 	"time"
@@ -211,6 +212,12 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 			return stateErr
 		}
 		report.OpenTofuState = openTofuState
+		if !options.verifyOffline && options.httpProbe && options.verifySink != nil &&
+			!architectureV2ModernPlan(persisted) && !architectureV2HTTPProbeFailed(report.Observations) && architectureV2ModernVerifyFailure(report) == nil {
+			if plan, decodeErr := resolvedplan.DecodeCanonicalPlan(persisted.Canonical()); decodeErr == nil {
+				report.BlueprintConfiguration = stackblueprint.VerifiedConfiguration(plan, version)
+			}
+		}
 		if options.verifySink != nil {
 			if err := options.verifySink(report); err != nil {
 				return err
@@ -439,8 +446,8 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	ledger := scopeApplyLedger(options, applyledger.Applied(persisted.ApplyRequirements(), persisted.Binding().PlanHash, result.Summary().AppliedAt))
 	ledger.ApplyResultHash = result.ResultHash()
 	if options.afterApply != nil {
-		ledger.Overall = applyledger.OverallPendingPostApply
-		ledger.Next = &applyledger.Next{Resumable: true, Command: "stackkit apply"}
+		managed := checkpoint.Release != nil || applyDeferFollowUp || strings.TrimSpace(lifecycleJoinOperation) != ""
+		ledger = pendingPostApply(ledger, managed)
 	}
 	ledger, err = storeNewApplyLedger(wd, ledger)
 	if err != nil {

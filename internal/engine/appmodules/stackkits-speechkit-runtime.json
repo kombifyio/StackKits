@@ -12,9 +12,23 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
-  "lifecycle": {
-    "requiredSafetyInit": []
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
   },
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
   "route": {
     "serviceRef": "ai-speech",
     "targetPort": 18080,
@@ -242,5 +256,23 @@
         "hostNetwork": true
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": true,
+    "lanListeners": true,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

@@ -12,13 +12,42 @@
       "minMemory": "128m"
     }
   },
+  "presentation": {
+    "guideUrl": "https://docs.kombify.io/guides/stackkits/use-cases/media",
+    "clients": [
+      {
+        "platform": "android",
+        "kind": "store",
+        "url": "https://play.google.com/store/apps/details?id=com.audiobookshelf.app"
+      },
+      {
+        "platform": "android",
+        "kind": "download",
+        "url": "https://github.com/advplyr/audiobookshelf-app/releases"
+      }
+    ],
+    "vendor": {
+      "name": "Audiobookshelf",
+      "website": "https://www.audiobookshelf.org",
+      "docs": "https://www.audiobookshelf.org/docs/documentation/introduction",
+      "license": "GPL-3.0",
+      "support": [
+        {
+          "kind": "sponsor",
+          "url": "https://github.com/sponsors/advplyr"
+        }
+      ]
+    }
+  },
   "services": [
     {
       "type": "application",
       "required": false,
       "name": "audiobookshelf",
-      "image": "ghcr.io/advplyr/audiobookshelf",
-      "tag": "2.36.1",
+      "imageSource": {
+        "moduleRef": "stackkits-audiobookshelf-runtime",
+        "componentRef": "audiobookshelf"
+      },
       "networks": [
         "media-internal"
       ],

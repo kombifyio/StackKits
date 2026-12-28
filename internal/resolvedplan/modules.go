@@ -139,6 +139,12 @@ func (c *Compiler) resolveSelectedModule(spec *specView, resolved *resolution, m
 		}
 	}
 	rawIntent := spec.modules[moduleID]
+	declaredIntent, _ := rawIntent.(map[string]any)
+	moduleSettings, _ := declaredIntent["settings"].(map[string]any)
+	if keys := memoryLimitKeys(moduleSettings); len(keys) > 0 {
+		return nil, nil, nil, fail(ErrInvalidInput, "spec.modules."+moduleID+".settings."+keys[0],
+			"a memory limit is a setting of the use-case application in spec.workloads")
+	}
 	if workloadID, isWorkload := resolved.workloadByModule[moduleID]; isWorkload {
 		workload := resolved.workloads[workloadID]
 		nodeRefs = intersectStrings(nodeRefs, workload.nodeRefs)

@@ -309,7 +309,7 @@ _architectureV2DevTestEmulatorModules: [{
 	renderUnits: [{
 		id: "dockur-windows", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/dockur-windows/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:0abacc2ef9089e9479062234c03a525121bf3394907269eb899d093841ccbeb8"
+		contractHash: "sha256:1bc34500620bb1fa3fc76b10a95a8a4b15a372ccfe4c85685a6d238e45d97af6"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: []
@@ -374,7 +374,7 @@ _architectureV2DevTestEmulatorModules: [{
 	renderUnits: [{
 		id: "browserless", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/browserless/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:ecb75b24c0445883ea0be803a7d267e15933bf564c1a8e3ab0a01005db260d00"
+		contractHash: "sha256:46d9fe12c37495a6d27f34683262fb5c76a92e94c198e72c4cedd39d1229b664"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: ["token"]

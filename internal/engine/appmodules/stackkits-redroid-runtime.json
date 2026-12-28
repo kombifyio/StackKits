@@ -12,9 +12,21 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
-  "lifecycle": {
-    "requiredSafetyInit": []
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
   },
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
   "servicePort": 5555,
   "secrets": {},
   "configFiles": [],
@@ -79,5 +91,19 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": true,
+    "peerNetworks": [],
+    "persistentBackup": false,
+    "maxExposure": "none",
+    "dataClasses": []
+  }
 }

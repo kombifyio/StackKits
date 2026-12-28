@@ -17,6 +17,8 @@ package step_ca
 
 import "github.com/kombifyio/stackkits/foundation"
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
+
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
 	metadata: {
@@ -96,8 +98,12 @@ Contract: foundation.#ModuleContract & {
 	services: "step-ca": foundation.#ServiceDefinition & {
 		name:     "step-ca"
 		type:     "pki"
-		image:    "smallstep/step-ca"
-		tag:      "latest"
+		image:    _runtimeImages["step-ca"].image
+		tag:      _runtimeImages["step-ca"].tag
+		upstream: {
+			github: {repo: "smallstep/certificates"}
+			track: "minor"
+		}
 		required: false
 		status:   "planned"
 

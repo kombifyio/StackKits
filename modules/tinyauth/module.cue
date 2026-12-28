@@ -10,11 +10,14 @@ package tinyauth
 
 import "github.com/kombifyio/stackkits/foundation"
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
+
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
 	metadata: {
 		name:        "tinyauth"
 		displayName: "TinyAuth"
+		// Module API version. The installed TinyAuth release comes from _runtimeImages.
 		version:     "5.0.7"
 		layer:       "L2-platform-identity"
 		description: "Lightweight authentication proxy with ForwardAuth, passkeys, and OAuth support"
@@ -107,11 +110,10 @@ Contract: foundation.#ModuleContract & {
 	services: tinyauth: foundation.#ServiceDefinition & {
 		name: "tinyauth"
 		type: "auth"
-		// Pin matches base/services.cue and the release pre-pull list.
-		image: "ghcr.io/steveiliop56/tinyauth"
-		tag:   "v5.0.7"
+		image: _runtimeImages["tinyauth"].image
+		tag:   _runtimeImages["tinyauth"].tag
 		upstream: {
-			github: {repo: "steveiliop56/tinyauth"}
+			github: {repo: "tinyauthapp/tinyauth"}
 		}
 		required: true
 		status:   "implemented"

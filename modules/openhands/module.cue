@@ -99,10 +99,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-openhands-runtime"
 	workloadRef:    "ai-harness"
 	alternativeRef: "openhands"
-	release:        "1.24.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "openhands"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "ai-harness"
 		targetPort:        8000
@@ -114,10 +117,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "openhands", volumeRef: "settings"},
-			{componentRef: "openhands", volumeRef: "workspace"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

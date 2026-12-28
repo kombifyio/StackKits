@@ -97,11 +97,13 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			if zoneKind != "" && zoneKind != stackspecintent.AddressZoneLocalOnly {
 				return errors.New(installer.Msg(lang, "init_conflict_local_only_zone", zoneKind))
 			}
-			if requestedDomain != "" && !strings.EqualFold(strings.Trim(requestedDomain, "."), stackspecintent.LocalOnlyCanonicalZone) {
+			if requestedDomain != "" && !resolvedplan.IsLocalOnlyZone(requestedDomain) {
 				return errors.New(installer.Msg(lang, "init_conflict_local_only_domain", requestedDomain))
 			}
 			zoneKind = stackspecintent.AddressZoneLocalOnly
-			requestedDomain = stackspecintent.LocalOnlyCanonicalZone
+			if requestedDomain == "" {
+				requestedDomain = stackspecintent.LocalOnlyCanonicalZone
+			}
 		}
 		if dataProfile.FullLocal() && zoneKind == "" && requestedDomain == "" {
 			zoneKind = stackspecintent.AddressZoneLocalOnly
@@ -427,7 +429,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		}
 	}
 	if canonicalAddr, addrErr := architectureV2CanonicalAddress(validation.CanonicalStackSpec); addrErr == nil &&
-		strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(canonicalAddr.Domain), "."), stackspecintent.LocalOnlyCanonicalZone) {
+		resolvedplan.IsLocalOnlyZone(canonicalAddr.Domain) {
 		// A local-only workspace must never retain an earlier Me registration
 		// in local custody (so background pollers such as ownappfirewall never
 		// call kombify Me). Delete locally only — zero outbound calls.
@@ -459,13 +461,16 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		}
 		printSuccess("Established local owner custody: %s", custody.OwnerRef)
 		if stackkitName == "basement-kit" && result.Outcome == stackspecintent.OutcomeCreated {
-			pinned, site, err := pinArchitectureV2SignInOwnerKey(wd, specPath, service, validation.CanonicalStackSpec, result.SpecHash)
-			if err != nil {
-				return err
-			}
-			if site != "" {
-				validation.CanonicalStackSpec = pinned
-				printSuccess("Sign-in site: https://%s (fixed for life; served at home without kombify)", site)
+			canonicalAddr, addrErr := architectureV2CanonicalAddress(validation.CanonicalStackSpec)
+			if addrErr != nil || !resolvedplan.IsLocalOnlyChildZone(canonicalAddr.Domain) {
+				pinned, site, err := pinArchitectureV2SignInOwnerKey(wd, specPath, service, validation.CanonicalStackSpec, result.SpecHash)
+				if err != nil {
+					return err
+				}
+				if site != "" {
+					validation.CanonicalStackSpec = pinned
+					printSuccess("Sign-in site: https://%s (fixed for life; served at home without kombify)", site)
+				}
 			}
 		}
 		// A Modern Homelab's Home node runs the Basement core, so it needs the same
@@ -504,7 +509,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 					upstream = localevidence.DefaultLANDNSUpstream()
 				}
 				dnsOptions := localevidence.LANDNSOptions{FullLocal: dataProfile.FullLocal(), Upstream: upstream}
-				runtimeCustody, err := localevidence.EstablishBasementRuntimeCustody(wd, runtimeAddress.Domain, 0, dnsOptions)
+				runtimeCustody, err := localevidence.EstablishBasementRuntimeCustodyForSpec(wd, specPath, runtimeAddress.Domain, 0, dnsOptions)
 				if err != nil {
 					return fmt.Errorf("establish Basement runtime custody: %w", err)
 				}

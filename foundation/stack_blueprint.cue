@@ -12,7 +12,18 @@ import "list"
 	intent!:         "recorded-desired"
 	frozenDefaults!: #BlueprintFrozenDefaults
 	groups!:         close({[#BlueprintID]: #BlueprintGroup})
+	// Absent constraints permit no co-location beyond the receiving kit's own.
+	roleConstraints?: #BlueprintRoleConstraints
 }
+
+// coLocation names role sets one node may carry after local confirmation.
+// separation names roles that never share a node.
+#BlueprintRoleConstraints: {
+	coLocation?: [...#BlueprintRoleSet] & list.MaxItems(16)
+	separation?: [...#BlueprintRoleSet] & list.MaxItems(16)
+}
+
+#BlueprintRoleSet: [...("controller" | "worker" | "storage" | "edge")] & list.MinItems(2) & list.MaxItems(4)
 
 #BlueprintFrozenDefaults: {
 	bootstrapLevel!: #BlueprintSetupLevel

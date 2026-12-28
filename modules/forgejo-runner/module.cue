@@ -105,7 +105,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "forgejo-runner"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef:    "dev"
+			alternativeRef: "forgejo"
+		}]
+	}
+	catalog: {
+		displayName:      "Forgejo Runner"
+		bundleKind:       "ForgejoRunnerWorkloadBundle"
+		expectedStatuses: [200, 404]
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "workload"
+		dataClasses:      ["personal"]
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "dev-ci"
 		targetPort:        8088
@@ -119,9 +140,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"registration-token": purpose: "Registration token of the runner"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "forgejo-runner", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

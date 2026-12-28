@@ -86,10 +86,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-searxng-runtime"
 	workloadRef:    "ai-search"
 	alternativeRef: "searxng"
-	release:        "2026.9.25-12f8b6515"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "searxng"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:      "Searxng"
+		bundleKind:       "SearxngWorkloadBundle"
+		routeProtocols:   ["https"]
+		dataBinding:      "none"
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "ai-search"
 		targetPort:        8080

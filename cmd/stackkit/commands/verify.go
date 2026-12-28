@@ -112,6 +112,7 @@ func runVerify(cmd *cobra.Command, args []string) (retErr error) {
 			status := "success"
 			if httpProbeFailed || notifyFailed || incomplete != nil {
 				status = "failed"
+				v2Report.BlueprintConfiguration = nil
 			}
 			retErr = writeCommandResultStatus(cmd, cmd.CommandPath(), status, v2Report)
 			machineResultWritten = retErr == nil

@@ -45,7 +45,7 @@ const (
 
 const (
 	// RequiredVersion is the Terramate constraint of every generated project.
-	// The release pins Terramate 0.17.1 (scripts/release/fetch-terramate.sh).
+	// The release pins Terramate 0.17.4 (scripts/release/fetch-terramate.sh).
 	RequiredVersion = "~> 0.17"
 	// RuntimeRoot is the executor-managed Terramate project root on each host.
 	RuntimeRoot = ".stackkit/runtime"
@@ -149,6 +149,9 @@ func Define(role Role, moduleRef, siteRef, nodeRef string) (Definition, error) {
 	if err != nil {
 		return Definition{}, err
 	}
+	if peer := requiredNetworkOwner(role, moduleRef); peer != "" {
+		after = append(after, "tag:module/"+peer)
+	}
 	var before []string
 	if role == RoleHost {
 		before = hostBeforeQueries()
@@ -167,6 +170,17 @@ func Define(role Role, moduleRef, siteRef, nodeRef string) (Definition, error) {
 		AfterQueries:  after,
 		BeforeQueries: before,
 	}, nil
+}
+
+// requiredNetworkOwner names the mandatory workload that creates a peer's
+// external Compose network. Euro-Office requires files=nextcloud on this node
+// (validateWorkloadCompanionPlacement). Neither path order nor the presence of
+// a network from an earlier run can satisfy that dependency on a fresh host.
+func requiredNetworkOwner(role Role, moduleRef string) string {
+	if role == RoleWorkload && moduleRef == "stackkits-euro-office-runtime" {
+		return "stackkits-nextcloud-runtime"
+	}
+	return ""
 }
 
 // StackID is `stackkit-` plus the first 20 hex characters of

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -69,4 +72,38 @@ func projectComposeImages(root, slug string, module catalogRendererModule) error
 		return nil
 	}
 	return writeProjectedSource(root, relative, []byte(strings.Join(lines, "\n")))
+}
+
+// Each single-service recipe selects its runtime in Foundation. Project only
+// the image into its Compose reference so the independently authored topology
+// still has to match the renderer byte for byte.
+func projectSingleServiceImages(root string, modules []catalogRendererModule, index map[string]int) error {
+	documents, err := loadCUEJSONDocuments(root, []cueJSONRequest{{Directory: "foundation", Expression: "SingleServiceApplications"}})
+	if err != nil {
+		return err
+	}
+	var applications map[string]struct {
+		ModuleID string       `json:"moduleID"`
+		Image    catalogImage `json:"image"`
+	}
+	if err := json.Unmarshal(documents[0], &applications); err != nil {
+		return fmt.Errorf("decode single-service applications: %w", err)
+	}
+	for _, slug := range slices.Sorted(maps.Keys(applications)) {
+		app := applications[slug]
+		position, ok := index[app.ModuleID]
+		if !ok || slug == "" || slug == "." || slug == ".." || strings.ContainsAny(slug, `/\`) {
+			return fmt.Errorf("invalid single-service binding for %q", slug)
+		}
+		module := modules[position]
+		runtime := module.Runtime
+		if runtime.EntryComponentRef != slug || runtime.Image == nil || *runtime.Image != app.Image ||
+			len(runtime.Components) != 1 || runtime.Components[0].ID != slug || runtime.Components[0].Image != app.Image {
+			return fmt.Errorf("single-service application %q differs from its catalog runtime", slug)
+		}
+		if err := projectComposeImages(root, slug, module); err != nil {
+			return fmt.Errorf("single-service application %q requires its Compose reference: %w", slug, err)
+		}
+	}
+	return nil
 }

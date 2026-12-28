@@ -179,8 +179,12 @@ func RenderNativeDockerOpenTofu(spec NativeDockerSpec) (NativeDockerRoot, error)
 	if !composePayloadProjectPattern.MatchString(spec.ProjectName) {
 		return NativeDockerRoot{}, fail(ErrRendererFailure, path+".projectName", "must be a Docker Compose project name")
 	}
+	readers, err := nativeDockerReadersFor(spec.ModuleRef)
+	if err != nil {
+		return NativeDockerRoot{}, err
+	}
 	render := &nativeDockerRender{
-		spec: spec, readers: nativeDockerSecretReaders[spec.ModuleRef], networkRefs: map[string]hclwrite.Tokens{},
+		spec: spec, readers: readers, networkRefs: map[string]hclwrite.Tokens{},
 		volumeRefs: map[string]hclwrite.Tokens{}, oneShot: map[string]bool{}, gaps: map[string]struct{}{},
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(spec.Compose))

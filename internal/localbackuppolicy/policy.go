@@ -13,6 +13,8 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/coreimages"
 )
 
 const (
@@ -31,8 +33,8 @@ const (
 
 	ServiceRef          = "kopia-agent"
 	Hostname            = "stackkit-basement-backup"
-	ImageRef            = "docker.io/kopia/kopia:0.18.2"
-	ImageDigest         = "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043"
+	ImageRef            = coreimages.KopiaRef
+	ImageDigest         = coreimages.KopiaDigest
 	Mode                = "idle-until-owner-command"
 	NetworkMode         = "internal-no-peer"
 	NetworkRef          = "basement-backup"

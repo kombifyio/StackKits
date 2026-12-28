@@ -230,6 +230,8 @@ check completed. Read `observation` to decide what was measured.
 - `measured` identifies one healthy Compose application. The owner-approved
   trust, applied plan, recovery prerequisites, service intent, open release
   checkpoint and persisted image must agree across the runtime check.
+  `module` is the complete runtime ID from the applied plan. It must match
+  the feed's `catalogModule` and the qualification receipt's `module`.
   `image_digest` is the plan's image pin. Use `platform_manifest_digest` from
   the running container for the installed side of a qualification receipt.
   The image configuration digest cannot substitute for either one.
@@ -290,13 +292,16 @@ rollback that restores the prior release and its data, independent of StackKits
 releases. Unrelated applications and their data are not touched. It applies to
 every catalog application on a single-node installation, a standalone Standard
 one or a node Homelab manages when Homelab dispatches the change with its
-capability: each module's entry image is a release choice. Its tested releases
-are the catalog default plus any further `releases:` the catalog lists
-(Vaultwarden: `1.37.2` and `1.37.5`); its release track is the module's
-`upstream.track` in `modules/<slug>/module.cue` (`minor` unless it says
-`patch`, as Immich does).
+capability. Each module's entry image is a release choice. The installed
+catalog admits its default and any additional versions in `releases:`.
+For Vaultwarden, see `stackkits-vaultwarden-runtime` in the
+[runtime catalog](../foundation/architecture_v2_catalog.cue) for your
+installed StackKits release. The release track comes
+from `upstream.track` in `modules/<slug>/module.cue` (`minor` unless it
+says `patch`, as Immich does).
 
-- `--to <release>` names a tested release the catalog admits.
+- `--to <release>` names a release the catalog admits. Automatic updates
+  in Homelab additionally require a matching signed update qualification.
 - `--to <release> --digest sha256:<manifest digest> --accept-untested` names an
   untested stable upstream release of the same image inside the module's
   release track: the same major, and for a `patch` track the same minor. A
@@ -487,8 +492,8 @@ are the catalog default plus any further `releases:` the catalog lists
 
 - The Marketplace Coolify (use case `marketplace`, one per node, also the
   Layer-2 platform) updates the same way, independent of a StackKits release
-  (D-2026-11-12-06). Its tested release is the catalog pin (Coolify `4.7.5`);
-  any other Coolify 4.x release after it needs `--digest` and
+  (D-2026-11-12-06). Its admitted release is the catalog pin.
+  A newer in-track Coolify release needs `--digest` and
   `--accept-untested` (in Homelab: the untested-release setting, at the
   Owner's own responsibility). The checkpoint stops the whole installation
   (Coolify, PostgreSQL, Redis), retains and reads back its eight volumes,
@@ -507,16 +512,16 @@ are the catalog default plus any further `releases:` the catalog lists
   release.
 
 ```bash
-stackkit use-cases upgrade vault --to 1.37.6 --digest sha256:<digest> --accept-untested --owner-approve --apply --json
-stackkit use-cases upgrade marketplace --to 4.7.6 --digest sha256:<digest> --accept-untested --owner-approve --apply --json
-stackkit use-cases upgrade paperclip --component paperclip-postgres --to 18.7-alpine --digest sha256:<digest> --owner-approve --apply --json
+stackkit use-cases upgrade vault --to <newer-in-track-release> --digest sha256:<digest> --accept-untested --owner-approve --apply --json
+stackkit use-cases upgrade marketplace --to <newer-in-track-release> --digest sha256:<digest> --accept-untested --owner-approve --apply --json
+stackkit use-cases upgrade paperclip --component paperclip-postgres --to <newer-in-track-tag> --digest sha256:<digest> --owner-approve --apply --json
 stackkit use-cases upgrade --overrides --json
 ```
 
 The step-by-step form:
 
 ```bash
-stackkit use-cases upgrade vault --to 1.37.5 --owner-approve
+stackkit use-cases upgrade vault --to <newer-catalog-release> --owner-approve
 stackkit generate
 stackkit apply
 # keep the result
@@ -855,9 +860,33 @@ wall clock. The same events are recorded in the run evidence
 (`.stackkit/runs/<runId>/events.jsonl`) unless `--no-log` is set; with neither
 sink the Apply starts no liveness work.
 
-#### Retrying an Apply that was killed
+#### Recovering an interrupted Apply
 
-A killed Apply (a controller timeout, the OOM killer, power loss) records no
+Run `stackkit status --json` first. If `outcomes.overall` is
+`pending_post_apply` and `outcomes.next.command` is `stackkit retry-appsetup`,
+the runtime has already converged. Run that command without a workload
+argument to finish the pending setup and global hooks. It checks the signed
+Apply result, preserves the selected bootstrap levels and reconciles an
+interrupted invitation with the application before recording success.
+Retry runs owner setup before the outstanding global hooks. A successful
+full retry retires the matching ordinary runtime checkpoint. If status
+shows `setupRetryUnavailable`, verify the current plan and signed result
+before choosing how to continue.
+Older records can still say `stackkit apply`. Follow the recorded instruction
+in that case. Status cannot safely distinguish those runs from managed operations.
+If it asks for manual recovery, follow that instruction before retrying.
+Running a full Apply after its runtime evidence expires can recreate containers.
+
+If Apply reports `completed_degraded` with HTTP 429 on the Vaultwarden
+admin sign-in, wait for the reported delay or the configured sign-in window.
+Vaultwarden defaults to one new admin sign-in every five minutes after a
+burst of three. Check `stackkit status --json` again. If the recorded
+next command is `stackkit retry-appsetup vault`, run it once. It retries
+only Vault setup on the applied plan and checks the existing account before
+inviting anyone. A separate manual setup follows its own approval steps.
+
+An Apply killed during runtime convergence (a controller timeout, the OOM
+killer, power loss) records no
 outcome, so its application lifecycle operation stays `running`. A retried
 Apply takes it over only while it holds, at that moment, the workspace's
 exclusive lifecycle-mutation lock and the exact output-root lock. Both are
@@ -865,11 +894,11 @@ kernel advisory locks that the operating system releases when their holder
 dies, so no other Apply can be alive while they are held; no PID, process-start
 time or host name is compared. The abandoned operation is recorded as `failed`
 with an `abandoned: ... superseded by <operation>` diagnostic in the
-digest-chained lifecycle history, and the retry re-converges the whole plan,
-as every Apply does. A running restore, backup, setup, upgrade or drift
+digest-chained lifecycle history. A matching, unexpired checkpoint can
+reuse verified completed roots. A changed plan or expired ordinary checkpoint
+requires fresh convergence. A running restore, backup, setup, upgrade or drift
 operation is never taken over; it keeps blocking until its own recovery path
-completes it. Each Apply seals a fresh request, so the runtime journal of the
-killed Apply is not resumed; its record stays as inert history.
+completes it. Managed releases keep their own recovery rules.
 
 ### `stackkit verify`
 

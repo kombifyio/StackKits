@@ -3,10 +3,12 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 )
 
@@ -111,6 +113,9 @@ func writeFeasibilityText(cmd *cobra.Command, report architecturev2.FeasibilityR
 			}
 		}
 	}
+	if err := writeSetupGraphText(out, report.Setup); err != nil {
+		return err
+	}
 	for _, node := range report.Nodes {
 		if _, err := fmt.Fprintf(out, "  node %s: %s %v\n", node.NodeRef, node.Verdict, node.ReasonCodes); err != nil {
 			return err
@@ -127,4 +132,40 @@ func writeFeasibilityText(cmd *cobra.Command, report architecturev2.FeasibilityR
 		}
 	}
 	return nil
+}
+
+// writeSetupGraphText lists what setup does per application and, for a
+// conflict, the edits the owner can choose from.
+func writeSetupGraphText(out io.Writer, graph *resolvedplan.SetupGraph) error {
+	if graph == nil {
+		return nil
+	}
+	var text strings.Builder
+	for _, workload := range graph.Workloads {
+		fmt.Fprintf(&text, "  setup %s: %s (%s) runs %v, personalization %s\n",
+			workload.WorkloadRef, workload.BootstrapLevel, workload.BootstrapLevelSource, workload.ActionRefs, workload.Personalization)
+	}
+	offered := map[string]bool{}
+	for _, conflict := range graph.Conflicts {
+		if offered[conflict.WorkloadRef] {
+			continue
+		}
+		offered[conflict.WorkloadRef] = true
+		for _, resolution := range conflict.Resolutions {
+			switch resolution.Kind {
+			case resolvedplan.SetupResolutionRaiseLevel:
+				for _, edit := range resolution.Set {
+					fmt.Fprintf(&text, "    option for %s: set workloads.%s.bootstrapLevel to %s\n", conflict.WorkloadRef, edit.WorkloadRef, edit.BootstrapLevel)
+				}
+				for _, effect := range resolution.Effects {
+					fmt.Fprintf(&text, "      %s changes from %s to %s and also runs %v\n",
+						effect.WorkloadRef, effect.From, effect.To, append(append([]string{}, effect.ActionRefs...), effect.PersonalizationRefs...))
+				}
+			case resolvedplan.SetupResolutionDropWorkloads:
+				fmt.Fprintf(&text, "    option for %s: leave out %s\n", conflict.WorkloadRef, strings.Join(resolution.RemoveWorkloads, ", "))
+			}
+		}
+	}
+	_, err := io.WriteString(out, text.String())
+	return err
 }

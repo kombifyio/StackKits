@@ -104,16 +104,21 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of comfyui (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.ComfyUIAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-comfyui-runtime"]
 	let _accelerators = foundation.AppModuleV3CatalogAccelerators["stackkits-comfyui-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-comfyui-runtime"
 	workloadRef:    "ai-image-video"
 	alternativeRef: "comfyui"
-	release:        "comfy0.35.0-torch2.13.0-cuda13.0-runtime"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "comfyui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "on-demand"
+		setupActionRefs: ["comfyui-model-download"]
+	}
 	route: {
 		serviceRef:        "ai-image-video"
 		targetPort:        8188
@@ -132,11 +137,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "comfyui", target: "/opt/ComfyUI/user/default/workflows/kombify-video-wan22-5b.json", configRendererRef: "config/comfyui-kombify-video-wan22-5b"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "comfyui", volumeRef: "user"},
-			{componentRef: "comfyui", volumeRef: "input"},
-			{componentRef: "comfyui", volumeRef: "output"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

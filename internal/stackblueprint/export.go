@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/usecasecatalog"
@@ -29,6 +30,8 @@ type desiredIntent struct {
 		ComputeProfile     string `yaml:"computeProfile"`
 		AcceleratorProfile string `yaml:"acceleratorProfile"`
 	}
+	// Nodes contributes role sets only. Node identity never travels.
+	Nodes []struct{ Roles []string }
 }
 
 // ExportFile reads one regular desired StackSpec file. Callers choose the
@@ -111,9 +114,15 @@ func Export(data []byte, release string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return projectBlueprint(digest, catalog, intent, normalized.Install.BootstrapLevel)
+}
+
+// projectBlueprint is the sole portable projection for a household and an
+// official profile. Both are validated against the same embedded catalog.
+func projectBlueprint(digest string, catalog []usecasecatalog.UseCase, intent desiredIntent, level string) ([]byte, error) {
 	blueprint := Blueprint{
 		APIVersion: APIVersion, Kind: "StackBlueprint", CatalogDigest: digest, Intent: "recorded-desired",
-		FrozenDefaults: FrozenDefaults{BootstrapLevel: normalized.Install.BootstrapLevel},
+		FrozenDefaults: FrozenDefaults{BootstrapLevel: level},
 		Groups:         make(map[string]Group),
 	}
 	for _, entry := range catalog {
@@ -125,6 +134,7 @@ func Export(data []byte, release string) ([]byte, error) {
 			blueprint.Groups[entry.ID] = group
 		}
 	}
+	blueprint.RoleConstraints = exportedRoleConstraints(blueprint, intent)
 	body, err := json.MarshalIndent(blueprint, "", "  ")
 	if err != nil {
 		return nil, err
@@ -134,6 +144,33 @@ func Export(data []byte, release string) ([]byte, error) {
 		return nil, err
 	}
 	return body, nil
+}
+
+// exportedRoleConstraints permits the role sets the shared home itself runs on
+// one node, when a selected application needs a role beyond a kit's basic
+// controller and worker. Every other export carries no constraint.
+func exportedRoleConstraints(blueprint Blueprint, intent desiredIntent) *RoleConstraints {
+	needed := map[string]bool{}
+	for _, group := range blueprint.Groups {
+		for _, workload := range group.Workloads {
+			for _, role := range workload.neededRoles() {
+				needed[role] = role != "controller" && role != "worker"
+			}
+		}
+	}
+	var sets [][]string
+	for _, node := range intent.Nodes {
+		roles := sortedIDs(node.Roles)
+		if len(roles) > 1 && slices.ContainsFunc(roles, func(role string) bool { return needed[role] }) &&
+			!slices.ContainsFunc(sets, func(set []string) bool { return slices.Equal(set, roles) }) {
+			sets = append(sets, roles)
+		}
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	slices.SortFunc(sets, slices.Compare)
+	return &RoleConstraints{CoLocation: sets}
 }
 
 func projectGroup(entry usecasecatalog.UseCase, intent desiredIntent, level string) (Group, bool, error) {

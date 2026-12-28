@@ -4,6 +4,7 @@ import (
 	"path"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/coreimages"
 )
 
 const (
@@ -67,7 +68,7 @@ func (p cloudCoreExecutionProfile) image() (string, string) {
 	if p.variant == cloudCoreJoined {
 		return architecturev2renderer.CloudJoinedCoreRuntimeImage()
 	}
-	return "docker.io/library/nginx:alpine", "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+	return coreimages.HubRef, coreimages.HubDigest
 }
 
 func (p cloudCoreExecutionProfile) unitRef() string {

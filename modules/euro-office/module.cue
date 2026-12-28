@@ -65,7 +65,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "Euro-Office/DocumentServer"
+			github: repo: "Euro-Office/DocumentServer"
 			registry: image: "ghcr.io/euro-office/documentserver"
 			track: "minor"
 		}
@@ -118,10 +118,34 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-euro-office-runtime"
 	workloadRef:    "files-office"
 	alternativeRef: "euro-office"
-	release:        "v9.3.4-hotfix.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "euro-office"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["nextcloud-euro-office-setup"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef:    "files"
+			alternativeRef: "nextcloud"
+		}]
+	}
+	catalog: {
+		displayName:       "Eurooffice"
+		bundleKind:        "EuroofficeWorkloadBundle"
+		routeProtocols:    ["https"]
+		routeAuthRequired: true
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routeRequired:     true
+		routeNativeOnly:   true
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "files-office"
 		targetPort:        80
@@ -135,9 +159,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"jwt-secret": purpose: "Custody secret slot jwt-secret for euro-office"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "euro-office", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

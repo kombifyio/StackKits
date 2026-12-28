@@ -231,14 +231,20 @@ Contract: foundation.#ModuleContract & {
 // stackkits-home-assistant-runtime; modules/home-assistant/golden/compose.yaml
 // pins that output. The legacy Contract above stays until Phase 2.
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.HomeAssistantAppSettings.fields
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-home-assistant-runtime"
 	workloadRef:    "smart-home"
 	alternativeRef: "home-assistant"
-	release:        "2026.12.3"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "home-assistant"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: optionalAppsetupRef: "setup/home-assistant-owner-bootstrap"
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		optionalAppsetupRef: "setup/home-assistant-owner-bootstrap"
+		setupMode: "on-demand"
+		setupActionRefs: ["home-assistant-owner-bootstrap"]
+	}
 	route: {
 		serviceRef:        "smart-home"
 		targetPort:        8123
@@ -256,10 +262,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "home-assistant", target: "/config/stackkits-init.sh", configRendererRef:  "config/home-assistant-init-script"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "home-assistant", volumeRef: "config"},
-			{componentRef: "matter-server", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

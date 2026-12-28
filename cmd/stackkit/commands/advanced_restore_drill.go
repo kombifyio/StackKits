@@ -357,7 +357,7 @@ func executeAdvancedRestoreDrill(
 			if err := settleOpenRestoreDrills(ctx, current); err != nil {
 				return fmt.Errorf("clean up after an earlier interrupted restore drill: %w", err)
 			}
-			return runRestoreDrillPhases(ctx, workspace, current, anchorID, workloadRef, report)
+			return runRestoreDrillPhases(ctx, workspace, current, anchorID, workloadRef, report, revalidated.grant.ExpiresAt)
 		})
 	})
 }
@@ -368,6 +368,7 @@ func runRestoreDrillPhases(
 	authority nativeV2BackupAuthority,
 	anchorID, workloadRef string,
 	report *restoreDrillReport,
+	approvedUntil time.Time,
 ) error {
 	deps := advancedRestoreDrillDeps
 	drillID := report.DrillID
@@ -416,7 +417,7 @@ func runRestoreDrillPhases(
 
 	// A copy that does not fit is refused before anything is written.
 	if err := restoreDrillRunPhase(report, restoreDrillPhaseCheckSpace, func() error {
-		return checkRestoreDrillSpace(ctx, authority, anchor.ID, restoreOperationID, report)
+		return checkRestoreDrillSpace(ctx, authority, anchor.ID, restoreOperationID, report, approvedUntil)
 	}); err != nil {
 		if workloadRef != "" {
 			report.skipRemaining(restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseRecoverIsolated, restoreDrillPhaseCleanupStaging)

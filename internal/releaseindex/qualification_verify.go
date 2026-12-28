@@ -35,8 +35,14 @@ var (
 	prefixedSHA256Pattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	gitCommitSHAPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	positiveDigitsPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
+	// The receipt schema, R2 uploader and Homelab appreleases use the same runtime ID.
+	qualificationModuleID = regexp.MustCompile(`^stackkits-[a-z0-9]+(-[a-z0-9]+)*-runtime$`)
 	safePathSegment       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
+
+func validQualificationModule(module string) bool {
+	return safePathSegment.MatchString(module) && qualificationModuleID.MatchString(module)
+}
 
 // AppUpdateQualificationReceipt matches schemas/stackkit-app-update-qualification-v1.schema.json.
 type AppUpdateQualificationReceipt struct {
@@ -127,8 +133,10 @@ func (r AppUpdateQualificationReceipt) Validate(now time.Time) error {
 	if !gitCommitSHAPattern.MatchString(r.SourceSHA) {
 		return errors.New("qualification receipt source_sha must be a 40-char lowercase commit SHA")
 	}
+	if !validQualificationModule(r.Module) {
+		return errors.New("qualification receipt module must be a complete catalog runtime ID")
+	}
 	for label, value := range map[string]string{
-		"module":        r.Module,
 		"old_tag":       r.OldTag,
 		"new_tag":       r.NewTag,
 		"platform_arch": r.PlatformArch,
@@ -593,7 +601,7 @@ func CandidateAllPlatformsQualified(
 	platforms map[string]string,
 	now time.Time,
 ) bool {
-	if len(platforms) == 0 || module == "" || !prefixedSHA256Pattern.MatchString(targetIndexDigest) {
+	if len(platforms) == 0 || !validQualificationModule(module) || !prefixedSHA256Pattern.MatchString(targetIndexDigest) {
 		return false
 	}
 	for arch, manifestDigest := range platforms {

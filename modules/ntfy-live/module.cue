@@ -107,10 +107,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-ntfy-live-runtime"
 	workloadRef:    "automation-notifications"
 	alternativeRef: "ntfy-live"
-	release:        "2.30.0"
+	// The application contract uses the version without the image tag prefix.
+	release:        _ntfyRelease
 	entryComponent: "ntfy-live"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["ntfy-live-delivery-check"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+	}
+	catalog: {
+		displayName:      "ntfy live notifications"
+		bundleKind:       "NtfyLiveWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "none"
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "automation-notifications"
 		targetPort:        80

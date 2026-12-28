@@ -22,7 +22,7 @@ var DefaultTinyAuthCookieNames = []string{
 }
 
 // DefaultTinyAuthCookiePrefixes are the case-insensitive cookie name prefixes
-// scrubbed in both directions. Pinned TinyAuth v5.0.7 uses
+// scrubbed in both directions. TinyAuth uses
 // `tinyauth-session-<instance suffix>` as well as `tinyauth-oauth-*` and
 // `tinyauth-csrf-*` cookies.
 var DefaultTinyAuthCookiePrefixes = []string{

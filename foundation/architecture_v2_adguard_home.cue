@@ -78,7 +78,7 @@ _architectureV2AdguardHomeWorkloads: [#WorkloadContractV2 & {
 		}
 		setup: {mode: "on-demand", owner: "module", actionRefs: ["adguard-home-policy-check"]}
 		inputs: {
-			settings: {allowedRefs: ["dns-policy", "lan-listener"], requiredRefs: ["dns-policy"]}
+			settings: AdGuardHomeAppSettings.inputs
 			secretInputs: {allowedRefs: ["owner-password"], requiredRefs: ["owner-password"]}
 		}
 	}, SingleServiceApplications.pihole.alternative]

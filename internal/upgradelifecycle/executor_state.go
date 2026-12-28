@@ -149,6 +149,11 @@ type executorStateOperation struct {
 
 type ExecutorStateStore struct {
 	Now func() time.Time
+	// Attestations, when set, lets read-only rollback custody and recreation
+	// verify a checkpoint's prior release archive in workspace release custody
+	// offline when that checkpoint pins a different OpenTofu provider set than
+	// the running CLI.
+	Attestations releaseindex.AttestationVerifier
 }
 
 func (store ExecutorStateStore) Capture(

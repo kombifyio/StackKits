@@ -34,6 +34,10 @@ type AppModuleV3 struct {
 	EntryComponent string                           `json:"entryComponent"`
 	Delivery       AppModuleV3Delivery              `json:"delivery"`
 	Lifecycle      AppModuleV3Lifecycle             `json:"lifecycle"`
+	Settings       []AppModuleV3Setting             `json:"settings,omitempty"`
+	Capabilities   AppModuleV3Capabilities          `json:"capabilities,omitempty"`
+	Catalog        *AppModuleV3CatalogMeta          `json:"catalog,omitempty"`
+	Effects        *AppModuleV3Effects              `json:"effects,omitempty"`
 	Route          *AppModuleV3Route                `json:"route,omitempty"`
 	Secrets        map[string]AppModuleV3SecretSlot `json:"secrets"`
 	ConfigFiles    []AppModuleV3ConfigFile          `json:"configFiles"`
@@ -43,6 +47,91 @@ type AppModuleV3 struct {
 	// ServicePort is the TCP port of an entry a health command observes; the
 	// node binds it on loopback only.
 	ServicePort int `json:"servicePort,omitempty"`
+}
+
+// AppModuleV3Setting declares one typed owner setting owned by the module.
+type AppModuleV3Setting struct {
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Required    bool     `json:"required"`
+	Default     any      `json:"default,omitempty"`
+	EnumValues  []string `json:"enumValues,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+// AppModuleV3WorkloadRequirement declares a dependency on another workload and
+// the minimum functional setup depth it must reach.
+type AppModuleV3WorkloadRequirement struct {
+	WorkloadRef        string `json:"workloadRef"`
+	AlternativeRef     string `json:"alternativeRef,omitempty"`
+	MinFunctionalLevel string `json:"minFunctionalLevel,omitempty"`
+}
+
+// AppModuleV3Capabilities declares required/provided capabilities, explicit
+// conflicts, and workload prerequisites once at the module boundary.
+type AppModuleV3Capabilities struct {
+	Required          []string                         `json:"required,omitempty"`
+	Provided          []string                         `json:"provided,omitempty"`
+	Conflicts         []string                         `json:"conflicts,omitempty"`
+	RequiresWorkloads []AppModuleV3WorkloadRequirement `json:"requiresWorkloads,omitempty"`
+}
+
+// AppModuleV3Effects is the module's derived host, network, exposure and
+// data-handling footprint.
+type AppModuleV3Effects struct {
+	Egress                 bool     `json:"egress"`
+	HostNetwork            bool     `json:"hostNetwork"`
+	LANListeners           bool     `json:"lanListeners"`
+	PublishedPorts         bool     `json:"publishedPorts"`
+	DevicePassthrough      bool     `json:"devicePassthrough"`
+	Accelerator            bool     `json:"accelerator"`
+	SandboxRuntime         bool     `json:"sandboxRuntime"`
+	HostKernelCapabilities bool     `json:"hostKernelCapabilities"`
+	PeerNetworks           []string `json:"peerNetworks"`
+	PersistentBackup       bool     `json:"persistentBackup"`
+	MaxExposure            string   `json:"maxExposure"`
+	DataClasses            []string `json:"dataClasses"`
+}
+
+// AppModuleV3HealthPin pins the entry HTTP probe for runtime observation.
+type AppModuleV3HealthPin struct {
+	Port     int    `json:"port"`
+	Path     string `json:"path"`
+	Blocking bool   `json:"blocking"`
+}
+
+// AppModuleV3CatalogMeta carries optional delivery and catalog presentation
+// metadata so standard modules need no per-app Go deployment graph.
+type AppModuleV3CatalogMeta struct {
+	DisplayName              string                `json:"displayName,omitempty"`
+	Description              string                `json:"description,omitempty"`
+	BundleKind               string                `json:"bundleKind,omitempty"`
+	UnitRef                  string                `json:"unitRef,omitempty"`
+	ArtifactRef              string                `json:"artifactRef,omitempty"`
+	TemplateRef              string                `json:"templateRef,omitempty"`
+	TemplateVersion          string                `json:"templateVersion,omitempty"`
+	ExpectedStatuses         []int                 `json:"expectedStatuses,omitempty"`
+	AdmitsEarlierContract    bool                  `json:"admitsEarlierContract,omitempty"`
+	HealthPin                *AppModuleV3HealthPin `json:"healthPin,omitempty"`
+	MaxBundleBytes           int                   `json:"maxBundleBytes,omitempty"`
+	RouteProtocols           []string              `json:"routeProtocols,omitempty"`
+	OriginSelector           string                `json:"originSelector,omitempty"`
+	DataBinding              string                `json:"dataBinding,omitempty"`
+	DataClasses              []string              `json:"dataClasses,omitempty"`
+	RouteRequired            bool                  `json:"routeRequired,omitempty"`
+	RoutePrivateOnly         bool                  `json:"routePrivateOnly,omitempty"`
+	RouteAuthRequired        bool                  `json:"routeAuthRequired,omitempty"`
+	RouteNativeOnly          bool                  `json:"routeNativeOnly,omitempty"`
+	RouteRequiredOnOIDC      bool                  `json:"routeRequiredOnOIDC,omitempty"`
+	OriginOptional           bool                  `json:"originOptional,omitempty"`
+	OriginUnsetAdmitted      bool                  `json:"originUnsetAdmitted,omitempty"`
+	SchemaBoundary           string                `json:"schemaBoundary,omitempty"`
+	SupportedSiteKinds       []string              `json:"supportedSiteKinds,omitempty"`
+	AllowAnyResources        bool                  `json:"allowAnyResources,omitempty"`
+	ForbidAccelerator        bool                  `json:"forbidAccelerator,omitempty"`
+	UnorderedDependsOn       bool                  `json:"unorderedDependsOn,omitempty"`
+	SecretRefPins            map[string]string     `json:"secretRefPins,omitempty"`
+	OmitDescriptorComponents bool                  `json:"omitDescriptorComponents,omitempty"`
 }
 
 // AppModuleV3Delivery is the delivery contract.
@@ -62,9 +151,12 @@ const (
 
 // AppModuleV3Lifecycle is the three-tier lifecycle.
 type AppModuleV3Lifecycle struct {
+	MinFunctionalLevel         string   `json:"minFunctionalLevel,omitempty"`
 	RequiredSafetyInit         []string `json:"requiredSafetyInit"`
 	OptionalAppsetupRef        string   `json:"optionalAppsetupRef,omitempty"`
 	OptionalPersonalizationRef string   `json:"optionalPersonalizationRef,omitempty"`
+	SetupMode                  string   `json:"setupMode,omitempty"`
+	SetupActionRefs            []string `json:"setupActionRefs,omitempty"`
 }
 
 // AppModuleV3Route is the governed service endpoint of the entry component.
@@ -93,12 +185,9 @@ type AppModuleV3ConfigFile struct {
 
 // AppModuleV3Backup declares backup coverage, hook and probe.
 type AppModuleV3Backup struct {
-	Volumes []struct {
-		ComponentRef string `json:"componentRef"`
-		VolumeRef    string `json:"volumeRef"`
-	} `json:"volumes"`
-	HookRef  string `json:"hookRef,omitempty"`
-	ProbeRef string `json:"probeRef,omitempty"`
+	Volumes  []AppModuleV3VolumeSource `json:"volumes"`
+	HookRef  string                    `json:"hookRef,omitempty"`
+	ProbeRef string                    `json:"probeRef,omitempty"`
 }
 
 // AppModuleV3Network is one project network.
@@ -112,11 +201,27 @@ type AppModuleV3Image struct {
 	Digest string `json:"digest"`
 }
 
-// AppModuleV3VolumeSource names another component's volume mounted by this
-// component within the same workload.
+// AppModuleV3VolumeSource identifies the component that owns a volume.
 type AppModuleV3VolumeSource struct {
 	ComponentRef string `json:"componentRef"`
 	VolumeRef    string `json:"volumeRef"`
+}
+
+// AppModuleComposeVolumeName is the stable key used for a named volume
+// throughout rendering, installation, cloning and removal.
+func AppModuleComposeVolumeName(componentID, volumeID string) string {
+	return componentID + "-" + volumeID
+}
+
+func (s AppModuleV3VolumeSource) composeName() string {
+	return AppModuleComposeVolumeName(s.ComponentRef, s.VolumeRef)
+}
+
+func (v AppModuleV3Volume) source(componentID string) AppModuleV3VolumeSource {
+	if v.SharedFrom != nil {
+		return *v.SharedFrom
+	}
+	return AppModuleV3VolumeSource{ComponentRef: componentID, VolumeRef: v.ID}
 }
 
 // AppModuleV3Volume is one container mount.
@@ -293,6 +398,7 @@ type AppModuleV3Traits struct {
 		Kind      string            `json:"kind"`
 		Version   string            `json:"version"`
 		SHA256    string            `json:"sha256"`
+		SourceURL string            `json:"sourceUrl,omitempty"`
 		Artifacts map[string]string `json:"artifacts,omitempty"`
 	} `json:"bundledPlugin,omitempty"`
 	ACMETLSALPNPort      int  `json:"acmeTLSALPNPort,omitempty"`
@@ -320,19 +426,41 @@ type AppModuleV3Traits struct {
 	} `json:"homeAssistantNotify,omitempty"`
 }
 
+// AppModuleV3NativeSecretReader identifies how the pinned image itself
+// reads a mounted secret. Paths, contents and scripts are never module inputs.
+type AppModuleV3NativeSecretReader string
+
+const (
+	NativeSecretFileSuffix AppModuleV3NativeSecretReader = "file-suffix"
+	NativeSecretEnvFile    AppModuleV3NativeSecretReader = "env-file"
+)
+
+// FileVariable is the environment variable reserved for a mounted file.
+func (reader AppModuleV3NativeSecretReader) FileVariable(name string) string {
+	switch reader {
+	case NativeSecretFileSuffix:
+		return name + "_FILE"
+	case NativeSecretEnvFile:
+		return "ENV_FILE"
+	default:
+		return ""
+	}
+}
+
 // AppModuleV3Component is one container.
 type AppModuleV3Component struct {
-	ID               string                     `json:"id"`
-	Role             string                     `json:"role"`
-	Lifecycle        string                     `json:"lifecycle"`
-	HealthFailure    string                     `json:"healthFailure"`
-	EnabledBySetting string                     `json:"enabledBySetting,omitempty"`
-	Image            AppModuleV3Image           `json:"image"`
-	PullPolicy       string                     `json:"pullPolicy,omitempty"`
-	Restart          string                     `json:"restart,omitempty"`
-	Runtime          string                     `json:"runtime,omitempty"`
-	Command          []string                   `json:"command,omitempty"`
-	CommandOptions   []AppModuleV3CommandOption `json:"commandOptions,omitempty"`
+	ID                 string                        `json:"id"`
+	Role               string                        `json:"role"`
+	Lifecycle          string                        `json:"lifecycle"`
+	HealthFailure      string                        `json:"healthFailure"`
+	EnabledBySetting   string                        `json:"enabledBySetting,omitempty"`
+	Image              AppModuleV3Image              `json:"image"`
+	NativeSecretReader AppModuleV3NativeSecretReader `json:"nativeSecretReader,omitempty"`
+	PullPolicy         string                        `json:"pullPolicy,omitempty"`
+	Restart            string                        `json:"restart,omitempty"`
+	Runtime            string                        `json:"runtime,omitempty"`
+	Command            []string                      `json:"command,omitempty"`
+	CommandOptions     []AppModuleV3CommandOption    `json:"commandOptions,omitempty"`
 	// SettingVariants change the component by the value of an owner setting;
 	// OfflineModel replaces the command of a Full Local run.
 	SettingVariants      []AppModuleV3SettingVariant `json:"settingVariants,omitempty"`

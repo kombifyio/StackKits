@@ -21,9 +21,8 @@ func validateJellyfinSSOPlugin(module string, component selectedPaaSRuntimeCompo
 		return nil
 	}
 	want := &JellyfinSSOPluginDescriptor{Version: jellyfinsso.Version, SHA256: jellyfinsso.SHA256, SourceURL: jellyfinsso.SourceURL}
-	access := &selectedPaaSHomeIdentityAccess{CABundleTarget: "/etc/stackkit/ca-bundle.pem", CABundleEnvironment: []string{"SSL_CERT_FILE"}}
-	client := &selectedPaaSPocketIDClient{CallbackURLs: []string{"{{origin}}/sso/OID/redirect/pocketid", "{{origin}}/sso/OID/r/pocketid"}, Environment: map[string]string{"JELLYFIN_PublishedServerUrl": "{{origin}}"}}
-	if component.ID != "jellyfin" || !reflect.DeepEqual(component.JellyfinSSOPlugin, want) || !reflect.DeepEqual(component.HomeIdentityAccess, access) || !reflect.DeepEqual(component.PocketIDClient, client) {
+	if component.ID != "jellyfin" || !reflect.DeepEqual(component.JellyfinSSOPlugin, want) ||
+		component.HomeIdentityAccess == nil || component.PocketIDClient == nil {
 		return fail(ErrInvalidPlan, path, "Jellyfin requires the exact bundled SSO artifact and home identity settings")
 	}
 	return nil

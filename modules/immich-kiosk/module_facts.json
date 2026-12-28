@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "immich-kiosk",
-      "image": "ghcr.io/damongolding/immich-kiosk",
-      "tag": "0.45.0",
+      "imageSource": {
+        "moduleRef": "stackkits-immich-kiosk-runtime",
+        "componentRef": "immich-kiosk"
+      },
       "networks": [
         "immich-internal"
       ],

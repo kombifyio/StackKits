@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	reasonRestoreDrillNoSpace      = "restore_drill_no_space"
-	reasonRestoreDrillSpaceUnknown = "restore_drill_space_unknown"
-	reasonRestoreDrillLeftovers    = "restore_drill_leftovers"
+	reasonRestoreDrillCheckInterrupted = "restore_drill_check_interrupted"
+	reasonRestoreDrillNoSpace          = "restore_drill_no_space"
+	reasonRestoreDrillSpaceUnknown     = "restore_drill_space_unknown"
+	reasonRestoreDrillLeftovers        = "restore_drill_leftovers"
 
 	// The reserve keeps the server running while the copy lies beside its live
 	// data: a twentieth of the copy within these bounds, and one block for
@@ -27,9 +28,10 @@ const (
 )
 
 var (
-	errRestoreDrillNoSpace      = errors.New("the restored copy does not fit on this server")
-	errRestoreDrillSpaceUnknown = errors.New("whether the restored copy fits on this server is not known")
-	errRestoreDrillLeftovers    = errors.New("the restore drill could not remove everything it created")
+	errRestoreDrillCheckInterrupted = errors.New("the snapshot check ended before staging")
+	errRestoreDrillNoSpace          = errors.New("the restored copy does not fit on this server")
+	errRestoreDrillSpaceUnknown     = errors.New("whether the restored copy fits on this server is not known")
+	errRestoreDrillLeftovers        = errors.New("the restore drill could not remove everything it created")
 )
 
 // restoreDrillSpace is what the drill measured before it staged anything.
@@ -42,6 +44,8 @@ type restoreDrillSpace struct {
 
 func restoreDrillReasonCode(err error) string {
 	switch {
+	case errors.Is(err, errRestoreDrillCheckInterrupted):
+		return reasonRestoreDrillCheckInterrupted
 	case errors.Is(err, errRestoreDrillNoSpace):
 		return reasonRestoreDrillNoSpace
 	case errors.Is(err, errRestoreDrillSpaceUnknown):
@@ -54,8 +58,24 @@ func restoreDrillReasonCode(err error) string {
 
 // checkRestoreDrillSpace refuses a copy that does not fit, and one whose size
 // or room is not known: a full disk stops every application of the server.
-func checkRestoreDrillSpace(ctx context.Context, authority nativeV2BackupAuthority, anchorID, operationID string, report *restoreDrillReport) error {
+func checkRestoreDrillSpace(ctx context.Context, authority nativeV2BackupAuthority, anchorID, operationID string, report *restoreDrillReport, approvedUntil time.Time) error {
+	// The Guard sets aside time for the answer. Stop the check before
+	// that boundary or the approval ends, whichever comes first.
+	ctx, stop, err := withAdvancedMutationCommandDeadline(ctx, advancedRestoreDrillDeps.now().UTC())
+	if err != nil {
+		return fmt.Errorf("%w: %w", errRestoreDrillCheckInterrupted, err)
+	}
+	defer stop()
+	ctx, cancel := context.WithDeadline(ctx, approvedUntil)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w: %w", errRestoreDrillCheckInterrupted, err)
+	}
 	measured, err := advancedRestoreDrillDeps.space(ctx, authority, anchorID, operationID)
+	err = snapshotReadError(ctx, err)
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%w: %w", errRestoreDrillCheckInterrupted, err)
+	}
 	if errors.Is(err, backuplifecycle.ErrRestoreSizeUnknown) || errors.Is(err, backuplifecycle.ErrRestoreRoomUnknown) {
 		return fmt.Errorf("%w: %w", errRestoreDrillSpaceUnknown, err)
 	}
@@ -85,12 +105,16 @@ func restoreDrillSpaceFromRuntime(ctx context.Context, authority nativeV2BackupA
 	if err != nil {
 		return backuplifecycle.RestoreSpace{}, err
 	}
-	ctx, cancel := nativeV2BackupOperationContext(ctx, backupQuickOperationTimeout)
+	ctx, cancel := nativeV2BackupOperationContext(ctx, backupSnapshotReadTimeout)
 	defer cancel()
-	return service.RestoreSpace(ctx, backuplifecycle.StatusInput{
+	measured, err := service.RestoreSpace(ctx, backuplifecycle.StatusInput{
 		OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
 		Lineage: authority.Lineage, PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
 	}, anchorID, operationID)
+	if err = snapshotReadError(ctx, err); err != nil {
+		return backuplifecycle.RestoreSpace{}, err
+	}
+	return measured, nil
 }
 
 func discardRestoreDrillStaging(ctx context.Context, authority nativeV2BackupAuthority, operationID string) error {

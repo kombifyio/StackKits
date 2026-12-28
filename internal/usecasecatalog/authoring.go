@@ -92,7 +92,7 @@ func attachAuthoringVocabulary(source *sourceCatalog, workloads, modules []map[s
 	}
 	sort.Slice(kitCores, func(i, j int) bool { return kitCores[i].ID < kitCores[j].ID })
 	source.KitCores = kitCores
-	return nil
+	return validateBlueprintProfiles(source.BlueprintProfiles, source.UseCases)
 }
 
 // annotateAlternativeRealization marks each alternative component with what
@@ -142,6 +142,9 @@ func authoringWorkloadFromCatalog(workload map[string]any, modules map[string]Au
 			return AuthoringWorkload{}, fmt.Errorf("workload %s alternative %s references module %s without compute profiles", id, alternativeID, moduleRef)
 		}
 		module.ComputeProfiles = append([]string(nil), module.ComputeProfiles...)
+		if !nativeComposeDelivery(alternative) {
+			module.MemoryLimits = nil
+		}
 		authoring.Alternatives = append(authoring.Alternatives, AuthoringAlternative{
 			ID: alternativeID, Name: alternativeID,
 			Configuration:             configurationInputsFromAlternative(alternative),
@@ -156,11 +159,20 @@ func authoringWorkloadFromCatalog(workload map[string]any, modules map[string]Au
 	return authoring, nil
 }
 
+func nativeComposeDelivery(alternative map[string]any) bool {
+	runtime, _ := alternative["runtime"].(map[string]any)
+	rows, _ := runtime["compatibility"].([]any)
+	return slices.ContainsFunc(rows, func(raw any) bool {
+		row, _ := raw.(map[string]any)
+		return row["adapterRef"] == "standalone-compose"
+	})
+}
+
 // authoringModuleFromCatalog projects a module's declared compute and
 // accelerator profile facts. It copies declared values only; an axis the
 // module does not declare stays absent.
 func authoringModuleFromCatalog(id string, keys []string, module map[string]any) (AuthoringModule, error) {
-	projected := AuthoringModule{ID: id, ComputeProfiles: keys, StorageProfiles: configurationProfileIDs(module, "storageProfiles"), AcceleratorProfiles: configurationProfileIDs(module, "acceleratorProfiles"), CloudEligible: CloudEligibleModule(module)}
+	projected := AuthoringModule{ID: id, ComputeProfiles: keys, StorageProfiles: configurationProfileIDs(module, "storageProfiles"), AcceleratorProfiles: configurationProfileIDs(module, "acceleratorProfiles"), CloudEligible: CloudEligibleModule(module), MemoryLimits: CatalogMemoryLimits(module)}
 	var declared struct {
 		ComputeProfiles     map[string]ComputeProfileFacts `json:"computeProfiles"`
 		AcceleratorProfiles map[string]struct {

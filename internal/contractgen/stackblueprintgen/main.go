@@ -1,4 +1,4 @@
-// stackblueprintgen writes or checks the portable blueprint JSON Schema.
+// stackblueprintgen writes or checks the blueprint and binding JSON Schemas.
 package main
 
 import (
@@ -10,19 +10,27 @@ import (
 	"github.com/kombifyio/stackkits/internal/stackblueprint"
 )
 
-const output = "schemas/stackkit-blueprint-v1.schema.json"
+var outputs = []struct {
+	path   string
+	schema func() ([]byte, error)
+}{
+	{"schemas/stackkit-blueprint-v1.schema.json", stackblueprint.JSONSchema},
+	{"schemas/stackkit-binding-v1.schema.json", stackblueprint.BindingJSONSchema},
+}
 
 func main() {
 	check := flag.Bool("check", false, "verify the generated schema without writing")
 	flag.Parse()
-	if err := generate(*check); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	for _, output := range outputs {
+		if err := generate(output.path, output.schema, *check); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }
 
-func generate(check bool) error {
-	data, err := stackblueprint.JSONSchema()
+func generate(output string, schema func() ([]byte, error), check bool) error {
+	data, err := schema()
 	if err != nil {
 		return err
 	}

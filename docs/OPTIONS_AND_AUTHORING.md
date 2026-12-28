@@ -301,17 +301,24 @@ existing foundation modules and never changes a consumer kit default.
 Every curated application module declares a top-level `AppModuleV3` value typed by
 [`foundation.#AppModuleV3`](../foundation/app_module_v3.cue). It is the complete
 container contract (images by catalog reference, security fields, health,
-volumes, networks, secrets by slot, route endpoint, two-tier lifecycle, backup
+volumes, networks, secrets by slot, route endpoint, three-tier lifecycle, backup
 hook and probe references, generated config files, owner settings and the
-governed traits) that `internal/engine` renders into the workload Compose project
-without a module-specific Go renderer. Its `delivery.contract` is
+governed traits) that `internal/engine` renders into the workload Compose project.
+Existing specialized renderers remain until their parity and runtime checks
+pass under ADR-0055. The module's `delivery.contract` is
 `opentofu-stage1` (the ADR-0045 Stage 1 OpenTofu wrapper) or `compose`.
 
-- `productionAppModules` in `internal/architecturev2/cmd/bundlegen/app_modules.go`
-  lists the declarations `mise run generate:architecture-v2` embeds in the CLI.
-  A new application needs its entry there: Apply refuses a curated workload
-  without an embedded declaration. Only an owner's own applications render
-  without one.
+- `mise run generate:architecture-v2` discovers fields starting with
+  `AppModuleV3` in CUE packages rooted at `modules/*/module.cue` and embeds
+  the declarations in the CLI. Each variant needs a unique `moduleRef`.
+  Apply refuses a curated workload without an embedded declaration.
+- Set `backup: true` on each persistent volume to include in a snapshot.
+  Supply a registered `backup.hookRef` and `backup.probeRef` on the module.
+  CUE derives `backup.volumes` from the owning mounts. A helper using
+  `sharedFrom` must match the owner's storage class and backup policy.
+  It adds no second snapshot source. Keep the existing component and volume
+  IDs on update, since they identify the installed Compose volume. The engine
+  rejects colliding names, duplicate mount targets and inconsistent coverage.
 - Apply compares the rendered project with the workload bundle of the plan and
   refuses a difference, so a catalog change needs the same change in the
   declaration.

@@ -4,7 +4,6 @@ package catalogcmd
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,15 +13,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-type journeyImageUpdate struct {
-	path          string
-	before, after []byte
-	mode          os.FileMode
-}
-
 // prepareJourneyImageUpdate preserves a module-owned journey while advancing its
 // catalog-owned image. A drifted or ambiguous image stops the whole bump.
-func prepareJourneyImageUpdate(moduleDir, service, oldImage, newImage string) (*journeyImageUpdate, error) {
+func prepareJourneyImageUpdate(moduleDir, service, oldImage, newImage string) (*imageUpdate, error) {
 	testsDir := filepath.Join(moduleDir, "tests")
 	info, err := os.Lstat(testsDir)
 	if os.IsNotExist(err) {
@@ -100,32 +93,12 @@ func prepareJourneyImageUpdate(moduleDir, service, oldImage, newImage string) (*
 	selected := mappingValue(services, service)
 	image := mappingValue(selected, "image")
 	if image == nil || image.Kind != yaml.ScalarNode || image.Tag != "!!str" || image.Value != oldImage {
-		return nil, fmt.Errorf("custom journey %s service %s image differs from current catalog", path, service)
+		return nil, fmt.Errorf("custom journey %s service %s image differs from current catalog. Review the change and reconcile with %s before retrying", path, service, oldImage)
 	}
 	lines := strings.Split(string(source), "\n")
 	if image.Line < 1 || image.Line > len(lines) || strings.Count(lines[image.Line-1], oldImage) != 1 {
 		return nil, fmt.Errorf("custom journey image cannot be safely updated in %s", path)
 	}
 	lines[image.Line-1] = strings.Replace(lines[image.Line-1], oldImage, newImage, 1)
-	return &journeyImageUpdate{path: path, before: source, after: []byte(strings.Join(lines, "\n")), mode: info.Mode().Perm()}, nil
-}
-
-// writeJourneyImage installs a complete file in the same directory, avoiding a
-// truncated journey if a write fails before the rename.
-func writeJourneyImage(update *journeyImageUpdate) error {
-	file, err := os.CreateTemp(filepath.Dir(update.path), ".journey-image-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if err := file.Chmod(update.mode); err != nil {
-		return errors.Join(err, file.Close())
-	}
-	if _, err := file.Write(update.after); err != nil {
-		return errors.Join(err, file.Close())
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), update.path)
+	return &imageUpdate{path: path, before: source, after: []byte(strings.Join(lines, "\n"))}, nil
 }

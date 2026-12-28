@@ -13,7 +13,44 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "papra-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Papra",
+    "description": "Single-container document archive with local disk storage, SQLite full-text search and built-in OCR. Private use only; no Paperless-ngx data import.",
+    "bundleKind": "PrivateServiceWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "originSelector": "control-authority-site",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true,
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "supportedSiteKinds": [
+      "home",
+      "cloud"
+    ]
   },
   "route": {
     "serviceRef": "documents",
@@ -103,5 +140,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

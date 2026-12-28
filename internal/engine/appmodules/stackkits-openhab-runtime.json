@@ -13,7 +13,44 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "openhab-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "openHAB",
+    "description": "An independent home automation hub for rules and bindings. Bridged networking needs explicit device addresses.",
+    "bundleKind": "PrivateServiceWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "originSelector": "control-authority-site",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true,
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "supportedSiteKinds": [
+      "home",
+      "cloud"
+    ]
   },
   "route": {
     "serviceRef": "smart-home",
@@ -107,5 +144,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

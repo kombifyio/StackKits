@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +39,18 @@ type Request struct {
 	// runs under the complete batch lease, after regeneration and before engines.
 	RecreateRoots func(context.Context, *opentofu.GenericRestoreAdmission, []string) error
 	Tools         terramatehost.Tools
+	// TargetProviderMirror, when set, is the verified offline provider mirror
+	// that restored and recreated checkpoint roots bind in stackkit.tofurc
+	// before tofu init.
+	TargetProviderMirror string
+	// CurrentProviderMirror, when set, is the verified offline provider mirror
+	// that current-generation roots bind in stackkit.tofurc before tofu destroy
+	// (ActionDestroyed or pre-restore destroy of the current root).
+	CurrentProviderMirror string
+	// DestroyProviderMirror, when set, resolves the verified offline provider
+	// mirror matching an applied root's own configuration and lock before
+	// ActionDestroyed runs tofu init/destroy. Falls back to CurrentProviderMirror.
+	DestroyProviderMirror func(ctx context.Context, runtimeRoot string) (string, error)
 	// Environment adds process environment for one stack's OpenTofu run,
 	// such as the Compose interpolation environment of a Core payload.
 	Environment func(Stack) ([]string, error)
@@ -131,28 +142,6 @@ func Prepare(request Request) (_ Journal, _ bool, returnErr error) {
 	return journal, false, nil
 }
 
-// forceUnchanged turns every applied stack whose files already equal the
-// checkpoint into a restored one that keeps its files.
-func forceUnchanged(request Request, steps []Step, results map[string]StepResult) bool {
-	captured := make(map[string]bool, len(request.TargetRoots))
-	for _, root := range request.TargetRoots {
-		captured[root.RuntimeRoot] = true
-	}
-	changed := false
-	for index, step := range steps {
-		if step.Action != ActionUnchanged || step.Role == hostRole || !captured[step.RuntimeRoot] {
-			continue
-		}
-		if applied, err := hasAppliedRoot(request.WorkspaceRoot, step.RuntimeRoot); err != nil || !applied {
-			continue
-		}
-		steps[index].Action = ActionRestored
-		results[step.RuntimeRoot] = StepResult{FilesRestored: true}
-		changed = true
-	}
-	return changed
-}
-
 // reconverge reopens a journal for one more convergence of its stacks. A
 // journal still in progress keeps the stacks it already converged, so a
 // rollback that is interrupted again and again still ends.
@@ -169,60 +158,6 @@ func reconverge(request Request, journal *Journal) bool {
 		}
 	}
 	return true
-}
-
-// RootsUnchanged reports whether every captured root of a checkpoint still
-// holds exactly the files the checkpoint captured. It only reads.
-func RootsUnchanged(workspaceRoot string, roots []TargetRoot) (bool, error) {
-	for _, root := range roots {
-		equal, err := rootEquals(workspaceRoot, root.RuntimeRoot, root.Files)
-		if err != nil || !equal {
-			return false, err
-		}
-	}
-	return true, nil
-}
-
-// Materialize places scaffolding only for steps that will still execute.
-// Admission is reacquired after Prepare and held through these writes. It is
-// released before executor-state recovery and its governed child handoff.
-func Materialize(request Request, journal Journal, current *terramatehost.Layout, target terramatehost.Layout) (returnErr error) {
-	admission, err := acquireGenericRollbackAdmission(request, journal.Steps)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if request.Admission == nil {
-			returnErr = errors.Join(returnErr, admission.Close())
-		}
-	}()
-	roots := make([]string, 0, len(journal.Steps))
-	for _, step := range journal.Steps {
-		previous := journal.Results[step.RuntimeRoot]
-		if step.Action == ActionUnchanged || previous.Status == StackConverged || previous.Status == StackSkipped {
-			continue
-		}
-		if step.Role != hostRole {
-			exists, err := directoryExists(request.WorkspaceRoot, step.RuntimeRoot)
-			if err != nil {
-				return err
-			}
-			// Only the executor creates an identified root. Scaffolding must
-			// not turn an absent root into an existing, unmarked one before
-			// checkpoint recovery rechecks destination custody.
-			if !exists {
-				continue
-			}
-		}
-		roots = append(roots, step.RuntimeRoot)
-	}
-	if current != nil {
-		if _, err := terramatehost.MaterializeRoots(request.WorkspaceRoot, *current, roots, admission); err != nil {
-			return err
-		}
-	}
-	_, err = terramatehost.MaterializeRoots(request.WorkspaceRoot, target, roots, admission)
-	return err
 }
 
 // Plan decides one action per local stack. Stacks of the current graph run
@@ -254,12 +189,25 @@ func Plan(request Request) ([]Step, error) {
 			step.Action = ActionRestored
 		case !inTarget[stack.RuntimeRoot]:
 			// Added after the checkpoint: tear it down if anything of it
-			// exists on disk.
+			// exists on disk, unless the checkpoint already captured this exact
+			// leftover root and it has not changed since (for example a
+			// previously removed workload whose root a failing change set never
+			// reached). Any root holding live changes or not captured at
+			// checkpoint time is destroyed.
 			exists, err := directoryExists(request.WorkspaceRoot, stack.RuntimeRoot)
 			if err != nil {
 				return nil, err
 			}
 			if exists {
+				if captured {
+					equal, err := rootEquals(request.WorkspaceRoot, stack.RuntimeRoot, files)
+					if err != nil {
+						return nil, err
+					}
+					if equal {
+						break
+					}
+				}
 				step.Action = ActionDestroyed
 			}
 		case !captured:
@@ -513,7 +461,25 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 			return finish(StackFailed, err.Error())
 		}
 		if applied {
-			if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
+			mirror := request.CurrentProviderMirror
+			if request.DestroyProviderMirror != nil {
+				resolved, err := request.DestroyProviderMirror(ctx, step.RuntimeRoot)
+				if err != nil {
+					return finish(StackFailed, err.Error())
+				}
+				if resolved != "" {
+					mirror = resolved
+				}
+			}
+			if mirror != "" {
+				if err := bindRootProviderMirror(request.WorkspaceRoot, step.RuntimeRoot, mirror); err != nil {
+					return finish(StackFailed, err.Error())
+				}
+				initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color")
+				if err != nil || initialized.ExitCode != 0 {
+					return finish(StackFailed, commandDetail("tofu init", initialized, err))
+				}
+			} else if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
 				return finish(StackFailed, detail)
 			}
 			// A native root forgets its data volumes (`destroy = false`);
@@ -545,6 +511,11 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 			// restored ones by name, and a wrapper and a native root never
 			// own the same containers at once. Data volumes stay.
 			if step.Action == ActionRestored && (targetNative || currentNative) {
+				if request.CurrentProviderMirror != "" {
+					if err := bindRootProviderMirror(request.WorkspaceRoot, step.RuntimeRoot, request.CurrentProviderMirror); err != nil {
+						return finish(StackFailed, err.Error())
+					}
+				}
 				if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
 					return finish(StackFailed, detail)
 				}
@@ -553,12 +524,16 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 					return finish(StackFailed, commandDetail("tofu destroy of the current root", left, err))
 				}
 			}
-			if err := restoreRoot(request.WorkspaceRoot, step.RuntimeRoot, files); err != nil {
+			if err := restoreRoot(request.WorkspaceRoot, step.RuntimeRoot, files, request.TargetProviderMirror); err != nil {
 				return finish(StackFailed, err.Error())
 			}
 			result.FilesRestored = true
 			journal.Results[step.RuntimeRoot] = result
 			if err := SaveJournal(request.WorkspaceRoot, *journal); err != nil {
+				return finish(StackFailed, err.Error())
+			}
+		} else if request.TargetProviderMirror != "" {
+			if err := bindRootProviderMirror(request.WorkspaceRoot, step.RuntimeRoot, request.TargetProviderMirror); err != nil {
 				return finish(StackFailed, err.Error())
 			}
 		}
@@ -569,15 +544,13 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 		if err != nil {
 			return finish(StackFailed, err.Error())
 		}
-		if targetNative || currentNative {
-			// The restored lock can name other providers than the ones the
-			// root was initialized with.
-			initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color")
-			if err != nil || initialized.ExitCode != 0 {
-				return finish(StackFailed, commandDetail("tofu init", initialized, err))
-			}
-		} else if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
-			return finish(StackFailed, detail)
+		// The restored or recreated lock can name a different provider version
+		// or provider set than .terraform/ was initialized with (including on
+		// a Stage 1 wrapper root after a local-provider bump). Always run
+		// readonly offline init against the bound mirror before apply.
+		initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color")
+		if err != nil || initialized.ExitCode != 0 {
+			return finish(StackFailed, commandDetail("tofu init", initialized, err))
 		}
 		var complete func(context.Context) error
 		if request.Native != nil {
@@ -613,17 +586,6 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 	}
 }
 
-// currentExecutionNative reports whether the workload root's executor marker
-// records a native Docker-provider execution.
-func currentExecutionNative(workspaceRoot, runtimeRoot string) bool {
-	absolute, err := confinedFile(workspaceRoot, runtimeRoot, false)
-	if err != nil {
-		return false
-	}
-	marker, err := opentofu.ReadRootMarker(absolute)
-	return err == nil && marker.Execution == opentofu.RootExecutionNativeDocker
-}
-
 func commandDetail(command string, result terramatehost.StackTofuResult, err error) string {
 	detail := command
 	if err != nil {
@@ -653,48 +615,6 @@ func ensureInitialized(
 		return commandDetail("tofu init", initialized, err)
 	}
 	return ""
-}
-
-func rootFilePaths(runtimeRoot string) (state, config, lock, compose, environment string) {
-	parent := path.Dir(runtimeRoot)
-	return path.Join(runtimeRoot, opentofu.StateFile),
-		path.Join(runtimeRoot, opentofu.ConfigFile),
-		path.Join(runtimeRoot, opentofu.LockFile),
-		path.Join(parent, opentofu.ComposeFile),
-		path.Join(parent, opentofu.EnvFile)
-}
-
-func hasAppliedRoot(workspaceRoot, runtimeRoot string) (bool, error) {
-	state, config, _, _, _ := rootFilePaths(runtimeRoot)
-	for _, relative := range []string{config, state} {
-		absolute, err := confinedFile(workspaceRoot, relative, false)
-		if err != nil {
-			return false, err
-		}
-		info, err := os.Lstat(absolute)
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		if err != nil || !info.Mode().IsRegular() {
-			return false, fmt.Errorf("%s must be a regular file", relative)
-		}
-	}
-	return true, nil
-}
-
-func directoryExists(workspaceRoot, runtimeRoot string) (bool, error) {
-	absolute, err := confinedFile(workspaceRoot, runtimeRoot, false)
-	if err != nil {
-		return false, err
-	}
-	info, err := os.Lstat(absolute)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return false, fmt.Errorf("%s must be a plain directory", runtimeRoot)
-	}
-	return true, nil
 }
 
 func rootEquals(workspaceRoot, runtimeRoot string, files RootFiles) (bool, error) {
@@ -727,78 +647,6 @@ func rootEquals(workspaceRoot, runtimeRoot string, files RootFiles) (bool, error
 		}
 	}
 	return true, nil
-}
-
-// restoreRoot writes the checkpoint payload first and the state last, the
-// order executor-state recovery uses. A recreated root must still hold the
-// executor's root marker: the runtime executor, not the rollback, creates
-// roots.
-func restoreRoot(workspaceRoot, runtimeRoot string, files RootFiles) error {
-	if err := opentofu.RequireGenericRestoreAdmission(workspaceRoot, []string{runtimeRoot}); err != nil {
-		return err
-	}
-	marker, err := confinedFile(workspaceRoot, path.Join(runtimeRoot, opentofu.MarkerFile), false)
-	if err != nil {
-		return err
-	}
-	if info, statErr := os.Lstat(marker); statErr != nil || !info.Mode().IsRegular() {
-		return errors.New("the runtime root has no executor root marker; the runtime executor must materialize the root before it can be restored")
-	}
-	state, config, lock, compose, environment := rootFilePaths(runtimeRoot)
-	type rootWrite struct {
-		path string
-		data []byte
-		mode os.FileMode
-	}
-	writes := make([]rootWrite, 0, 5)
-	if files.HasEnvironment {
-		writes = append(writes, rootWrite{environment, files.Environment, 0o600})
-	}
-	if files.HasCompose {
-		writes = append(writes, rootWrite{compose, files.Compose, 0o600})
-	}
-	if files.HasLock {
-		writes = append(writes, rootWrite{lock, files.Lock, 0o640})
-	}
-	writes = append(writes, rootWrite{config, files.Config, 0o640}, rootWrite{state, files.State, 0o600})
-	for _, write := range writes {
-		absolute, err := confinedFile(workspaceRoot, write.path, false)
-		if err != nil {
-			return err
-		}
-		if err := writeAtomic(absolute, write.data, write.mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// removeRoot deletes a destroyed stack's runtime root and, for a workload or
-// module stack, its project directory (Compose file and .env) too. Data
-// volumes are Docker objects and stay.
-func removeRoot(workspaceRoot, runtimeRoot string) error {
-	target := runtimeRoot
-	parent := path.Dir(runtimeRoot)
-	switch path.Dir(parent) {
-	case path.Join(".stackkit", "runtime", opentofu.ApplicationsDir),
-		path.Join(".stackkit", "runtime", opentofu.ModulesDir):
-		target = parent
-	}
-	absolute, err := confinedFile(workspaceRoot, target, false)
-	if err != nil {
-		return err
-	}
-	info, err := os.Lstat(absolute)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s must be a plain directory", target)
-	}
-	if err := os.RemoveAll(absolute); err != nil {
-		return fmt.Errorf("remove %s: %w", filepath.ToSlash(target), err)
-	}
-	return nil
 }
 
 // hostRole is the role of the host pre-step stack (owner decision O1).

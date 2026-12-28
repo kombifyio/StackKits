@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"cuelang.org/go/cue"
@@ -18,6 +17,7 @@ import (
 	vpnaddon "github.com/kombifyio/stackkits/addons/vpn"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // The tools of the VPN add-on on the Authority's host. WireGuard runs on the
@@ -129,9 +129,9 @@ func loadVPNHostFor(root string, selection identity.HomeVPNSelection) (vpnHost, 
 	return host, nil
 }
 
-// localOnly reports a homelab declared local-only, which lab.home is by
-// contract (homelab identity target §5).
-func (h vpnHost) localOnly() bool { return strings.EqualFold(h.domain, "lab.home") }
+// localOnly reports a homelab declared local-only, which lab.home and its
+// isolated child zones are by contract (homelab identity target §5).
+func (h vpnHost) localOnly() bool { return resolvedplan.IsLocalOnlyZone(h.domain) }
 
 func (h vpnHost) dir(parts ...string) string {
 	return filepath.Join(append([]string{h.root, filepath.FromSlash(identity.HomeVPNCustodyDir)}, parts...)...)

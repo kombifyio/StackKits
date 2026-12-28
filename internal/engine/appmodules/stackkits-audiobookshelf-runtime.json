@@ -13,7 +13,39 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "audiobookshelf-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Audiobookshelf",
+    "bundleKind": "AudiobookshelfWorkloadBundle",
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routeRequiredOnOIDC": true,
+    "allowAnyResources": true,
+    "forbidAccelerator": true
   },
   "route": {
     "serviceRef": "media-audiobooks",
@@ -120,5 +152,21 @@
         }
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

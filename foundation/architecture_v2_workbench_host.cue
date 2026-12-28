@@ -51,7 +51,7 @@ _architectureV2WorkbenchHostModules: [{
 		health: {kind: "http", path: "/.well-known/kombify-workbench-host", port: 3773}, resources: {memoryLimit: "4g", memoryReservation: "512m"}
 	}]}
 	renderUnits: [{
-		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:5ee4efad4eb0222d37e754b4155a742d9e994604db66360c560b16afe43085c9"
+		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:fa4168b4daa867c03478d66138a068a3d37c89b39bfbd09bb402db0dd944991a"
 		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: [], outputs: ["workloads/workbench-host/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
 		serviceEndpoints: [{serviceRef: "dev-workbench", upstreamProtocol: "http", targetPort: 3773, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "workbench-host-http", data: {bindingRef: "dev-workbench", requiredClasses: ["personal"], locality: "primary-site"}}]
 	}, _architectureV2WorkbenchHostStack.unit]

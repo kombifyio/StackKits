@@ -171,7 +171,7 @@ _architectureV2SingleServiceProviders: [for slug, app in SingleServiceApplicatio
 
 _architectureV2SingleServiceModules: [for slug, app in SingleServiceApplications {
 	let stack = _architectureV2WorkloadTerramateStack & {_slug: slug, _placement: {scope: "node-local", cardinality: "one-per-node"}}
-	let schema = "stackkit.private-service/v1|\(app.workload)|\(slug)|\(app.tag)|\(app.digest)\([if app.cloudSite {"|cloud-site"}, ""][0])"
+	let schema = "stackkit.app-module/v3|\(app.moduleID)|\(app.workload)|\(slug)|\(app.tag)|\(app.digest)\([if app.cloudSite {"|cloud-site"}, ""][0])"
 	metadata:           {id: app.moduleID, version: "1.0.0", description: app.description}
 	role:               "workload"
 	providerRef:        app.providerID

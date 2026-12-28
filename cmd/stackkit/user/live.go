@@ -12,7 +12,8 @@ import (
 )
 
 type liveHousehold struct {
-	workspace string
+	workspace   string
+	provisioner FilesProvisioner
 	// closeWayIn stops what leads in from outside when the home becomes home-only.
 	closeWayIn func(context.Context) error
 }
@@ -24,8 +25,8 @@ func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localow
 		if err != nil {
 			return err
 		}
-		member, err = service.ProjectHouseholdUser(ctx, request, func(_ context.Context, subject string) error {
-			_, revokeErr := h.revokeMember(subject)
+		member, err = service.ProjectHouseholdUser(ctx, request, func(chainCtx context.Context, subject string) error {
+			_, revokeErr := h.revokeMember(chainCtx, subject)
 			return revokeErr
 		})
 		h.showGroupChange(ctx, err)
@@ -81,18 +82,29 @@ func (h liveHousehold) ListHouseholdUsers(ctx context.Context) ([]localowner.Hou
 }
 
 // revokeMember ends what the account holds on this server, including the
-// application accounts the gate opens for it.
-func (h liveHousehold) revokeMember(subject string) (identity.HomeRevocation, error) {
+// application accounts the gate opens for it and active Nextcloud sessions.
+func (h liveHousehold) revokeMember(ctx context.Context, subject string) (identity.HomeRevocation, error) {
 	removal, err := identity.RevokeHomeAccount(h.workspace, subject, time.Now())
 	if err != nil {
 		return removal, err
 	}
-	return removal, localevidence.ForgetApplicationAccounts(h.workspace, "", subject)
+	if err := localevidence.ForgetApplicationAccounts(h.workspace, "", subject); err != nil {
+		return removal, err
+	}
+	if h.provisioner != nil {
+		appArtifacts, err := h.provisioner.RevokeFilesAccess(ctx, h.workspace, subject)
+		if err != nil {
+			return removal, err
+		}
+		removal.Artifacts = append(removal.Artifacts, appArtifacts...)
+	}
+	return removal, nil
 }
 
 // RemoveHouseholdUser runs the local removal chain (target §10): the
-// member's devices, credentials, VPN peers and account revocation first, then
-// the PocketID user, whose deletion ends its passkeys and PocketID sessions.
+// member's devices, credentials, VPN peers, installed Nextcloud account and
+// account revocation first, then the PocketID user, whose deletion ends its
+// passkeys and PocketID sessions.
 func (h liveHousehold) RemoveHouseholdUser(ctx context.Context, username string) (identity.HomeRevocation, error) {
 	var removal identity.HomeRevocation
 	err := lifecyclemutation.WithIdleMutation(h.workspace, lifecyclemutation.JoinRequest{Command: "user remove"}, func() error {
@@ -100,9 +112,9 @@ func (h liveHousehold) RemoveHouseholdUser(ctx context.Context, username string)
 		if err != nil {
 			return err
 		}
-		_, err = service.RemoveHouseholdUser(ctx, username, func(_ context.Context, subject string) error {
+		_, err = service.RemoveHouseholdUser(ctx, username, func(chainCtx context.Context, subject string) error {
 			var revokeErr error
-			removal, revokeErr = h.revokeMember(subject)
+			removal, revokeErr = h.revokeMember(chainCtx, subject)
 			return revokeErr
 		})
 		return err

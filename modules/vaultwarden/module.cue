@@ -209,7 +209,25 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "vaultwarden"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["vault-owner-invite"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:           "Vaultwarden"
+		bundleKind:            "VaultwardenWorkloadBundle"
+		admitsEarlierContract: true
+		healthPin:             {port: 80, path: "/alive", blocking: true}
+		routeProtocols:        ["http", "https"]
+		dataBinding:           "workload"
+		dataClasses:           ["secret"]
+		allowAnyResources:     true
+	}
 	route: {
 		serviceRef:        "vault"
 		targetPort:        80
@@ -223,9 +241,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"admin-token": purpose: "Custody secret slot admin-token for vaultwarden"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "vaultwarden", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -238,6 +253,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["vaultwarden"]
+			// Vaultwarden loads dotenv via ENV_FILE. Real environment values would win.
+			nativeSecretReader: "env-file"
 			environment: {
 				SIGNUPS_ALLOWED: "false"
 			}

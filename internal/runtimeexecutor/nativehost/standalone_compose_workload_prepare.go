@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/imagepreparation"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"path/filepath"
@@ -13,9 +15,10 @@ import (
 )
 
 type standaloneComposeProject struct {
-	firewall *ownappfirewall.Guard
-	unitRef  string
-	name     string
+	activation *localevidence.IssuedSecretSlot
+	firewall   *ownappfirewall.Guard
+	unitRef    string
+	name       string
 	// The selected manager's physical Compose identity; the canonical node
 	// project and persisted recipe remain StackKits-owned.
 	runtimeProject string
@@ -31,7 +34,7 @@ func (o *osStandaloneComposeWorkloadOperations) prepare(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
 ) (standaloneComposeProject, error) {
-	return o.prepareWithOptions(ctx, deployment, true, true)
+	return o.prepareWithOptions(ctx, deployment, composePreparation{ensureIdentity: true, includePullCustody: true})
 }
 
 // prepareWithIdentityMutation renders from existing owner custody when
@@ -44,15 +47,22 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 	deployment SelectedPaaSWorkloadDeployment,
 	ensureIdentity bool,
 ) (standaloneComposeProject, error) {
-	return o.prepareWithOptions(ctx, deployment, ensureIdentity, false)
+	return o.prepareWithOptions(ctx, deployment, composePreparation{ensureIdentity: ensureIdentity})
+}
+
+type composePreparation struct {
+	ensureIdentity     bool
+	includePullCustody bool
+	// Only the manager preparing an Apply can select an issued replacement.
+	activateIssued bool
 }
 
 func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
-	ensureIdentity bool,
-	includePullCustody bool,
+	options composePreparation,
 ) (standaloneComposeProject, error) {
+	ensureIdentity, includePullCustody := options.ensureIdentity, options.includePullCustody
 	if ctx == nil {
 		return standaloneComposeProject{}, errors.New("standalone Compose operations require a context")
 	}
@@ -146,6 +156,15 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 		}
 	}
 	facts := standaloneComposeHostFacts{dockerRoot: dockerRoot}
+	if options.activateIssued && !o.preview && generationartifact.ImmichAddOnUsesIssuedCredential(bundle.ModuleRef) {
+		slot, err := ImmichAddOnCredential(o.workspaceRoot, deployment)
+		if err != nil {
+			return standaloneComposeProject{}, err
+		}
+		if slot.Pending() {
+			facts.activation = &slot
+		}
+	}
 	if facts.notify, err = o.resolveHomeAssistantNotify(ctx, bundle, ensureIdentity); err != nil {
 		return standaloneComposeProject{}, err
 	}
@@ -170,8 +189,9 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 	name := standaloneComposeProjectName(bundle)
 	directory := standaloneComposeProjectDirectory(o.workspaceRoot, name)
 	return standaloneComposeProject{
-		unitRef: deployment.UnitRef,
-		name:    name, directory: directory, compose: compose, environment: environment,
+		activation: facts.activation,
+		unitRef:    deployment.UnitRef,
+		name:       name, directory: directory, compose: compose, environment: environment,
 		configFiles: configFiles, bundle: bundle, entry: entry,
 	}, nil
 }

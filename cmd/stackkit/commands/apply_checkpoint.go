@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
@@ -207,4 +208,47 @@ func (cp *applyCheckpoint) finish(afterApply func(func() error)) error {
 		return tx.RemoveRegularFile(applyCheckpointPath, info)
 	})
 	return nil
+}
+
+// A process killed during setup never runs Apply's deferred finish. After a
+// full setup retry, retire only that ordinary request. The next Apply may
+// need to deliver newly issued credentials even when its plan is unchanged.
+func finishRetriedApply(ctx context.Context, a nativeV2AppliedAuthority, run applyledger.Ledger) error {
+	if run.Overall != applyledger.OverallApplied || run.ApplyResultHash == "" ||
+		!ledgerMatchesAppliedAuthority(run, a) || a.AppliedRequestDigest == "" {
+		return nil
+	}
+	return withLifecycleMutation(a.WorkspaceRoot, "setup", func() error {
+		return withArchitectureV2OutputLock(a.WorkspaceRoot, a.OutputRoot, func(tx *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
+			if err := verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, a, nativeV2InspectionOptions{requireApply: true, ownerSetup: true}); err != nil {
+				return err
+			}
+			return withApplyLedgerLock(a.WorkspaceRoot, func(*confinedfs.Transaction) error {
+				current, _, err := applyledger.LoadLatest(a.WorkspaceRoot)
+				if err != nil || current == nil || current.Overall != applyledger.OverallApplied || !sameApplyLedgerRun(*current, run) {
+					return err
+				}
+				return removeFinishedCheckpoint(tx, run.PlanHash, a.AppliedRequestDigest)
+			})
+		})
+	})
+}
+
+func removeFinishedCheckpoint(tx *confinedfs.Transaction, planHash, requestDigest string) error {
+	raw, info, err := tx.ReadStableBounded(applyCheckpointPath, 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var cp applyCheckpoint
+	if err := json.Unmarshal(raw, &cp); err != nil {
+		return err
+	}
+	if cp.Release != nil || len(cp.CompletedRoots) == 0 || planHash == "" || cp.PlanHash != planHash ||
+		requestDigest == "" || cp.RequestDigest != requestDigest {
+		return nil
+	}
+	return tx.RemoveRegularFile(applyCheckpointPath, info)
 }

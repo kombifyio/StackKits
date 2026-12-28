@@ -510,9 +510,9 @@ func dockerFallbackCleanup(ctx context.Context, deleteVolumes, purge bool) error
 	return nil
 }
 
-// removeStackKitImages removes pre-pulled StackKit images.
+// removeStackKitImages removes legacy cached images on explicit purge.
 func removeStackKitImages(ctx context.Context) {
-	images := baseKitImages("")
+	images := legacyPurgeImages()
 	dockerClient := newRemoveDockerClient()
 	printInfo("Removing %d image(s)...", len(images))
 	for _, img := range images {

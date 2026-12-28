@@ -110,8 +110,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "stalwart"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "stalwart"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["stalwart"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "on-demand"
+		setupActionRefs: ["stalwart-mail-domain-setup"]
+	}
 	route: {
 		serviceRef:        "mail-server"
 		targetPort:        8080
@@ -125,9 +130,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"admin-password": purpose: "Password of the recovery administrator"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "stalwart", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

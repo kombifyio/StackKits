@@ -12,9 +12,23 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
-  "lifecycle": {
-    "requiredSafetyInit": []
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
   },
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
   "route": {
     "serviceRef": "ai-control-plane",
     "targetPort": 3100,
@@ -149,6 +163,7 @@
         "ref": "docker.io/library/postgres:17-alpine",
         "digest": "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "paperclip",
@@ -192,5 +207,23 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": true,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

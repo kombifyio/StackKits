@@ -160,7 +160,9 @@ func (o *osStandaloneComposeWorkloadOperations) PrepareWorkloadCompose(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
 ) (NativeWorkloadCompose, error) {
-	project, err := o.prepare(ctx, deployment)
+	project, err := o.prepareWithOptions(ctx, deployment, composePreparation{
+		ensureIdentity: true, includePullCustody: true, activateIssued: true,
+	})
 	if err != nil {
 		return NativeWorkloadCompose{}, err
 	}

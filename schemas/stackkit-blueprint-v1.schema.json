@@ -385,6 +385,39 @@
         "recorded"
       ]
     },
+    "BlueprintRoleConstraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coLocation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlueprintRoleSet"
+          },
+          "maxItems": 16
+        },
+        "separation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlueprintRoleSet"
+          },
+          "maxItems": 16
+        }
+      }
+    },
+    "BlueprintRoleSet": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "controller",
+          "worker",
+          "storage",
+          "edge"
+        ]
+      },
+      "maxItems": 4,
+      "minItems": 2
+    },
     "BlueprintRoles": {
       "type": "array",
       "items": {
@@ -569,6 +602,9 @@
     },
     "kind": {
       "const": "StackBlueprint"
+    },
+    "roleConstraints": {
+      "$ref": "#/$defs/BlueprintRoleConstraints"
     }
   },
   "required": [

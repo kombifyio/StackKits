@@ -38,17 +38,17 @@ func ComponentReleaseTrack(moduleID string) string {
 }
 
 // withoutComponentRelease returns workload settings without the generic
-// `release` and `componentReleases` overrides, which every workload admits
-// beside its declared inputs.
+// `release`, `componentReleases` and `memoryLimit.<componentId>` overrides,
+// which every workload admits beside its declared inputs.
 func withoutComponentRelease(settings map[string]any) map[string]any {
 	_, release := settings[componentReleaseSetting]
 	_, companions := settings[ComponentReleasesSetting]
-	if !release && !companions {
+	if !release && !companions && len(memoryLimitKeys(settings)) == 0 {
 		return settings
 	}
 	declared := make(map[string]any, len(settings))
 	for key, value := range settings {
-		if key != componentReleaseSetting && key != ComponentReleasesSetting {
+		if key != componentReleaseSetting && key != ComponentReleasesSetting && !strings.HasPrefix(key, MemoryLimitSettingPrefix) {
 			declared[key] = value
 		}
 	}
@@ -267,6 +267,10 @@ func requireComponentReleaseAdapter(workloadID string, workload *resolvedWorkloa
 		return fail(ErrInvalidInput, "spec.workloads."+workloadID+".settings."+ComponentReleasesSetting,
 			"a companion release requires the %s runtime adapter", componentReleaseAdapter)
 	}
+	if keys := memoryLimitKeys(workload.settings); len(keys) > 0 && workload.runtimeAdapterID != componentReleaseAdapter {
+		return fail(ErrInvalidInput, "spec.workloads."+workloadID+".settings."+keys[0],
+			"a memory limit requires the %s runtime adapter", componentReleaseAdapter)
+	}
 	if _, selected := workload.settings[componentReleaseSetting]; !selected {
 		return nil
 	}
@@ -277,7 +281,7 @@ func requireComponentReleaseAdapter(workloadID string, workload *resolvedWorkloa
 	return nil
 }
 
-func projectComponentRelease(moduleID string, rawIntent any, runtime map[string]any) error {
+func projectComponentRelease(moduleID string, rawIntent any, module, runtime map[string]any) error {
 	selected, err := intentComponentRelease(moduleID, rawIntent)
 	if err != nil {
 		return err
@@ -289,10 +293,15 @@ func projectComponentRelease(moduleID string, rawIntent any, runtime map[string]
 	if err := applyComponentRelease(moduleID, selected, runtime); err != nil {
 		return err
 	}
-	return applyComponentReleases(moduleID, companions, runtime)
+	if err := applyComponentReleases(moduleID, companions, runtime); err != nil {
+		return err
+	}
+	intent, _ := rawIntent.(map[string]any)
+	settings, _ := intent["settings"].(map[string]any)
+	return applyMemoryLimits(moduleID, settings, module, runtime)
 }
 
-func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, runtime map[string]any) error {
+func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, module, runtime map[string]any) error {
 	workloads, err := objectListOptional(map[string]any(plan), "workloads")
 	if err != nil {
 		return fail(ErrInvalidInput, "resolvedPlan.workloads", "%v", err)
@@ -322,10 +331,17 @@ func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, runtime ma
 			return fail(ErrInvalidInput, "resolvedPlan.workloads."+fmt.Sprint(workload["id"])+".settings."+ComponentReleasesSetting,
 				"a companion release requires the %s runtime adapter", componentReleaseAdapter)
 		}
+		if keys := memoryLimitKeys(settings); len(keys) > 0 && adapterID != componentReleaseAdapter {
+			return fail(ErrInvalidInput, "resolvedPlan.workloads."+fmt.Sprint(workload["id"])+".settings."+keys[0],
+				"a memory limit requires the %s runtime adapter", componentReleaseAdapter)
+		}
 		if err := applyComponentRelease(moduleID, selected, runtime); err != nil {
 			return err
 		}
-		return applyComponentReleases(moduleID, companions, runtime)
+		if err := applyComponentReleases(moduleID, companions, runtime); err != nil {
+			return err
+		}
+		return applyMemoryLimits(moduleID, settings, module, runtime)
 	}
 	return applyComponentRelease(moduleID, nil, runtime)
 }

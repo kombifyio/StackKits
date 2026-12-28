@@ -13,7 +13,45 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "dokuwiki-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "DokuWiki",
+    "description": "File-based wiki with revision history and search. No kombify Wiki replication or native MCP.",
+    "bundleKind": "PrivateServiceWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "originSelector": "single-site",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": false,
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "schemaBoundary": "cloud-site",
+    "supportedSiteKinds": [
+      "home",
+      "cloud"
+    ]
   },
   "route": {
     "serviceRef": "wiki",
@@ -85,5 +123,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

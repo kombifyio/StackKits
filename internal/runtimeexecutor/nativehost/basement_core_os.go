@@ -262,6 +262,15 @@ func (o *osBasementCoreOperations) prepareApply() (basementApplyPreparation, err
 	if err := localevidence.ReplayBasementRuntimeRewrites(o.workspaceRoot); err != nil {
 		return basementApplyPreparation{}, fmt.Errorf("finish an interrupted joined-core or homelab-zone custody rewrite: %w", err)
 	}
+	runtimeCustody, err := localevidence.LoadBasementRuntimeCustody(o.workspaceRoot)
+	if err != nil && !errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing) {
+		return basementApplyPreparation{}, fmt.Errorf("verify Basement runtime custody before apply: %w", err)
+	}
+	if err == nil {
+		if err := localevidence.RequireJoinedCoreForLocalChildZone(o.workspaceRoot, runtimeCustody.Domain); err != nil {
+			return basementApplyPreparation{}, err
+		}
+	}
 	_, _, browserCAReload, err := localevidence.BasementBrowserCAMigrationChain(o.workspaceRoot)
 	if err != nil {
 		return basementApplyPreparation{}, fmt.Errorf("verify explicit browser CA transition: %w", err)

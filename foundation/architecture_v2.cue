@@ -640,12 +640,13 @@ import (
 	// explicit host is refused fail-closed until renderers and certificates
 	// support a separate sign-in origin.
 	_hostMatchesDerived: (_lowerHost == _derivedHost) & true
-	let _localOnly = _lowerHost == "id.lab.home" || _lowerHost == "lab.home"
+	let _localOnlyChild = _lowerName =~ #LocalOnlyChildZonePattern && _lowerName !~ #LocalOnlyReservedChildPattern
+	let _localOnly = _lowerHost == "id.lab.home" || _lowerHost == "lab.home" || (_localOnlyChild && _lowerHost == "id.\(_lowerName)")
 	let _reserved = _lowerHost =~ #IdentityOriginReservedNamePattern
 	let _managedAddressSuffix = "\\." + strings.Replace(#ManagedAddressParentDomainV1, ".", "\\.", -1) + "$"
 	let _managedSignInSuffix = "\\." + strings.Replace(#ManagedSignInParentDomainV1, ".", "\\.", -1) + "$"
 	if _localOnly {
-		_localOnlyRequiresLocalHomelab: (_lowerName == "lab.home") & true
+		_localOnlyRequiresLocalHomelab: (_lowerName == "lab.home" || _localOnlyChild) & true
 		source:                         "local-only"
 		certificates:                   "homelab-root"
 	}
@@ -728,6 +729,12 @@ import (
 // Special-use and reserved suffixes that no public certificate authority
 // signs (RFC 6761, RFC 6762, RFC 8375, RFC 2606, ICANN .internal) plus the
 // private home and lan zones.
+// #LocalOnlyChildZonePattern admits one isolated single-label child zone
+// directly below lab.home for a local-only joined server (never an Authority
+// core service host). Every other reserved special-use name stays reserved-name.
+#LocalOnlyChildZonePattern:    "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.lab\\.home$"
+#LocalOnlyReservedChildPattern: "^(id|base|auth|ca)\\.lab\\.home$"
+
 #IdentityOriginReservedNamePattern: "(^|\\.)(localhost|local|internal|arpa|test|invalid|example|home|lan)$"
 
 #IdentityTrustPrincipalV2: "human" | "device" | "workload"
@@ -1573,7 +1580,7 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 #BootstrapLevelSourceV2: "unifier_proposal" | "system_default" | "explicit_stack_override" | "upgrade_migrated"
 
 // #ResolvedBootstrapLevelSourceV2 is the provenance of one resolved level.
-#ResolvedBootstrapLevelSourceV2: #BootstrapLevelSourceV2 | "bare_clamp" | "workload_override"
+#ResolvedBootstrapLevelSourceV2: #BootstrapLevelSourceV2 | "bare_clamp" | "workload_override" | "group_override"
 
 #InstallIntentV2: {
 	mode:    *"bootstrapped" | "bare" | "advanced"
@@ -1832,10 +1839,13 @@ _stackBrandAccentHexV1: {
 	routes?: [string]:         #ServiceRouteIntentV2
 	data?:      #DataPlacementIntent
 	placement?: #PlacementIntent
-	// lab.home is the identity origin only of a homelab declared local-only
-	// (homelab identity target §5, §14.2); a kombify.me name or an own domain
-	// serves id.<name> with publicly trusted certificates instead.
-	if strings.ToLower(network.domain.base) == "lab.home" {
+	// lab.home (and an isolated single-label child zone below lab.home for a
+	// local-only joined server) is the identity origin only of a homelab
+	// declared local-only (homelab identity target §5, §14.2); a kombify.me
+	// name or an own domain serves id.<name> with publicly trusted certificates
+	// instead.
+	let _lowerDomainBase = strings.ToLower(network.domain.base)
+	if _lowerDomainBase == "lab.home" || (_lowerDomainBase =~ #LocalOnlyChildZonePattern && _lowerDomainBase !~ #LocalOnlyReservedChildPattern) {
 		placement: #PlacementIntent & {mode: "local-only"}
 	}
 	if identity != _|_ if identity.signInOrigin != _|_ {
@@ -7762,12 +7772,14 @@ _otlpTransportPostureV1: {
 // the StackKits support/compatibility statement; kernel, runtime, and
 // virtualization observations explain why a particular host is or is not
 // currently usable and never name a server provider.
+#ObservedHostOS: {
+	family:       "linux"
+	distribution: #ContractID
+	version:      string & =~"^[^[:space:]]+$"
+}
+
 #HostConformanceFactsV1: {
-	os: {
-		family:       "linux"
-		distribution: #ContractID
-		version:      string & =~"^[^[:space:]]+$"
-	}
+	os: #ObservedHostOS
 	architecture: "amd64" | "arm64"
 	// Optional on arm64 and when the platform has no safe CPU feature source.
 	// Values 1 and 2 are currently measured; 3 and 4 remain reserved levels.
@@ -7896,12 +7908,20 @@ _otlpTransportPostureV1: {
 	nodes: [#NodeID]: {
 		siteAddress?:                 #NetworkAddressV2
 		observedSiteKind?:            #SiteKind
+		observedOS?:                  #ObservedHostOS
 		arch?:                        "amd64" | "arm64"
 		amd64MicroarchitectureLevel?: int & >=1 & <=4
 		cpuCores?:                    int & >=1
 		ramGB?:                       int & >=1
 		storageGB?:                   int & >=1
 		storageCapacity?:             #InventoryStorageCapacityV2
+		// A measured zero is idle. No observation means the competing
+		// load is unknown, even when the host size is known.
+		observedUsage?: {
+			cpuCores:  number & >=0
+			ramGB:     number & >=0
+			storageGB: number & >=0
+		}
 		virtualization?:              #RuntimeVirtualizationV2
 		// Present only when the node was observed; empty means no GPU.
 		accelerators?: [...#InventoryAcceleratorV1]
@@ -8897,7 +8917,8 @@ _otlpTransportPostureV1: {
 	settings: #PublicSettings | *{}
 	secretRefs: [string]: #SecretReference | *{}
 	// The applied setup depth of this workload: bare clamp, then the
-	// workload's own override, then install.bootstrapLevel.
+	// workload's own override, then the override of its use case's primary
+	// workload (group_override), then install.bootstrapLevel.
 	bootstrapLevel:       #BootstrapLevelV2
 	bootstrapLevelSource: #ResolvedBootstrapLevelSourceV2
 
@@ -9060,7 +9081,7 @@ _otlpTransportPostureV1: {
 	// The applied stack-wide setup depth and its provenance. bare clamps the
 	// level to clean.
 	bootstrapLevel:       #BootstrapLevelV2
-	bootstrapLevelSource: #ResolvedBootstrapLevelSourceV2 & !="workload_override"
+	bootstrapLevelSource: #ResolvedBootstrapLevelSourceV2 & !="workload_override" & !="group_override"
 	if mode == "bare" {bootstrapLevel: "clean"}
 	platform: {
 		management:      "selected-provider" | "standalone" | "native"

@@ -34,7 +34,7 @@ type householdAPI interface {
 }
 
 // FilesAccount is the secret-free result of app-local Cloudreve household
-// provisioning. Selected is false when the current Plan has no Files workload.
+// provisioning. Selected is false without Files or with native Nextcloud sign-in.
 type FilesAccount struct {
 	Selected   bool
 	AccountRef string
@@ -47,6 +47,7 @@ type FilesAccount struct {
 type FilesProvisioner interface {
 	EnsureFilesAccount(context.Context, string, localowner.HouseholdUser) (FilesAccount, error)
 	RevealFilesCredential(context.Context, string, localowner.HouseholdUser) ([]byte, error)
+	RevokeFilesAccess(context.Context, string, string) ([]identity.HomeRevokedArtifact, error)
 }
 
 type commandResult struct {
@@ -157,15 +158,17 @@ Owner and admin identities cannot be created or removed here.`,
 		Short: "Remove a household user and everything they hold on this Authority",
 		Long: `Remove one household member with the local removal chain: every device of
 the member is revoked (with its credentials, VPN add-on peer, sessions and app
-credentials), the member's account joins the revoked accounts of the
-Owner-signed Home trust and can never enroll again, and then the PocketID user
-is deleted, which ends the member's passkeys and PocketID sessions. The output
-lists each revocation-registry artifact and what the chain did for it.`,
+credentials), any installed Nextcloud account for that subject is disabled so
+active web, OCS and WebDAV sessions end immediately, the member's account joins
+the revoked accounts of the Owner-signed Home trust and can never enroll again,
+and then the PocketID user is deleted, which ends the member's passkeys and
+PocketID sessions. The output lists each revocation-registry artifact and what
+the chain did for it.`,
 		Example: `  # Remove a household user
   stackkit user remove alex --owner-approve`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runUserRemove(cmd, api, resync, args[0])
+			return runUserRemove(cmd, api, provisioner, resync, args[0])
 		},
 	}
 	remove.Flags().Bool("owner-approve", false, "Explicitly approve removing this household user")
@@ -214,7 +217,7 @@ lists each revocation-registry artifact and what the chain did for it.`,
 	ownerActivate.Flags().Bool("owner-approve", false, "Explicitly approve reissuing the owner activation link")
 	owner.AddCommand(ownerStatus, ownerActivate, newOwnerSetupCommand(api), newOwnerReconcileCommand(api), newDomainMigrationCommand(api, domain))
 
-	command.AddCommand(add, list, apps, remove, newProjectionCommand(api), owner, newHouseholdActivateCommand(api), newFilesCommand(api, provisioner))
+	command.AddCommand(add, list, apps, remove, newProjectionCommand(api, provisioner), owner, newHouseholdActivateCommand(api), newFilesCommand(api, provisioner))
 	return command
 }
 
@@ -561,7 +564,7 @@ func runUserList(cmd *cobra.Command, api householdAPI) error {
 	return nil
 }
 
-func runUserRemove(cmd *cobra.Command, api householdAPI, resync OverlayResync, username string) error {
+func runUserRemove(cmd *cobra.Command, api householdAPI, provisioner FilesProvisioner, resync OverlayResync, username string) error {
 	approved, err := cmd.Flags().GetBool("owner-approve")
 	if err != nil {
 		return err
@@ -569,7 +572,7 @@ func runUserRemove(cmd *cobra.Command, api householdAPI, resync OverlayResync, u
 	if !approved {
 		return errors.New("user remove requires explicit --owner-approve")
 	}
-	service, err := resolveHousehold(cmd, api)
+	service, err := resolveHouseholdWithProvisioner(cmd, api, provisioner)
 	if err != nil {
 		return err
 	}
@@ -605,6 +608,10 @@ func runUserRemove(cmd *cobra.Command, api householdAPI, resync OverlayResync, u
 }
 
 func resolveHousehold(cmd *cobra.Command, api householdAPI) (householdAPI, error) {
+	return resolveHouseholdWithProvisioner(cmd, api, nil)
+}
+
+func resolveHouseholdWithProvisioner(cmd *cobra.Command, api householdAPI, provisioner FilesProvisioner) (householdAPI, error) {
 	if api != nil {
 		return api, nil
 	}
@@ -612,7 +619,7 @@ func resolveHousehold(cmd *cobra.Command, api householdAPI) (householdAPI, error
 	if err != nil {
 		return nil, err
 	}
-	return liveHousehold{workspace: root}, nil
+	return liveHousehold{workspace: root, provisioner: provisioner}, nil
 }
 
 func workspaceRoot(cmd *cobra.Command) (string, error) {

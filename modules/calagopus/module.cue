@@ -245,8 +245,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "calagopus"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["calagopus"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: requiredSafetyInit: ["panel-bootstrap", "panel-keys", "wings-bootstrap"]
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		requiredSafetyInit: ["panel-bootstrap", "panel-keys", "wings-bootstrap"]
+		setupMode: "on-demand"
+		setupActionRefs: ["calagopus-game-server-setup"]
+	}
 	route: {
 		serviceRef:        "game"
 		targetPort:        8000
@@ -279,11 +285,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	]
 	configFiles: [for ref in ["panel", "panel-bootstrap", "panel-keys", "wings-bootstrap"] for file in _files {componentRef: ref, file}]
 	backup: {
-		volumes: [
-			{componentRef: "panel", volumeRef: "data"},
-			{componentRef: "panel-database", volumeRef: "database"},
-			{componentRef: "wings", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -328,6 +329,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["panel-database"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB:   "panel"
 				POSTGRES_USER: "panel"

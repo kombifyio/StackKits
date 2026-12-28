@@ -194,7 +194,7 @@ func resolveModuleRuntimeContracts(moduleID string, contract map[string]any, raw
 	if err != nil {
 		return nil, nil, nil, nil, "", err
 	}
-	if err := projectComponentRelease(moduleID, rawIntent, resolvedRuntime); err != nil {
+	if err := projectComponentRelease(moduleID, rawIntent, contract, resolvedRuntime); err != nil {
 		return nil, nil, nil, nil, "", err
 	}
 	if err := projectPrivateModuleRuntime(moduleID, rawIntent, resolvedRuntime); err != nil {

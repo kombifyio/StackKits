@@ -90,10 +90,26 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-workbench-host-runtime"
 	workloadRef:    "dev-workbench"
 	alternativeRef: "workbench-host"
-	release:        "3.14.10-trixie"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "workbench-host"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:      "Workbench host"
+		bundleKind:       "WorkbenchHostWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "workload"
+		dataClasses:      ["personal"]
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "dev-workbench"
 		targetPort:        3773
@@ -105,9 +121,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "workbench-host", volumeRef: "state"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

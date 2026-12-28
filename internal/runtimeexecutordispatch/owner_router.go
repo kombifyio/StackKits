@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
@@ -25,6 +26,9 @@ type OwnerRoute struct {
 	Target       runtimeexecutor.RuntimeTarget
 	Executor     runtimeexecutor.Executor
 	Compensation runtimeapply.CompensationMode
+	// DependsOn holds exact requirement IDs on this channel supplied by the
+	// product registry, never by an Apply caller.
+	DependsOn []string
 }
 
 // OwnerRouter dispatches the independently executable owners on one exact
@@ -45,6 +49,8 @@ type ownerRoute struct {
 	identity      runtimeexecutor.ExecutorIdentity
 	executor      runtimeexecutor.Executor
 	compensation  runtimeapply.CompensationMode
+	dependsOn     []string
+	order         int
 }
 
 // NewOwnerRouter fixes the exact target-to-owner mapping at construction.
@@ -71,7 +77,11 @@ func newOwnerRouter(identity runtimeexecutor.ExecutorIdentity, routes []OwnerRou
 	channelRef := ""
 	siteRef := ""
 	nodeRef := ""
-	for index, route := range routes {
+	ordered, err := orderOwnerRoutes(routes)
+	if err != nil {
+		return nil, err
+	}
+	for index, route := range ordered {
 		target := cloneRuntimeTarget(route.Target)
 		if route.Executor == nil || target.RequirementID == "" ||
 			len(target.SiteRefs) != 1 || len(target.NodeRefs) != 1 ||
@@ -111,6 +121,8 @@ func newOwnerRouter(identity runtimeexecutor.ExecutorIdentity, routes []OwnerRou
 			identity:      childIdentity,
 			executor:      route.Executor,
 			compensation:  compensation,
+			dependsOn:     slices.Clone(route.DependsOn),
+			order:         index,
 		}
 	}
 	return &OwnerRouter{
@@ -147,8 +159,9 @@ func (r *OwnerRouter) Execute(ctx context.Context, request runtimeexecutor.Execu
 		}
 		prepared = append(prepared, preparedExecution{
 			label: route.requirementID, scope: ScopeOwner, executor: route.executor, request: childRequest, compensation: route.compensation,
-			critical: criticalRuntimeTargets(groups[targetHash].runtime),
-			platform: marketplaceInstallation(groups[targetHash].runtime), platformBound: marketplaceAdapterBound(groups[targetHash].runtime),
+			dependsOn: route.dependsOn,
+			critical:  criticalRuntimeTargets(groups[targetHash].runtime),
+			platform:  marketplaceInstallation(groups[targetHash].runtime), platformBound: marketplaceAdapterBound(groups[targetHash].runtime),
 		})
 	}
 	return executePrepared(ctx, request, prepared, r.journal)
@@ -223,14 +236,52 @@ func partitionOwnerRequest(request runtimeexecutor.ExecutionRequest, channelRef,
 		sort.Slice(group.backupTargetBindings, func(i, j int) bool { return group.backupTargetBindings[i].ID < group.backupTargetBindings[j].ID })
 		groups[targetHash] = group
 	}
-	sort.Slice(selected, func(i, j int) bool {
-		left, right := groups[selected[i]].runtime[0], groups[selected[j]].runtime[0]
+	for _, hash := range selected {
+		for _, dependency := range routes[hash].dependsOn {
+			if _, present := selectedByRequirement[dependency]; !present {
+				return nil, nil, fmt.Errorf("runtime owner %q is missing prerequisite %q", routes[hash].requirementID, dependency)
+			}
+		}
+	}
+	sort.Slice(selected, func(i, j int) bool { return routes[selected[i]].order < routes[selected[j]].order })
+	return groups, selected, nil
+}
+
+// orderOwnerRoutes takes the first ready owner in the existing platform and
+// certificate order. Check the entire graph during channel preparation, before
+// any executor can run, including executors on other channels.
+func orderOwnerRoutes(routes []OwnerRoute) ([]OwnerRoute, error) {
+	pending := slices.Clone(routes)
+	sort.Slice(pending, func(i, j int) bool {
+		left, right := pending[i].Target, pending[j].Target
 		if leftRank, rightRank := ownerExecutionRank(left), ownerExecutionRank(right); leftRank != rightRank {
 			return leftRank < rightRank
 		}
-		return routes[selected[i]].requirementID < routes[selected[j]].requirementID
+		return left.RequirementID < right.RequirementID
 	})
-	return groups, selected, nil
+	if !slices.ContainsFunc(pending, func(route OwnerRoute) bool { return len(route.DependsOn) > 0 }) {
+		return pending, nil
+	}
+	ordered := make([]OwnerRoute, 0, len(pending))
+	done := make(map[string]bool, len(pending))
+	ready := func(route OwnerRoute) bool {
+		for _, id := range route.DependsOn {
+			if !done[id] {
+				return false
+			}
+		}
+		return true
+	}
+	for len(pending) > 0 {
+		next := slices.IndexFunc(pending, ready)
+		if next < 0 {
+			return nil, fmt.Errorf("runtime owner %q has a missing or cyclic prerequisite", pending[0].Target.RequirementID)
+		}
+		ordered = append(ordered, pending[next])
+		done[pending[next].Target.RequirementID] = true
+		pending = slices.Delete(pending, next, next+1)
+	}
+	return ordered, nil
 }
 
 // Certificate contracts observe the workload routes of the same node. Their

@@ -14,7 +14,7 @@
     "catalog": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["useCases", "platformCatalog"],
+      "required": ["useCases", "platformCatalog", "blueprintProfiles"],
       "properties": {
         "authoring": {
           "type": "object",
@@ -29,6 +29,12 @@
           "type": "array",
           "items": { "$ref": "#/$defs/useCase" }
         },
+        "blueprintProfiles": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The multi-goal profiles in display order.",
+          "items": { "$ref": "#/$defs/blueprintProfile" }
+        },
         "kitCores": {
           "type": "array",
           "items": { "$ref": "#/$defs/authoringWorkload" }
@@ -37,6 +43,29 @@
     }
   },
   "$defs": {
+    "useCaseRefs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" }
+    },
+    "blueprintProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "goals", "standardGoals", "expansion", "allowedExpansion", "blueprintGoals"],
+      "properties": {
+        "id": { "enum": ["family", "documents-media", "self-employed", "paperwork-beta", "infinity"] },
+        "goals": { "$ref": "#/$defs/useCaseRefs", "description": "The selected goals. Empty exactly when allGoals is true." },
+        "allGoals": { "const": true, "description": "Selects every application use case the release offers." },
+        "standardGoals": { "$ref": "#/$defs/useCaseRefs", "minItems": 1 },
+        "expansion": { "$ref": "#/$defs/useCaseRefs" },
+        "allowedExpansion": { "$ref": "#/$defs/useCaseRefs", "description": "The goals a person may leave for later." },
+        "blueprintGoals": { "$ref": "#/$defs/useCaseRefs", "minItems": 1 },
+        "optionalWorkloads": { "$ref": "#/$defs/useCaseRefs", "minItems": 1, "description": "Add-on workloads of the blueprint goals." }
+      },
+      "if": { "required": ["allGoals"] },
+      "then": { "properties": { "goals": { "maxItems": 0 } } },
+      "else": { "properties": { "goals": { "minItems": 1 } } }
+    },
     "platformCatalog": {
       "type": "object",
       "additionalProperties": false,
@@ -303,8 +332,20 @@
         "workloadRef": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "defaultAlternative": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "alternatives": { "type": "array", "items": { "$ref": "#/$defs/authoringAlternative" } },
-        "addOns": { "type": "array", "items": { "$ref": "#/$defs/authoringWorkload" } }
-      }
+        "addOns": { "type": "array", "items": { "$ref": "#/$defs/authoringWorkload" } },
+        "planned": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "candidates"],
+          "description": "A planned use case: shown and selectable as an intent, never installed. Consumers keep it out of every install, create and recommendation request.",
+          "properties": {
+            "reason": { "type": "string", "minLength": 1 },
+            "candidates": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" } }
+          }
+        }
+      },
+      "if": { "required": ["planned"] },
+      "then": { "not": { "anyOf": [{ "required": ["workloadRef"] }, { "required": ["defaultAlternative"] }, { "required": ["addOns"], "properties": { "addOns": { "minItems": 1 } } }] } }
     },
     "authoringModule": {
       "type": "object",
@@ -334,6 +375,21 @@
           "description": "Present and true only when the module may run on the Cloud site of a Modern Homelab; absent means false.",
           "type": "boolean",
           "const": true
+        },
+        "memoryLimits": {
+          "description": "Components whose memory limit the workload setting memoryLimit.<componentId> may raise; absent when none or when the alternative is not delivered by native Compose.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["componentId", "default", "maximum"],
+            "properties": {
+              "componentId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "default": { "type": "string", "pattern": "^[1-9][0-9]*(m|g)$" },
+              "maximum": { "type": "string", "pattern": "^[1-9][0-9]*(m|g)$" }
+            }
+          }
         }
       }
     },

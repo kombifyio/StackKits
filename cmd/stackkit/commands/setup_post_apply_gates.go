@@ -239,23 +239,12 @@ func applyTailoredPersonalization(ctx context.Context, plan resolvedplan.Resolve
 		if !slices.Contains(requirement.SiteRefs, binding.SiteRef) || !slices.Contains(requirement.NodeRefs, binding.NodeRef) {
 			continue
 		}
-		switch requirement.ModuleRef {
-		case "stackkits-basement-core-lite-runtime", "stackkits-cloud-core-standalone-runtime":
-			if levels.Install.Level == stackspecintent.BootstrapLevelTailored {
-				refs[engine.PersonalizeBaseHubBranding] = true
-				refs[engine.PersonalizeTinyAuthBranding] = true
-			}
-		case "stackkits-homepage-runtime":
-			if levels.ForWorkload(requirement.WorkloadRef).Level == stackspecintent.BootstrapLevelTailored {
-				refs[engine.PersonalizeHomepageTailoring] = true
-			}
-		case "stackkits-uptime-kuma-runtime":
-			if levels.ForWorkload(requirement.WorkloadRef).Level == stackspecintent.BootstrapLevelTailored {
-				refs[engine.PersonalizeUptimeKumaTailoring] = true
-			}
-		case "stackkits-homarr-runtime":
-			if levels.ForWorkload(requirement.WorkloadRef).Level == stackspecintent.BootstrapLevelTailored {
-				refs[engine.PersonalizeHomarrTailoring] = true
+		// Workloads use their approved depth. A stack-wide instance with
+		// no workload falls back to the installation level.
+		level := levels.ForWorkload(requirement.WorkloadRef).Level
+		if level == stackspecintent.BootstrapLevelTailored {
+			for _, ref := range engine.PersonalizationRefsForModule(requirement.ModuleRef) {
+				refs[ref] = true
 			}
 		}
 	}

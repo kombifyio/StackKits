@@ -139,13 +139,15 @@ type productRuntimeOwnerRegistration struct {
 }
 
 type productPreparedRuntimeTarget struct {
-	target   runtimeexecutor.RuntimeTarget
-	executor runtimeexecutor.Executor
-	identity runtimeexecutor.ExecutorIdentity
-	mode     runtimeapply.CompensationMode
+	dependsOn []string
+	target    runtimeexecutor.RuntimeTarget
+	executor  runtimeexecutor.Executor
+	identity  runtimeexecutor.ExecutorIdentity
+	mode      runtimeapply.CompensationMode
 }
 
 type productPlannedRuntimeTarget struct {
+	dependsOn    []string
 	target       runtimeexecutor.RuntimeTarget
 	health       []runtimeexecutor.HealthTarget
 	factory      ProductRuntimeOwnerFactory
@@ -431,6 +433,9 @@ func (r *ProductRuntimeOwnerRegistry) prepare(request runtimeexecutor.ExecutionR
 			localFactory: registration.local, mode: registration.compensation,
 		})
 	}
+	if err := bindProductRuntimePeers(planned, request.Artifacts); err != nil {
+		return nil, err
+	}
 	channelAdmissions, err := admitProductExecutionChannels(planned, r.channels)
 	if err != nil {
 		return nil, err
@@ -513,6 +518,7 @@ func prepareProductHybridExecutionChannel(version, channelRef string, planned []
 		}
 		prepared = append(prepared, productPreparedRuntimeTarget{
 			target: target.target, executor: executor, identity: identity, mode: target.mode,
+			dependsOn: target.dependsOn,
 		})
 	}
 	sort.Slice(prepared, func(i, j int) bool { return prepared[i].target.RequirementID < prepared[j].target.RequirementID })
@@ -520,6 +526,7 @@ func prepareProductHybridExecutionChannel(version, channelRef string, planned []
 	for index, child := range prepared {
 		ownerRoutes[index] = runtimeexecutordispatch.OwnerRoute{
 			Target: child.target, Executor: child.executor, Compensation: child.mode,
+			DependsOn: child.dependsOn,
 		}
 	}
 	identity, err := productRuntimeOwnerRouterIdentity(version, channelRef, prepared)
@@ -769,12 +776,13 @@ func safeProductRuntimeExecutorIdentity(executor runtimeexecutor.Executor) (iden
 
 func productRuntimeOwnerRouterIdentity(version, channelRef string, prepared []productPreparedRuntimeTarget) (runtimeexecutor.ExecutorIdentity, error) {
 	type component struct {
-		Target   runtimeexecutor.RuntimeTarget    `json:"target"`
-		Executor runtimeexecutor.ExecutorIdentity `json:"executor"`
+		Target    runtimeexecutor.RuntimeTarget    `json:"target"`
+		Executor  runtimeexecutor.ExecutorIdentity `json:"executor"`
+		DependsOn []string                         `json:"dependsOn,omitempty"`
 	}
 	components := make([]component, len(prepared))
 	for index, child := range prepared {
-		components[index] = component{Target: child.target, Executor: child.identity}
+		components[index] = component{Target: child.target, Executor: child.identity, DependsOn: child.dependsOn}
 	}
 	canonical, err := resolvedplan.CanonicalJSON(struct {
 		Contract   string      `json:"contract"`

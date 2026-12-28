@@ -165,8 +165,20 @@ Built-in read-only and diagnostic tools:
 - `stackkit_module_profiles`, `stackkit_application_delivery_compatibility`
 - `stackkit_validate_spec`, `stackkit_generate_preview`, `stackkit_config_get`,
   `stackkit_compat_check`
+- `stackkit_blueprint_profile` lists the released profiles. Supply `profile`,
+  `setup_level` and optional `with` workload IDs to obtain the same portable
+  JSON as `stackkit blueprint profile`. Local changes require a separate preview.
 - `stackkit_blueprint_export` returns the portable StackBlueprint JSON from the
   desired StackSpec in the workspace. Pass `spec_path` to select a different file.
+- `stackkit_blueprint_preview` binds a StackBlueprint (`blueprint_path`) to a
+  local DeploymentBinding (`binding_path`) and returns the status, node and
+  repairs of every choice, the access effects that need consent, the exact
+  StackSpec changes, the plan hash and the approval digest. It writes nothing.
+  Report deployment status and technical support separately. The `fit` fields
+  describe the selected hosts, measured load and remaining evidence gaps.
+  On a home that accepted a blueprint before, `update` compares the accepted
+  version, the home's own changes and the new version per value.
+  Saving the result stays with `stackkit blueprint accept`.
 - `stackkit_status`, `stackkit_logs_list`, `stackkit_log_get` as HTTP calls to
   `stackkit-server` in `server` mode, only when the process-backed CLI is not
   bound

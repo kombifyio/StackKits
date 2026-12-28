@@ -1,10 +1,17 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-zigbee2mqtt-runtime",
-  "workloadRef": "smart-home-zigbee",
   "alternativeRef": "zigbee2mqtt",
-  "release": "2.14.1",
-  "entryComponent": "zigbee2mqtt",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,9 +19,40 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "zigbee2mqtt",
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
   },
+  "moduleRef": "stackkits-zigbee2mqtt-runtime",
+  "release": "2.14.1",
+  "settings": [
+    {
+      "id": "usb-device",
+      "type": "path",
+      "required": true
+    },
+    {
+      "id": "mqtt-server",
+      "type": "url",
+      "required": true
+    },
+    {
+      "id": "zigbee-adapter",
+      "type": "enum",
+      "required": false,
+      "enumValues": [
+        "zstack",
+        "ember",
+        "deconz",
+        "zigate",
+        "zboss",
+        "zoh"
+      ]
+    }
+  ],
+  "workloadRef": "smart-home-zigbee",
   "route": {
     "serviceRef": "smart-home-zigbee",
     "targetPort": 8080,
@@ -117,5 +155,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": true,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

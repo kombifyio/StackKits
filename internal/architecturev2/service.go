@@ -12,6 +12,7 @@ import (
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
@@ -453,6 +454,7 @@ func newServiceWithValidatedAuthority(authority *cueAuthority, contract Compiler
 		MinimumGeneratorVersion:   contract.MinimumGeneratorVersion,
 		RendererID:                contract.RendererID,
 		RendererVersion:           contract.RendererVersion,
+		SetupDeclaration:          engine.SetupDeclarationForModule,
 	})
 	if err != nil {
 		return nil, resolveError(ErrAuthorityLoad, "construct governed compiler: "+err.Error(), err)

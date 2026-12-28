@@ -10,8 +10,8 @@ package foundation
 	type:        "auth"
 	required:    false
 	enabled:     true // Release default: generated with PocketID OIDC provider config (engine default EnableTinyauth=true)
-	image:       "ghcr.io/steveiliop56/tinyauth"
-	tag:         "v5.0.7"
+	image:       ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]["tinyauth"].image
+	tag:         ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]["tinyauth"].tag
 	description: "ForwardAuth gateway. Protects all services via TinyAuth middleware backed by Pocket ID."
 	needs: ["traefik"]
 

@@ -39,10 +39,9 @@ Contract: foundation.#ModuleContract & {
 			website: "https://www.navidrome.org"
 			docs:    "https://www.navidrome.org/docs"
 			license: "GPL-3.0"
-			support: [{
-				kind: "sponsor"
-				url:  "https://github.com/sponsors/deluan"
-			}]
+			support: [
+				{kind: "sponsor", url: "https://github.com/sponsors/deluan"},
+			]
 		}
 	}
 
@@ -70,7 +69,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "navidrome/navidrome"
+			github: repo: "navidrome/navidrome"
 			registry: image: "deluan/navidrome"
 			track: "minor"
 		}
@@ -117,10 +116,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-navidrome-runtime"
 	workloadRef:    "media-music"
 	alternativeRef: "navidrome"
-	release:        "0.64.2"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "navidrome"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["navidrome-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:       "Navidrome"
+		bundleKind:        "NavidromeWorkloadBundle"
+		routeProtocols:    ["http", "https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "media-music"
 		targetPort:        4533
@@ -132,9 +148,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "navidrome", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

@@ -2,24 +2,21 @@ package architecturev2renderer
 
 import (
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 // governedHomeIdentityComponents lists the only application components that
 // may reach the home identity provider server-side and hold a Pocket ID
 // client. Both rights exist for native OIDC sign-in; they are never generic.
 var governedHomeIdentityComponents = map[string]string{
-	jellyfinWorkloadModuleID:       "jellyfin",
-	homeAssistantWorkloadModuleID:  "home-assistant",
-	vaultwardenWorkloadModuleID:    "vaultwarden",
-	immichWorkloadModuleID:         "immich-server",
-	immichLiteWorkloadModuleID:     "immich-server",
-	paperlessWorkloadModuleID:      "paperless",
-	nextcloudWorkloadModuleID:      "nextcloud",
-	forgejoWorkloadModuleID:        "forgejo",
-	audiobookshelfWorkloadModuleID: "audiobookshelf",
+	homeAssistantWorkloadModuleID: "home-assistant",
+	nextcloudWorkloadModuleID:     "nextcloud",
+	forgejoWorkloadModuleID:       "forgejo",
 }
 
 var pocketIDTemplatePlaceholder = regexp.MustCompile(`\{\{[^}]*\}\}`)
@@ -38,9 +35,6 @@ func validateHomeIdentityRights(moduleRef string, component selectedPaaSRuntimeC
 	if err := validateHomeAssistantOIDC(moduleRef, component, path); err != nil {
 		return err
 	}
-	if err := validateAudiobookshelfOIDC(moduleRef, component, path); err != nil {
-		return err
-	}
 	if err := validateNextcloudOIDC(moduleRef, component, path); err != nil {
 		return err
 	}
@@ -48,7 +42,12 @@ func validateHomeIdentityRights(moduleRef string, component selectedPaaSRuntimeC
 	if access == nil && client == nil {
 		return nil
 	}
-	if governedHomeIdentityComponents[moduleRef] != component.ID {
+	if declared, standard := standardAppModuleComponent(moduleRef, component.ID); standard {
+		wantAccess, wantClient := appModuleIdentityTraits(declared.Traits)
+		if !reflect.DeepEqual(access, wantAccess) || !reflect.DeepEqual(client, wantClient) {
+			return fail(ErrInvalidPlan, path, "home identity rights differ from the module declaration")
+		}
+	} else if governedHomeIdentityComponents[moduleRef] != component.ID {
 		return fail(ErrInvalidPlan, path, "home identity access is admitted only for governed native OIDC applications")
 	}
 	if access == nil || !strings.HasPrefix(access.CABundleTarget, "/") || len(access.CABundleEnvironment) == 0 {
@@ -125,6 +124,33 @@ type ApplicationDeliveryPocketIDClient struct {
 type ApplicationDeliveryPocketIDClientConfiguration struct {
 	Target string
 	Body   string
+}
+
+func appModuleIdentityTraits(traits engine.AppModuleV3Traits) (*selectedPaaSHomeIdentityAccess, *selectedPaaSPocketIDClient) {
+	var accessBinding *selectedPaaSHomeIdentityAccess
+	var clientBinding *selectedPaaSPocketIDClient
+	if access := traits.HomeIdentityAccess; access != nil {
+		accessBinding = &selectedPaaSHomeIdentityAccess{
+			CABundleTarget:      access.CABundleTarget,
+			CABundleEnvironment: slices.Clone(access.CABundleEnvironment),
+		}
+	}
+	if client := traits.PocketIDClient; client != nil {
+		pc := &selectedPaaSPocketIDClient{
+			Public:       client.PublicClient,
+			CallbackPath: client.CallbackPath,
+			CallbackURLs: slices.Clone(client.CallbackURLs),
+			Environment:  maps.Clone(client.Environment),
+		}
+		if client.Configuration != nil {
+			pc.Configuration = &selectedPaaSPocketIDClientConfiguration{
+				Target: client.Configuration.Target,
+				Body:   client.Configuration.Body,
+			}
+		}
+		clientBinding = pc
+	}
+	return accessBinding, clientBinding
 }
 
 func homeIdentityDescriptors(component selectedPaaSRuntimeComponent) (*ApplicationDeliveryHomeIdentityAccess, *ApplicationDeliveryPocketIDClient) {

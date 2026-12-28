@@ -478,6 +478,9 @@ func rolloutFailure(phase string, err error) {
 		Message:      err.Error(),
 		FailureClass: rollout.ClassifyFailure(err.Error()),
 	}
+	if errors.Is(err, errRestoreDrillCheckInterrupted) {
+		event.FailureClass = "cancelled"
+	}
 	if phase == "apply" {
 		diagnostic := diagnoseExecutorFailure(err)
 		event.Attributes = map[string]string{"executorDiagnosticCode": diagnostic.Code}

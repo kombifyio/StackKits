@@ -7,9 +7,9 @@ code. Their upstream licenses do not change the StackKits license choice in
 
 | Component | Bundled version | License | Source and upstream notice |
 | --- | --- | --- | --- |
-| Terramate CLI | 0.17.1 | MPL-2.0 | [Source](https://github.com/terramate-io/terramate/tree/v0.17.1), [LICENSE](https://github.com/terramate-io/terramate/blob/v0.17.1/LICENSE), [ThirdPartyNotice.txt](https://github.com/terramate-io/terramate/blob/v0.17.1/ThirdPartyNotice.txt) (reproduced below) |
-| OpenTofu CLI | 1.12.6 | MPL-2.0 | [Source](https://github.com/opentofu/opentofu/tree/v1.12.6), [LICENSE](https://github.com/opentofu/opentofu/blob/v1.12.6/LICENSE) |
-| OpenTofu `hashicorp/local` provider | 2.5.3 | MPL-2.0 | [Source](https://github.com/opentofu/terraform-provider-local/tree/v2.5.3), [LICENSE](https://github.com/opentofu/terraform-provider-local/blob/v2.5.3/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
+| Terramate CLI | 0.17.4 | MPL-2.0 | [Source](https://github.com/terramate-io/terramate/tree/v0.17.4), [LICENSE](https://github.com/terramate-io/terramate/blob/v0.17.4/LICENSE), [ThirdPartyNotice.txt](https://github.com/terramate-io/terramate/blob/v0.17.4/ThirdPartyNotice.txt) (reproduced below) |
+| OpenTofu CLI | 1.12.15 | MPL-2.0 | [Source](https://github.com/opentofu/opentofu/tree/v1.12.15), [LICENSE](https://github.com/opentofu/opentofu/blob/v1.12.15/LICENSE) |
+| OpenTofu `hashicorp/local` provider | 2.9.1 | MPL-2.0 | [Source](https://github.com/opentofu/terraform-provider-local/tree/v2.9.1), [LICENSE](https://github.com/opentofu/terraform-provider-local/blob/v2.9.1/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | OpenTofu `kreuzwerker/docker` provider | 4.6.0 | MPL-2.0 | [Source](https://github.com/kreuzwerker/terraform-provider-docker/tree/v4.6.0), [LICENSE](https://github.com/kreuzwerker/terraform-provider-docker/blob/v4.6.0/LICENSE); upstream LICENSE is also present beside each bundled provider binary. Used only by roots of modules explicitly opted in to the ADR-0045 Stage 2 pilot |
 | OpenTofu `coolify-terraform/coolify` provider | 0.1.27 | MPL-2.0 | [Source](https://github.com/coolify-terraform/terraform-provider-coolify/tree/v0.1.27), [LICENSE](https://github.com/coolify-terraform/terraform-provider-coolify/blob/v0.1.27/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | immich-go (Photos import, Google Photos Takeout importer) | 0.32.0 | AGPL-3.0 | [Source](https://github.com/simulot/immich-go/tree/v0.32.0), [LICENSE](https://github.com/simulot/immich-go/blob/v0.32.0/LICENSE); the upstream LICENSE travels as `licenses/immich-go/LICENSE` in every archive and package. Unmodified upstream release executable, run as its own process, never linked (see the section below) |
@@ -142,7 +142,7 @@ npm consumers receive these static artifacts and need no Go source checkout.
 Upstream: [Go source](https://github.com/golang/go),
 [license](https://github.com/golang/go/blob/master/LICENSE).
 
-## Terramate v0.17.1 upstream ThirdPartyNotice.txt
+## Terramate v0.17.4 upstream ThirdPartyNotice.txt
 
 ```text
 NOTICES

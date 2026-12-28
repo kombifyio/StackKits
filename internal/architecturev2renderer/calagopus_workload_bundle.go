@@ -30,7 +30,7 @@ const calagopusWorkloadRendererSchema = `stackkit.workload-bundle/v2|CalagopusWo
 var calagopusPlatform = gamePlatform{
 	name: "Calagopus", alternative: "calagopus", moduleID: calagopusWorkloadModuleID, unitID: "calagopus",
 	providerRef: "stackkits-calagopus", kind: "CalagopusWorkloadBundle",
-	templateRef: "builtin://workloads/calagopus/bundle/v1.json", outputRef: "workloads/calagopus/bundle.json",
+	outputRef: "workloads/calagopus/bundle.json",
 	healthRef: "calagopus-panel-http", approvalID: "approve-calagopus-wings-lifecycle-owner",
 	approvalEvidence: "calagopus-wings-lifecycle-owner-governance",
 	release:          calagopusPanelRelease, schema: calagopusWorkloadRendererSchema, routePort: calagopusPanelPort,

@@ -13,8 +13,10 @@ type CatalogContent struct {
 	Authoring       struct {
 		RetainedRemovalCandidates bool `json:"retainedRemovalCandidates"`
 	} `json:"authoring"`
-	UseCases []UseCase           `json:"useCases"`
-	KitCores []AuthoringWorkload `json:"kitCores,omitempty"`
+	UseCases []UseCase `json:"useCases"`
+	// BlueprintProfiles are the multi-goal profiles in display order.
+	BlueprintProfiles []BlueprintProfile  `json:"blueprintProfiles"`
+	KitCores          []AuthoringWorkload `json:"kitCores,omitempty"`
 }
 
 type UseCaseManifest struct {

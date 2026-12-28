@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
+	"gopkg.in/yaml.v3"
 	"strings"
 	"time"
 )
@@ -85,6 +86,12 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	}
 	options.stackSpecData = append([]byte(nil), rawSpec...)
 	if mode == architectureV2Apply {
+		// Refuse an independent apply on a local-only child zone before any
+		// lock, custody or container mutation: a child zone below lab.home
+		// exists only for a server joined to the lab.home Authority.
+		if err := admitLocalChildZoneBeforeApply(wd, rawSpec); err != nil {
+			return err
+		}
 		// Resolve the candidate before acquiring the activation lock, opening
 		// Apply custody, writing Inventory or initializing rollout observation.
 		if err := g.admitApplyCandidate(rawSpec, inventory); err != nil {
@@ -425,3 +432,33 @@ func (g architectureV2ExecutionGate) admitApplyCandidate(spec, inventory []byte)
 type applyCandidateRejection struct{ error }
 
 func (e *applyCandidateRejection) Unwrap() error { return e.error }
+
+// admitLocalChildZoneBeforeApply refuses an independent apply on a local-only
+// child zone (<child>.lab.home) before the server joins the lab.home Authority
+// and binds its TinyAuth client.
+func admitLocalChildZoneBeforeApply(wd string, rawSpec []byte) error {
+	addr, err := localevidence.LocalIdentityRuntimeAddress(wd)
+	if err != nil && !errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing) {
+		return fmt.Errorf("verify local identity before apply: %w", err)
+	}
+	if err == nil {
+		if err := localevidence.RequireJoinedCoreForLocalChildZone(wd, addr.Domain); err != nil {
+			return err
+		}
+	}
+	var spec struct {
+		Network struct {
+			Domain struct {
+				Base string `yaml:"base"`
+			} `yaml:"domain"`
+		} `yaml:"network"`
+	}
+	if err := yaml.Unmarshal(rawSpec, &spec); err != nil {
+		return fmt.Errorf("read the deployment domain before apply: %w", err)
+	}
+	domain := strings.TrimSuffix(strings.TrimSpace(spec.Network.Domain.Base), ".")
+	if resolvedplan.IsLocalOnlyChildZone(domain) && !strings.EqualFold(domain, strings.TrimSuffix(strings.TrimSpace(addr.Domain), ".")) {
+		return errors.New("the local child zone must match the initialized Basement before apply")
+	}
+	return localevidence.RequireJoinedCoreForLocalChildZone(wd, domain)
+}

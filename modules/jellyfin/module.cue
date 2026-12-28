@@ -220,7 +220,25 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "jellyfin"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: optionalAppsetupRef: "setup/jellyfin-owner-bootstrap"
+	lifecycle: {
+		minFunctionalLevel:  "clean"
+		optionalAppsetupRef: "setup/jellyfin-owner-bootstrap"
+		setupMode:           "on-demand"
+		setupActionRefs: ["jellyfin-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:       "Jellyfin"
+		bundleKind:        "JellyfinWorkloadBundle"
+		routeProtocols:    ["http", "https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "media"
 		targetPort:        8096
@@ -232,9 +250,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "jellyfin", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -266,7 +281,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 						JELLYFIN_PublishedServerUrl: "{{origin}}"
 					}
 				}
-				bundledPlugin: {kind: "jellyfin-sso", version: "5.1.1", sha256: "sha256:db126b4763bda3a3754fa2103232fc03ef1bf929cfeda35f2e9af39c875233b1"}
+				bundledPlugin: {kind: "jellyfin-sso", version: "5.1.1", sha256: "sha256:db126b4763bda3a3754fa2103232fc03ef1bf929cfeda35f2e9af39c875233b1", sourceUrl: "https://github.com/K0lin/jellyfin-plugin-sso/releases/download/v5.1.1/sso-authentication_5.1.1.zip"}
 			}
 		},
 	]

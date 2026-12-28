@@ -13,7 +13,6 @@ import (
 	"cuelang.org/go/cue/load"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/scaffold"
-	"gopkg.in/yaml.v3"
 )
 
 type cueJSONRequest struct {
@@ -136,6 +135,7 @@ func writeReferencedModuleScaffolds(repoRoot, bundleRoot string) error {
 	if err != nil {
 		return err
 	}
+	scaffolded := make(map[string]bool)
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -175,36 +175,18 @@ func writeReferencedModuleScaffolds(repoRoot, bundleRoot string) error {
 		}
 		marker := filepath.Join(testDir, ".custom-journey")
 		customJourney := false
-		if info, err := os.Lstat(marker); err == nil {
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("custom journey marker is not a regular file: %s", marker)
-			}
+		if _, err := os.Lstat(marker); err == nil {
 			customJourney = true
-			for _, name := range []string{"reference-compose.yml", "integration_test.sh"} {
-				journey := filepath.Join(filepath.Dir(marker), name)
-				info, err := os.Lstat(journey)
-				if err != nil || !info.Mode().IsRegular() {
-					return fmt.Errorf("custom journey requires a regular %s", journey)
+			pins := make(map[string]string)
+			for _, service := range facts.Services {
+				if service.ImageSource != nil {
+					pins[service.Name] = service.Image + ":" + service.Tag
 				}
 			}
-			composePath := filepath.Join(testDir, "reference-compose.yml")
-			composeData, err := os.ReadFile(composePath)
-			if err != nil {
+			if err := checkJourneyImages(testDir, pins); err != nil {
 				return err
 			}
-			var compose struct {
-				Services map[string]struct {
-					Image string `yaml:"image"`
-				} `yaml:"services"`
-			}
-			if err := yaml.Unmarshal(composeData, &compose); err != nil {
-				return fmt.Errorf("read custom journey compose %s: %w", composePath, err)
-			}
-			for _, service := range facts.Services {
-				if service.ImageSource != nil && compose.Services[service.Name].Image != service.Image+":"+service.Tag {
-					return fmt.Errorf("custom journey %s service %s image differs from catalog", composePath, service.Name)
-				}
-			}
+			scaffolded[testDir] = true
 		} else if !os.IsNotExist(err) {
 			return err
 		}
@@ -217,5 +199,5 @@ func writeReferencedModuleScaffolds(repoRoot, bundleRoot string) error {
 			}
 		}
 	}
-	return nil
+	return validateContractJourneys(repoRoot, scaffolded)
 }

@@ -309,15 +309,14 @@ func buildHostStack(siteRef, nodeRef string) (Stack, error) {
 	}, nil
 }
 
-// expectedAfter applies the ordering rules: the host pre-step of a host first
-// (every other stack of the host runs after it); then the site core; the edge and
-// workloads of a host after that host's cores; federation and bridge owners
-// after every core and edge of every site, so a link starts only when both
-// ends are up.
-func expectedAfter(stacks []Stack) map[string][]string {
+// Each host runs its pre-step before its cores, then the edge and workloads.
+// Workloads also wait for their required network owner on that host.
+// Federation and bridge owners wait for all cores and edges across sites.
+func expectedAfter(stacks []Stack) (map[string][]string, error) {
 	result := make(map[string][]string, len(stacks))
 	for _, stack := range stacks {
 		after := make([]string, 0)
+		peer := requiredNetworkOwner(stack.Role, stack.ModuleRef)
 		for _, other := range stacks {
 			if other.ID == stack.ID {
 				continue
@@ -325,6 +324,10 @@ func expectedAfter(stacks []Stack) map[string][]string {
 			sameHost := other.SiteRef == stack.SiteRef && other.NodeRef == stack.NodeRef
 			if sameHost && stack.Role != RoleHost && other.Role == RoleHost {
 				after = append(after, other.ID)
+			}
+			if peer != "" && sameHost && other.Role == RoleWorkload && other.ModuleRef == peer {
+				after = append(after, other.ID)
+				peer = ""
 			}
 			switch stack.Role {
 			case RoleEdge, RoleWorkload:
@@ -337,9 +340,12 @@ func expectedAfter(stacks []Stack) map[string][]string {
 				}
 			}
 		}
+		if peer != "" {
+			return nil, fmt.Errorf("workload %s requires network owner %s on site %s node %s", stack.WorkloadRef, peer, stack.SiteRef, stack.NodeRef)
+		}
 		result[stack.ID] = sortedUnique(after)
 	}
-	return result
+	return result, nil
 }
 
 // order sets `after`, sorts every list and derives each host's run order. It
@@ -352,7 +358,10 @@ func order(graph *Graph) error {
 		}
 		seen[stack.ID] = struct{}{}
 	}
-	after := expectedAfter(graph.Stacks)
+	after, err := expectedAfter(graph.Stacks)
+	if err != nil {
+		return err
+	}
 	for index := range graph.Stacks {
 		graph.Stacks[index].After = after[graph.Stacks[index].ID]
 	}

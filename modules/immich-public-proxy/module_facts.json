@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "immich-public-proxy",
-      "image": "ghcr.io/alangrainger/immich-public-proxy",
-      "tag": "3.4.0",
+      "imageSource": {
+        "moduleRef": "stackkits-immich-public-proxy-runtime",
+        "componentRef": "immich-public-proxy"
+      },
       "networks": [
         "immich-internal"
       ],

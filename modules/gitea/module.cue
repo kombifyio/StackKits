@@ -127,10 +127,26 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-gitea-runtime"
 	workloadRef:    "dev"
 	alternativeRef: "gitea"
-	release:        "28.5.0-rootless"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "gitea"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["gitea-owner-login"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:       "Gitea"
+		bundleKind:        "GiteaWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+	}
 	route: {
 		serviceRef:        "dev"
 		targetPort:        3000
@@ -144,10 +160,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"owner-password": purpose: "Custody secret slot owner-password for gitea"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "gitea", volumeRef: "data"},
-			{componentRef: "gitea", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

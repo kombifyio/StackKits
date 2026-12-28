@@ -160,13 +160,16 @@ func restoreWorkloadRoot(ctx context.Context, workspaceRoot, runtimeRoot string,
 
 // ValidateOrdinaryWorkloadCheckpoint requires a closed ordinary rendering of
 // the captured Compose payload before a markerless root can acquire an executor.
+// localProviderVersion, when non-empty, is the exact hashicorp/local version
+// authenticated from the checkpoint's verified release provider closure; normal
+// validation passes empty to require the current release's pin.
 // A platform provider configuration cannot acquire a generic wrapper identity.
-func ValidateOrdinaryWorkloadCheckpoint(moduleRef, project string, config, compose []byte) (string, error) {
-	execution, _, err := matchOrdinaryWorkloadCheckpoint(moduleRef, project, config, compose)
+func ValidateOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion string, config, compose []byte) (string, error) {
+	execution, _, err := matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion, config, compose)
 	return execution, err
 }
 
-func matchOrdinaryWorkloadCheckpoint(moduleRef, project string, config, compose []byte) (string, architecturev2renderer.NativeDockerRoot, error) {
+func matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion string, config, compose []byte) (string, architecturev2renderer.NativeDockerRoot, error) {
 	var rendered architecturev2renderer.NativeDockerRoot
 	native, err := architecturev2renderer.NativeDockerRootConfig(config)
 	if err != nil {
@@ -190,7 +193,7 @@ func matchOrdinaryWorkloadCheckpoint(moduleRef, project string, config, compose 
 			}
 			for _, pullNever := range pullVariants {
 				for _, removeOrphans := range []bool{true, false} {
-					expected, err := renderWorkloadRootWithPull(prepared, pullNever, removeOrphans)
+					expected, err := renderWorkloadRootWithLocalProvider(prepared, pullNever, removeOrphans, localProviderVersion)
 					if err != nil {
 						return "", rendered, err
 					}
@@ -265,7 +268,7 @@ func alignRestoredWorkloadRoot(workspaceRoot, runtimeRoot string) error {
 		prepared := nativehost.NativeWorkloadCompose{
 			ProjectName: marker.ComposeProject, Directory: directory, Compose: compose, EnvFile: EnvFile,
 		}
-		_, rendered, err := matchOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, config, compose)
+		_, rendered, err := matchOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, "", config, compose)
 		if err != nil {
 			return err
 		}

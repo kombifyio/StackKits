@@ -23,7 +23,7 @@ func ImportStandaloneComposeJellyfinMedia(ctx context.Context, workspace string,
 	if deployment.WorkloadRef != "media" || deployment.ModuleRef != "stackkits-jellyfin-runtime" || deployment.RuntimeAdapter.ID != "standalone-compose" {
 		return "", errors.New("media import requires the applied standalone Jellyfin workload")
 	}
-	if _, err := architecturev2renderer.ParseJellyfinWorkloadBundle(deployment.Bundle); err != nil {
+	if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-jellyfin-runtime", deployment.Bundle); err != nil {
 		return "", err
 	}
 	ops, err := NewOSStandaloneComposeWorkloadOperations(workspace)

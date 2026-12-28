@@ -1,5 +1,143 @@
 {
-  "contentDigest": "sha256:8992bf229c6133adc60f43ff1c1c7cbbd8e98715365aaa540d0a50e58ae0e43e",
+  "blueprintProfiles": [
+    {
+      "allowedExpansion": [
+        "smart-home",
+        "photos",
+        "media"
+      ],
+      "blueprintGoals": [
+        "photos",
+        "files",
+        "vault"
+      ],
+      "expansion": [
+        "smart-home"
+      ],
+      "goals": [
+        "photos",
+        "files",
+        "media",
+        "smart-home",
+        "vault"
+      ],
+      "id": "family",
+      "optionalWorkloads": [
+        "photos-kiosk"
+      ],
+      "standardGoals": [
+        "photos",
+        "files",
+        "media",
+        "vault"
+      ]
+    },
+    {
+      "allowedExpansion": [
+        "photos",
+        "media"
+      ],
+      "blueprintGoals": [
+        "files",
+        "photos",
+        "media"
+      ],
+      "expansion": [],
+      "goals": [
+        "files",
+        "photos",
+        "media"
+      ],
+      "id": "documents-media",
+      "standardGoals": [
+        "files",
+        "photos",
+        "media"
+      ]
+    },
+    {
+      "allowedExpansion": [
+        "automation",
+        "ai"
+      ],
+      "blueprintGoals": [
+        "files",
+        "vault",
+        "mail"
+      ],
+      "expansion": [
+        "ai"
+      ],
+      "goals": [
+        "files",
+        "vault",
+        "mail",
+        "ai",
+        "automation"
+      ],
+      "id": "self-employed",
+      "standardGoals": [
+        "files",
+        "vault",
+        "mail",
+        "automation"
+      ]
+    },
+    {
+      "allowedExpansion": [],
+      "blueprintGoals": [
+        "files",
+        "mail"
+      ],
+      "expansion": [],
+      "goals": [
+        "files",
+        "mail",
+        "property"
+      ],
+      "id": "paperwork-beta",
+      "standardGoals": [
+        "files",
+        "mail"
+      ]
+    },
+    {
+      "allGoals": true,
+      "allowedExpansion": [
+        "photos",
+        "media",
+        "smart-home",
+        "ai",
+        "game",
+        "automation",
+        "marketplace"
+      ],
+      "blueprintGoals": [
+        "files",
+        "vault",
+        "mail",
+        "dev"
+      ],
+      "expansion": [
+        "photos",
+        "media",
+        "smart-home",
+        "ai",
+        "game",
+        "automation",
+        "marketplace"
+      ],
+      "goals": [],
+      "id": "infinity",
+      "standardGoals": [
+        "files",
+        "vault",
+        "mail",
+        "dev"
+      ]
+    }
+  ],
+  "contentDigest": "sha256:3a63bc3bec6cd141275c6d1b56a08d09e7599def537991468bee88f300742a17",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -5727,6 +5865,32 @@
       ],
       "title": "Photos and Memories",
       "workloadRef": "photos"
+    },
+    {
+      "components": [
+        {
+          "id": "paperwork",
+          "kind": "connector",
+          "name": "kombify Paperwork",
+          "realization": "recorded",
+          "role": "alternative"
+        }
+      ],
+      "description": "Planned: keep your own home or rental in order, as a private owner or landlord or as a business, no self-employment needed. Shared property records, maintenance and inspections, damage cases, quotes, invoices and follow-up deadlines. kombify Paperwork is the intended provider; nothing is installed yet.",
+      "docs": "/guides/stackkits/use-cases/property-management",
+      "id": "property",
+      "layer": "application",
+      "mainUseCase": {
+        "id": "property",
+        "title": "Property Management"
+      },
+      "planned": {
+        "candidates": [
+          "paperwork"
+        ],
+        "reason": "Planned use case. kombify Paperwork is the intended provider; no StackKits workload exists yet, so nothing is installed, connected or enrolled."
+      },
+      "title": "Property Management"
     },
     {
       "addOns": [

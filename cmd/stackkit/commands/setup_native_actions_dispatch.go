@@ -99,7 +99,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		}
 		return nativeOwnerSetupObservation{AccountRef: "owner", Initialized: true, AdminLoginVerified: true, Preparation: applicationlifecycle.AdguardHomePolicyPreparation}, nil
 	case appsetup.PiholeFilterListsAction:
-		installed, err := architecturev2renderer.ParsePiholeWorkloadBundle(deployment.Bundle)
+		installed, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-pihole-runtime", deployment.Bundle)
 		if err != nil {
 			return nativeOwnerSetupObservation{}, err
 		}
@@ -117,7 +117,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		}
 		return nativeOwnerSetupObservation{AccountRef: "owner", Initialized: true, AdminLoginVerified: true, Preparation: applicationlifecycle.PiholeFilterListsPreparation}, nil
 	case appsetup.NtfyLiveDeliveryAction:
-		if _, err := architecturev2renderer.ParseNtfyLiveWorkloadBundle(deployment.Bundle); err != nil {
+		if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-ntfy-live-runtime", deployment.Bundle); err != nil {
 			return nativeOwnerSetupObservation{}, err
 		}
 		proof, err := appsetup.VerifyNtfyLiveDelivery(ctx, client, baseURL)
@@ -291,7 +291,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		}
 		return nativeOwnerSetupObservation{AccountRef: observed.UserID, Initialized: true, AdminLoginVerified: observed.UserIsAdmin, OnboardingComplete: observed.StartupWizardCompleted}, nil
 	case appsetup.EmbyOwnerBootstrapAction:
-		if _, err := architecturev2renderer.ParseEmbyWorkloadBundle(deployment.Bundle); err != nil {
+		if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-emby-runtime", deployment.Bundle); err != nil {
 			return nativeOwnerSetupObservation{}, err
 		}
 		var credentials struct {

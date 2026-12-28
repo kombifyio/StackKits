@@ -119,11 +119,12 @@ func materializeInitialStackSpec(
 		if err := setNestedString(spec, overrides.DomainBase, "network", "domain", "base"); err != nil {
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "apply network.domain.base override: "+err.Error(), err)
 		}
-		// lab.home is the identity origin only of a homelab declared
-		// local-only; a kombify.me name or an own domain serves id.<name>, so
-		// the kit's lab.home placement does not carry over to a named homelab
-		// and user-tier access defaults to remote-private.
-		if strings.TrimSpace(overrides.DomainBase) != "lab.home" && !dataProfile.FullLocal() {
+		// lab.home (and its isolated local-only child zones) is the identity
+		// origin only of a homelab declared local-only; a kombify.me name or an
+		// own domain serves id.<name>, so the kit's lab.home placement does not
+		// carry over to a named homelab and user-tier access defaults to
+		// remote-private.
+		if !resolvedplan.IsLocalOnlyZone(overrides.DomainBase) && !dataProfile.FullLocal() {
 			delete(spec, "placement")
 			if access, ok := spec["access"].(map[string]any); ok {
 				if homePrivate, ok := access["home-private"].(map[string]any); ok &&

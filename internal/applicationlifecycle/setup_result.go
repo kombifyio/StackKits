@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 	// VaultOwnerInviteActionRef is the sole action allowed to persist the
 	// preparation facts below. They describe server-side invitation metadata;
 	// neither fact proves personal login or client-side decryption.
-	VaultOwnerInviteActionRef = "vault-owner-invite"
+	VaultOwnerInviteActionRef = resolvedplan.VaultOwnerInviteActionRef
 	// ImmichAddOnAPIKeyActionRef issues an add-on API key through the verified
 	// Immich administrator; its result records the issued key, not an account.
 	ImmichAddOnAPIKeyActionRef   = "immich-add-on-api-key"

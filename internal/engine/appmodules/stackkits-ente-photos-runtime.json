@@ -1,10 +1,22 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-ente-photos-runtime",
-  "workloadRef": "photos",
   "alternativeRef": "ente-photos",
-  "release": "163f45c26f130090abed03649530f53d2d976565",
-  "entryComponent": "ente-gateway",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "unitRef": "ente-gateway",
+    "templateRef": "builtin://workloads/ente-photos/bundle/v1.json",
+    "templateVersion": "1.0.0"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,9 +24,22 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "ente-gateway",
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
   },
+  "moduleRef": "stackkits-ente-photos-runtime",
+  "release": "163f45c26f130090abed03649530f53d2d976565",
+  "settings": [
+    {
+      "id": "disable-registration",
+      "type": "boolean",
+      "required": false
+    }
+  ],
+  "workloadRef": "photos",
   "route": {
     "serviceRef": "photos",
     "targetPort": 8080,
@@ -277,6 +302,7 @@
         "ref": "docker.io/library/postgres:17.6-alpine",
         "digest": "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "ente_db",
@@ -387,5 +413,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

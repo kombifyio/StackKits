@@ -3,7 +3,7 @@ package resolvedplan
 // Bootstrap level resolution (ADR-0055 §2-§3). The applied ResolvedPlan is the
 // single execution authority for application setup depth: install.mode bare
 // clamps every level to clean, an explicit workload override wins over the
-// stack-wide install.bootstrapLevel, and every resolved value carries its
+// level of its use case and the stack-wide install.bootstrapLevel, and every resolved value carries its
 // provenance.
 
 const (
@@ -63,14 +63,26 @@ func resolveInstallBootstrapLevel(install map[string]any) (resolvedInstallBootst
 	return resolvedInstallBootstrap{mode: mode, level: level, source: source}, nil
 }
 
+// WorkloadSetupLevel resolves already validated desired choices for an
+// authoring preview. It uses the same inheritance as the execution plan.
+func WorkloadSetupLevel(mode, stack, group, workload string) string {
+	install := resolvedInstallBootstrap{mode: mode, level: stack}
+	level, _ := install.workloadBootstrapLevel(workload, group)
+	return level
+}
+
 // workloadBootstrapLevel resolves one workload: bare clamp, then the
-// workload's explicit override, then the stack-wide level.
-func (install resolvedInstallBootstrap) workloadBootstrapLevel(override string) (string, string) {
+// workload's explicit override, then the explicit level of the primary
+// workload of its use case, then the stack-wide level.
+func (install resolvedInstallBootstrap) workloadBootstrapLevel(override, group string) (string, string) {
 	if install.mode == bootstrapInstallModeBare {
 		return bootstrapLevelClean, bootstrapSourceBareClamp
 	}
 	if override != "" {
 		return override, bootstrapSourceWorkloadOverride
+	}
+	if group != "" {
+		return group, bootstrapSourceGroupOverride
 	}
 	return install.level, install.source
 }

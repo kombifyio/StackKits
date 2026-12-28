@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "mosquitto",
-      "image": "docker.io/library/eclipse-mosquitto",
-      "tag": "2.0.22",
+      "imageSource": {
+        "moduleRef": "stackkits-mosquitto-runtime",
+        "componentRef": "mosquitto"
+      },
       "networks": [
         "smart-home-internal"
       ],

@@ -20,32 +20,37 @@ func Generate(repoRoot string, release ReleaseIdentity, generatorVersion string)
 
 // LoadUseCaseComputeTiers returns package compute-tier fits for Unifier/MCP.
 func LoadUseCaseComputeTiers(repoRoot string) ([]UseCase, error) {
-	entries, _, err := LoadPickerCatalogs(repoRoot)
+	entries, _, _, err := LoadPickerCatalogs(repoRoot)
 	return entries, err
 }
 
-// LoadPickerCatalogs reads both projections from one CUE instance.
-func LoadPickerCatalogs(repoRoot string) ([]UseCase, PlatformCatalog, error) {
+// LoadPickerCatalogs reads the picker and its profiles from one CUE instance.
+func LoadPickerCatalogs(repoRoot string) ([]UseCase, PlatformCatalog, []BlueprintProfile, error) {
 	source, err := loadSource(repoRoot, ReleaseIdentity{SourceSHA: strings.Repeat("0", 40)})
 	if err != nil {
-		return nil, PlatformCatalog{}, err
+		return nil, PlatformCatalog{}, nil, err
 	}
 	if err := attachAuthoringVocabulary(&source, source.catalogWorkloads, source.catalogModules); err != nil {
-		return nil, PlatformCatalog{}, err
+		return nil, PlatformCatalog{}, nil, err
 	}
 	// Compute-tier consumers carry portable fit facts only. Configuration
-	// input metadata belongs to the released native authoring catalog.
-	for i := range source.UseCases {
-		for j := range source.UseCases[i].Alternatives {
-			source.UseCases[i].Alternatives[j].Configuration = nil
-		}
-		for j := range source.UseCases[i].AddOns {
-			for k := range source.UseCases[i].AddOns[j].Alternatives {
-				source.UseCases[i].AddOns[j].Alternatives[k].Configuration = nil
+	// input metadata and memory limits belong to the released native authoring
+	// catalog.
+	fitOnly := func(alternatives []AuthoringAlternative) {
+		for i := range alternatives {
+			alternatives[i].Configuration = nil
+			for j := range alternatives[i].Modules {
+				alternatives[i].Modules[j].MemoryLimits = nil
 			}
 		}
 	}
-	return source.UseCases, source.PlatformCatalog, nil
+	for i := range source.UseCases {
+		fitOnly(source.UseCases[i].Alternatives)
+		for j := range source.UseCases[i].AddOns {
+			fitOnly(source.UseCases[i].AddOns[j].Alternatives)
+		}
+	}
+	return source.UseCases, source.PlatformCatalog, source.BlueprintProfiles, nil
 }
 
 func GenerateWithReceipt(repoRoot string, release ReleaseIdentity, generatorVersion string, receipt *TestReceipt) (UseCaseManifest, CompatibilityManifest, []InternalUseCase, error) {
@@ -251,6 +256,7 @@ func catalogContent(source sourceCatalog) CatalogContent {
 	var content CatalogContent
 	content.PlatformCatalog = source.PlatformCatalog
 	content.UseCases, content.KitCores = source.UseCases, source.KitCores
+	content.BlueprintProfiles = source.BlueprintProfiles
 	content.Authoring.RetainedRemovalCandidates = true
 	return content
 }

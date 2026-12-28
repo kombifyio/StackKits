@@ -1,6 +1,8 @@
 package architecturev2renderer
 
 import (
+	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/engine"
@@ -13,18 +15,54 @@ import (
 const RestoreActivationComposeVariable = engine.RestoreActivationComposeVariable
 
 // governedCustodyNodeRights admits custody files and restore-activation
-// variables per workload module; a module without an entry receives neither.
+// variables per workload module; migrated #AppModuleV3 modules are admitted
+// directly from their embedded declaration.
 var governedCustodyNodeRights = map[string]func(component selectedPaaSRuntimeComponent, secretRefs map[string]string, path string) ([]ApplicationDeliverySecretFile, []string, error){}
 
 func parseGovernedCustodyNodeFields(component selectedPaaSRuntimeComponent, moduleRef string, secretRefs map[string]string, path string) ([]ApplicationDeliverySecretFile, []string, error) {
 	if len(component.SecretFiles) == 0 && len(component.RestoreActivationEnvironment) == 0 {
 		return nil, nil, nil
 	}
-	parse, governed := governedCustodyNodeRights[moduleRef]
-	if !governed {
-		return nil, nil, fail(ErrInvalidPlan, path, "custody files and restore activation variables are admitted only for a governed component")
+	if parse, governed := governedCustodyNodeRights[moduleRef]; governed {
+		return parse(component, secretRefs, path)
 	}
-	return parse(component, secretRefs, path)
+	if module, ok, err := engine.EmbeddedAppModuleV3(moduleRef); err == nil && ok {
+		return parseAppModuleV3CustodyNodeFields(module, component, secretRefs, path)
+	}
+	return nil, nil, fail(ErrInvalidPlan, path, "custody files and restore activation variables are admitted only for a governed component")
+}
+
+func parseAppModuleV3CustodyNodeFields(module engine.AppModuleV3, component selectedPaaSRuntimeComponent, secretRefs map[string]string, path string) ([]ApplicationDeliverySecretFile, []string, error) {
+	idx := slices.IndexFunc(module.Components, func(c engine.AppModuleV3Component) bool { return c.ID == component.ID })
+	if idx < 0 {
+		return nil, nil, fail(ErrInvalidPlan, path, "custody files and restore activation variables are admitted only for a declared module component")
+	}
+	declared := module.Components[idx]
+	expectedFiles := make([]selectedPaaSSecretFile, 0, len(declared.SecretFiles))
+	for _, sf := range declared.SecretFiles {
+		if sf.Encoding != "" {
+			continue
+		}
+		expectedFiles = append(expectedFiles, selectedPaaSSecretFile{
+			Slot: sf.Slot, Target: sf.Target, PathEnvironment: sf.PathEnvironment, UID: sf.UID, GID: sf.GID,
+		})
+	}
+	var expectedRestore map[string]string
+	if len(declared.RestoreActivationEnvironment) > 0 {
+		expectedRestore = make(map[string]string, len(declared.RestoreActivationEnvironment))
+		for _, name := range declared.RestoreActivationEnvironment {
+			expectedRestore[name] = "restore-activation"
+		}
+	}
+	if !slices.Equal(component.SecretFiles, expectedFiles) ||
+		(len(component.RestoreActivationEnvironment) != 0 || len(expectedRestore) != 0) && !reflect.DeepEqual(component.RestoreActivationEnvironment, expectedRestore) {
+		return nil, nil, fail(ErrInvalidPlan, path, "custody files and restore activation variables differ from the #AppModuleV3 declaration of %s/%s", module.ModuleRef, component.ID)
+	}
+	files, _, err := governedSecretFileDescriptors(expectedFiles, secretRefs, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return files, slices.Sorted(maps.Keys(expectedRestore)), nil
 }
 
 // governedCommandSecretFile admits exactly one custody file, read by the
@@ -75,12 +113,8 @@ func custodyFile(slot, pathEnvironment string) selectedPaaSSecretFile {
 	return selectedPaaSSecretFile{Slot: slot, Target: "/run/secrets/" + slot, PathEnvironment: pathEnvironment}
 }
 
-// Custody files of the StackKits-governed entrypoints.
+// Custody files of the StackKits-governed entrypoints (non-migrated modules).
 var (
-	hermesSecretFiles = []selectedPaaSSecretFile{
-		custodyFile("dashboard-password", "STACKKIT_DASHBOARD_PASSWORD_FILE"),
-		custodyFile("dashboard-session-secret", "STACKKIT_DASHBOARD_SESSION_SECRET_FILE"),
-	}
 	paperclipSecretFiles = []selectedPaaSSecretFile{
 		custodyFile("database-password", "STACKKIT_PAPERCLIP_DB_PASSWORD_FILE"),
 		custodyFile("session-secret", "STACKKIT_SESSION_SECRET_FILE"),
@@ -97,19 +131,14 @@ var (
 	)
 )
 
-// Custody files of the StackKits-governed commands.
+// Custody files of the StackKits-governed commands (non-migrated modules).
 var (
-	giteaOwnerPasswordFile    = selectedPaaSSecretFile{Slot: "owner-password", Target: "/run/secrets/owner-password", PathEnvironment: "STACKKITS_OWNER_PASSWORD_FILE", UID: 1000, GID: 1000}
-	forgejoOwnerPasswordFile  = giteaOwnerPasswordFile
+	forgejoOwnerPasswordFile  = selectedPaaSSecretFile{Slot: "owner-password", Target: "/run/secrets/owner-password", PathEnvironment: "STACKKITS_OWNER_PASSWORD_FILE", UID: 1000, GID: 1000}
 	mosquittoPasswordFile     = selectedPaaSSecretFile{Slot: "mqtt-password", Target: "/run/secrets/mqtt-password", PathEnvironment: "MQTT_PASSWORD_FILE"}
 	stalwartAdminPasswordFile = selectedPaaSSecretFile{Slot: "admin-password", Target: "/run/secrets/admin-password", PathEnvironment: "STACKKIT_ADMIN_SECRET_FILE", UID: 2000, GID: 2000}
 )
 
 func init() {
-	governedCustodyNodeRights["stackkits-pihole-runtime"] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
-		"pihole": {custodyFile("owner-password", "STACKKITS_DNS_PASSWORD_FILE")},
-	})
-	governedCustodyNodeRights[giteaWorkloadModuleID] = governedCommandSecretFile("gitea", giteaOwnerPasswordFile)
 	governedCustodyNodeRights[forgejoWorkloadModuleID] = governedCommandSecretFile("forgejo", forgejoOwnerPasswordFile)
 	governedCustodyNodeRights[mosquittoWorkloadModuleID] = governedCommandSecretFile("mosquitto", mosquittoPasswordFile)
 	governedCustodyNodeRights[stalwartWorkloadModuleID] = governedCommandSecretFile("stalwart", stalwartAdminPasswordFile)
@@ -120,9 +149,6 @@ func init() {
 	})
 	governedCustodyNodeRights[pelicanWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
 		"panel": pelicanPanelSecretFiles, "panel-bootstrap": pelicanBootstrapSecretFiles,
-	})
-	governedCustodyNodeRights[activepiecesWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
-		"activepieces": activepiecesSecretFiles, "activepieces-postgres": activepiecesPostgresSecretFiles,
 	})
 	governedCustodyNodeRights[pterodactylWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
 		"panel": pterodactylPanelSecretFiles, "panel-bootstrap": pterodactylBootstrapSecretFiles,

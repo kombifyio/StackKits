@@ -299,7 +299,7 @@ func runRegistryInfo(_ *cobra.Command, _ []string) error {
 
 	if len(snap.Modules) > 0 {
 		fmt.Println()
-		fmt.Println("Modules:")
+		fmt.Println("Modules (contract version and hash):")
 		for _, m := range snap.Modules {
 			fmt.Printf("  %-22s %-10s %s\n", m.Slug, m.Version, shortHash(m.ContractHash))
 		}

@@ -80,7 +80,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "redroid"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	// The container answers ADB only; the household reaches it through the
 	// loopback port, never through an HTTP route.
 	servicePort: 5555

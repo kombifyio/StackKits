@@ -32,6 +32,13 @@ change does not alter the engine pin or fork revision.
 
 ## kombify changes
 
+The CLI keeps dispatch and shared helpers in `cmd/coolify-mirror/main.go`.
+The command handlers live alongside it in `inventory.go`, `backup.go`,
+`serve.go` and `restore.go`, with domain mapping in `restore_domains.go`.
+In `internal/engine`, `backup.go` coordinates discovery (`backup_discovery.go`),
+sizing and dump selection (`backup_plan.go`), and archive writes
+(`backup_write.go`). These file moves preserve the upstream pin and fork revision.
+
 - `internal/engine/relocate.go`, `cmd/coolify-mirror/relocate.go`: read-only
   `plan --json` (source inventory) and `check --plan FILE --json`
   (destination preflight, exit code 3 when blocked). A plan drops the database
@@ -46,10 +53,11 @@ change does not alter the engine pin or fork revision.
   do not report it; behavior is unchanged.
 - `cmd/coolify-mirror/main.go`: the `plan` and `check` commands, the
   blocked exit code, `version --json` and their usage lines.
-- `internal/engine/backup.go`, `cmd/coolify-mirror/main.go` (`kombify.2`):
+- `internal/engine/backup.go`, `cmd/coolify-mirror/backup.go` (`kombify.2`):
   `backup` takes the archive key from `COOLIFY_MIRROR_KEY` when set and then
   writes no `.key` file next to the archive; the caller holds the key.
-- `cmd/coolify-mirror/main.go` (`kombify.2`): `serve --once` stops after the
+- `cmd/coolify-mirror/serve.go`, `cmd/coolify-mirror/restore.go` (`kombify.2`):
+  `serve --once` stops after the
   first complete download; `serve --no-code` takes the share secret from
   `COOLIFY_MIRROR_SECRET` and prints only the address, never the share code.
   `restore` reads its source from `COOLIFY_MIRROR_SOURCE` when no argument is

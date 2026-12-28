@@ -85,6 +85,13 @@ type FirewallPolicy struct {
 	// to the remote listener: it may reach the internet and its own bridge,
 	// never the host or a private address (homelab identity target §7).
 	RemoteConnectorIsolation bool `json:"remote_connector_isolation,omitempty"`
+	// RemoteConnectorStrictDestinations extends skremote0's denied forward
+	// ranges to cover Modern Homelab's inter-site link (198.18.0.0/15) and
+	// IPv4-mapped/NAT64/discard IPv6 ranges (::/127, ::ffff:0:0/96,
+	// 64:ff9b::/96, 100::/64), matching skremote1. Recorded pre-upgrade
+	// policies omit it and stay compliant during verify until the next
+	// firewall repair upgrades them (platform-41zuen).
+	RemoteConnectorStrictDestinations bool `json:"remote_connector_strict_destinations,omitempty"`
 	// SignInConnectorIsolation confines the sign-in connector's own bridge the
 	// same way. Only a homelab that runs that connector has it, so the table of
 	// every other one stays as it is (SetSignInConnectorIsolation).
@@ -133,11 +140,11 @@ var (
 		netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("fc00::/7"),
 		netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("ff00::/8"),
 	}
-	// The sign-in connector's bridge also never reaches the link between the
-	// servers of a Modern Homelab (198.18.0.0/15) and the IPv6 forms of an IPv4
-	// address. The connector bridge keeps its list: a changed table would not
-	// match what homes recorded. Ascending, as nft lists a set; ::/127 is :: and
-	// ::1, which nft may join.
+	// Strict connector destination denials also block Modern Homelab's
+	// inter-site link (198.18.0.0/15) and the IPv6 forms of an IPv4 address
+	// plus discard-only space. Ascending, as nft lists a set; ::/127 is :: and
+	// ::1, which nft may join. Used on skremote1 and on skremote0 once
+	// RemoteConnectorStrictDestinations is set.
 	signInConnectorDeniedV4 = slices.Insert(slices.Clone(remoteConnectorDeniedV4), len(remoteConnectorDeniedV4)-1, netip.MustParsePrefix("198.18.0.0/15"))
 	signInConnectorDeniedV6 = append([]netip.Prefix{
 		netip.MustParsePrefix("::/127"), netip.MustParsePrefix("::ffff:0:0/96"),
@@ -184,6 +191,9 @@ func (p FirewallPolicy) normalized() FirewallPolicy {
 	sources := append([]netip.Prefix(nil), p.ManagementSources...)
 	slices.SortFunc(sources, comparePrefix)
 	p.ManagementSources = slices.Compact(sources)
+	if !p.RemoteConnectorIsolation {
+		p.RemoteConnectorStrictDestinations = false
+	}
 	return p
 }
 
@@ -456,7 +466,11 @@ func (p FirewallPolicy) Render() string {
 		lines = append(lines, "\t}")
 	}
 	if p.RemoteConnectorIsolation {
-		lines = append(lines, renderConnectorChain(remoteConnectorChain, RemoteConnectorBridge, remoteConnectorDeniedV4, remoteConnectorDeniedV6))
+		deniedV4, deniedV6 := remoteConnectorDeniedV4, remoteConnectorDeniedV6
+		if p.RemoteConnectorStrictDestinations {
+			deniedV4, deniedV6 = signInConnectorDeniedV4, signInConnectorDeniedV6
+		}
+		lines = append(lines, renderConnectorChain(remoteConnectorChain, RemoteConnectorBridge, deniedV4, deniedV6))
 	}
 	if p.SignInConnectorIsolation {
 		lines = append(lines, renderConnectorChain(signInConnectorChain, SignInConnectorBridge, signInConnectorDeniedV4, signInConnectorDeniedV6))

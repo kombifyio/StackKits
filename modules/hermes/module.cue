@@ -94,10 +94,29 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-hermes-runtime"
 	workloadRef:    "ai-assistant"
 	alternativeRef: "hermes"
-	release:        "v2026.9.24"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "hermes"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:       "Hermes"
+		bundleKind:        "HermesWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routePrivateOnly:  true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "ai-assistant"
 		targetPort:        9119
@@ -117,9 +136,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "hermes", target: "/opt/stackkit/seed/config.yaml", configRendererRef: "config/hermes-seed-config"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "hermes", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

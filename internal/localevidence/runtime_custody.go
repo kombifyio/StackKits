@@ -17,6 +17,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,7 +39,10 @@ const (
 	defaultBasementSessionTTLSeconds = 900
 	basementRuntimeCustodyRelDir     = ".stackkit/custody/basement-runtime"
 	basementRuntimeManifestRelPath   = "manifest.json"
+	maxWorkspaceSignInSpecBytes      = 2 << 20
 )
+
+var workspaceSignInSpecCandidates = []string{"stack-spec.yaml", "kombination.yaml", "stack-spec.v2.json"}
 
 var (
 	ErrBasementRuntimeCustodyMissing = errors.New("localevidence: no Basement runtime custody")
@@ -88,6 +92,22 @@ type BasementRuntimeCustody struct {
 // The 60..86400 range is owned by foundation/architecture_v2.cue
 // sessionTTLSeconds; this default must stay in sync with the CUE authority.
 func EstablishBasementRuntimeCustody(workspaceRoot, domain string, sessionTTLSeconds int, dnsOptions ...LANDNSOptions) (BasementRuntimeCustody, error) {
+	return establishBasementRuntimeCustody(workspaceRoot, "", domain, sessionTTLSeconds, dnsOptions...)
+}
+
+// EstablishBasementRuntimeCustodyForSpec creates the service runtime bundle
+// using the explicit StackSpec path (for example stack-spec.v2.json or a
+// caller-selected --spec file) to derive the initial sign-in site, failing
+// closed if that file is missing, unreadable, or invalid.
+func EstablishBasementRuntimeCustodyForSpec(workspaceRoot, specPath, domain string, sessionTTLSeconds int, dnsOptions ...LANDNSOptions) (BasementRuntimeCustody, error) {
+	specPath = strings.TrimSpace(specPath)
+	if specPath == "" {
+		return BasementRuntimeCustody{}, errors.New("localevidence: Basement runtime custody requires a StackSpec path")
+	}
+	return establishBasementRuntimeCustody(workspaceRoot, specPath, domain, sessionTTLSeconds, dnsOptions...)
+}
+
+func establishBasementRuntimeCustody(workspaceRoot, specPath, domain string, sessionTTLSeconds int, dnsOptions ...LANDNSOptions) (BasementRuntimeCustody, error) {
 	if sessionTTLSeconds <= 0 {
 		sessionTTLSeconds = defaultBasementSessionTTLSeconds
 	}
@@ -154,7 +174,7 @@ func EstablishBasementRuntimeCustody(workspaceRoot, domain string, sessionTTLSec
 		return BasementRuntimeCustody{}, fmt.Errorf("localevidence: restrict Basement runtime custody transaction: %w", err)
 	}
 
-	files, err := buildBasementRuntimeFiles(workspaceRoot, owner, domain, sessionTTLSeconds, dnsOptions...)
+	files, err := buildBasementRuntimeFiles(workspaceRoot, specPath, owner, domain, sessionTTLSeconds, dnsOptions...)
 	if err != nil {
 		return BasementRuntimeCustody{}, err
 	}
@@ -206,6 +226,21 @@ func EstablishBasementRuntimeCustody(workspaceRoot, domain string, sessionTTLSec
 	}
 	removeStage = false
 	return LoadBasementRuntimeCustody(workspaceRoot)
+}
+
+// IdentityRuntimeUninitialized distinguishes an empty workspace from a
+// partial or damaged installation. A missing manifest alone is insufficient.
+func IdentityRuntimeUninitialized(workspaceRoot string) bool {
+	for _, dir := range []string{basementRuntimeCustodyRelDir, cloudRuntimeCustodyRelDir} {
+		path, err := confinedCustodyPath(workspaceRoot, dir)
+		if err != nil {
+			return false
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return !JoinedCoreActive(workspaceRoot)
 }
 
 // LoadBasementRuntimeCustody verifies the owner signature, the closed file
@@ -326,7 +361,7 @@ func readBasementRuntimeFile(workspaceRoot, relative string) ([]byte, BasementRu
 	return raw, custody, nil
 }
 
-func buildBasementRuntimeFiles(workspaceRoot string, owner OwnerCustody, domain string, sessionTTLSeconds int, dnsOptions ...LANDNSOptions) (map[string][]byte, error) {
+func buildBasementRuntimeFiles(workspaceRoot, specPath string, owner OwnerCustody, domain string, sessionTTLSeconds int, dnsOptions ...LANDNSOptions) (map[string][]byte, error) {
 	rootPrivate, err := loadStepCARootKey(workspaceRoot)
 	if err != nil {
 		return nil, fmt.Errorf("localevidence: load established step-ca root key for runtime intermediate: %w", err)
@@ -378,7 +413,11 @@ func buildBasementRuntimeFiles(workspaceRoot string, owner OwnerCustody, domain 
 	if err != nil {
 		return nil, fmt.Errorf("localevidence: encrypt step-ca runtime intermediate key: %w", err)
 	}
-	environments, err := basementRuntimeEnvironments(owner, IdentityRuntimeAddress{Domain: domain, SignInSite: readWorkspaceSignInSite(workspaceRoot, domain)}, sessionTTLSeconds)
+	signInSite, err := readWorkspaceSignInSite(workspaceRoot, specPath, domain)
+	if err != nil {
+		return nil, err
+	}
+	environments, err := basementRuntimeEnvironments(owner, IdentityRuntimeAddress{Domain: domain, SignInSite: signInSite}, sessionTTLSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -652,25 +691,78 @@ func localIdentityRuntime(workspaceRoot string) (address IdentityRuntimeAddress,
 // readWorkspaceSignInSite compiles the sign-in host a new custody is made for
 // from the workspace StackSpec (identity.signInOwnerKey or
 // signInDomainOverride), the same derivation the plan compiler runs. "" for a
-// spec without either. An established custody names its address itself; see
+// spec without either. When specPath is explicit it must exist and parse
+// cleanly; otherwise stack-spec.yaml, kombination.yaml, then stack-spec.v2.json
+// are inspected, failing closed on any unreadable, corrupt, or uncompilable
+// spec. An established custody names its address itself; see
 // servedBasementSignInSite.
-func readWorkspaceSignInSite(workspaceRoot, domain string) string {
-	raw, err := os.ReadFile(filepath.Join(workspaceRoot, "stack-spec.yaml")) //nolint:gosec // fixed workspace path
-	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
-		return ""
+func readWorkspaceSignInSite(workspaceRoot, specPath, domain string) (string, error) {
+	if specPath != "" {
+		target := specPath
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(workspaceRoot, target)
+		}
+		return readSignInSiteFromSpecFile(filepath.Clean(target), domain)
+	}
+	for _, name := range workspaceSignInSpecCandidates {
+		candidate := filepath.Join(workspaceRoot, name)
+		_, err := os.Lstat(candidate)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("localevidence: inspect %s for sign-in site: %w", name, err)
+		}
+		return readSignInSiteFromSpecFile(candidate, domain)
+	}
+	return "", nil
+}
+
+func readSignInSiteFromSpecFile(path, domain string) (string, error) {
+	linfo, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("localevidence: inspect StackSpec for sign-in site: %w", err)
+	}
+	if !linfo.Mode().IsRegular() {
+		return "", fmt.Errorf("localevidence: StackSpec for sign-in site must be a regular file")
+	}
+	file, err := os.Open(path) //nolint:gosec // bounded regular-file read of explicit or fixed workspace StackSpec
+	if err != nil {
+		return "", fmt.Errorf("localevidence: open StackSpec for sign-in site: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	finfo, err := file.Stat()
+	if err != nil || !os.SameFile(linfo, finfo) || !finfo.Mode().IsRegular() {
+		return "", fmt.Errorf("localevidence: StackSpec for sign-in site changed while opening")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, maxWorkspaceSignInSpecBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("localevidence: read StackSpec for sign-in site: %w", err)
+	}
+	if len(raw) == 0 || len(raw) > maxWorkspaceSignInSpecBytes {
+		return "", fmt.Errorf("localevidence: StackSpec for sign-in site must be within %d bytes", maxWorkspaceSignInSpecBytes)
 	}
 	var spec struct {
 		Identity map[string]any `yaml:"identity" json:"identity"`
 	}
-	if err := yaml.Unmarshal(raw, &spec); err != nil || spec.Identity == nil {
-		return ""
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		return "", fmt.Errorf("localevidence: decode StackSpec for sign-in site: %w", err)
+	}
+	if spec.Identity == nil {
+		return "", nil
 	}
 	signIn, err := resolvedplan.CompileSignInSite(domain, spec.Identity)
-	if err != nil || signIn == nil {
-		return ""
+	if err != nil {
+		return "", fmt.Errorf("localevidence: compile sign-in site from StackSpec: %w", err)
+	}
+	if signIn == nil {
+		return "", nil
 	}
 	host, _ := signIn["host"].(string)
-	return host
+	if strings.TrimSpace(host) == "" {
+		return "", errors.New("localevidence: compiled sign-in site has no host")
+	}
+	return host, nil
 }
 
 // servedBasementSignInSite returns the sign-in host Pocket ID serves, from the

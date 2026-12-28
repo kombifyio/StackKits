@@ -12,13 +12,23 @@
       "minMemory": "2g"
     }
   },
+  "presentation": {
+    "guideUrl": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
+    "vendor": {
+      "name": "Euro-Office",
+      "docs": "https://euro-office.github.io/documentation/",
+      "license": "AGPL-3.0"
+    }
+  },
   "services": [
     {
       "type": "application",
       "required": false,
       "name": "documentserver",
-      "image": "ghcr.io/euro-office/documentserver",
-      "tag": "v9.3.4-hotfix.1",
+      "imageSource": {
+        "moduleRef": "stackkits-euro-office-runtime",
+        "componentRef": "euro-office"
+      },
       "networks": [
         "files-internal"
       ],

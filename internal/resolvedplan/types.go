@@ -200,6 +200,9 @@ type Options struct {
 	MinimumGeneratorVersion   string
 	RendererID                string
 	RendererVersion           string
+	// SetupDeclaration projects what a released module declares about its setup.
+	// Without it no workload has prerequisites or a minimum above clean.
+	SetupDeclaration SetupDeclarationLookup
 }
 
 // DecodeDocument decodes a CUE-exported JSON object into a typed document map.

@@ -36,14 +36,14 @@ Contract: foundation.#ModuleContract & {
 		name:     "mosquitto"
 		type:     "application"
 		image:    "docker.io/library/eclipse-mosquitto"
-		tag:      "2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
+		tag:      "2.1.2-alpine@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"
 		required: false
 		status:   "implemented"
 
 		network: networks: ["smart-home-internal"]
 
 		upstream: {
-			github: repo:    "eclipse-mosquitto/mosquitto"
+			github: repo: "eclipse-mosquitto/mosquitto"
 			registry: image: "eclipse-mosquitto"
 			track: "minor"
 		}
@@ -87,15 +87,20 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of mosquitto (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.MosquittoAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-mosquitto-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-mosquitto-runtime"
 	workloadRef:    "smart-home-mqtt"
 	alternativeRef: "mosquitto"
-	release:        "2.1.2-alpine"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "mosquitto"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["mosquitto"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "smart-home-mqtt"
 		targetPort:        8080
@@ -109,9 +114,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"mqtt-password": purpose: "Custody secret slot mqtt-password for mosquitto"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "mosquitto", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

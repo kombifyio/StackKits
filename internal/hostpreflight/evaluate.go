@@ -348,32 +348,42 @@ func checkPorts(facts Facts) Check {
 		check.Summary = "No published ports were declared for this Apply"
 		return check
 	}
+	const maxReported = 8
 	owned := false
+	var conflicts []string
+	omitted := 0
 	for _, port := range facts.Ports {
-		if port.Transport != "" && !port.Observed {
-			check.Status = StatusBlocked
-			check.Summary = fmt.Sprintf("Cannot verify %s %s:%d before mutation", port.Transport, port.BindAddress, port.Port)
-			if port.Detail != "" {
-				check.Summary += ": " + port.Detail
+		unverified := port.Transport != "" && !port.Observed
+		if !unverified && (!port.InUse || port.OwnedByCurrentRuntime) {
+			owned = owned || port.InUse
+			continue
+		}
+		if len(conflicts) == maxReported {
+			omitted++
+			continue
+		}
+		// These summaries reach the remote job. Never forward a probe error,
+		// container or unit identifier, bind address or unrecognized reason.
+		explanation := portExplanations[port.RefusalReason]
+		if explanation == "" {
+			explanation = "has no verified workspace owner"
+			if unverified {
+				explanation = "could not be checked"
 			}
-			check.FailureClass = string(applyoutcome.ClassPortConflict)
-			check.Remediation = []string{"Refresh the affected host evidence with sufficient access; preserve existing services until the binding can be verified."}
-			return check
 		}
-		if !port.InUse {
-			continue
-		}
-		if port.OwnedByCurrentRuntime {
-			owned = true
-			continue
-		}
+		conflicts = append(conflicts, fmt.Sprintf("Port %d %s", port.Port, explanation))
+	}
+	if len(conflicts) > 0 {
 		check.Status = StatusBlocked
-		check.Summary = fmt.Sprintf("Port %d is already bound by another process", port.Port)
+		check.Summary = strings.Join(conflicts, ". ")
+		if omitted > 0 {
+			check.Summary += fmt.Sprintf(". Additional conflicts omitted (%d)", omitted)
+		}
 		check.FailureClass = string(applyoutcome.ClassPortConflict)
 		check.Remediation = []string{
-			"Preserve the existing service. Reuse is admitted only with exact current-workspace ownership evidence.",
-			"Choose another target, or a binding supported by the selected module, then regenerate and review the plan and its endpoints.",
-			"Changing an existing owner requires a separate reviewed migration; this check never stops a daemon or changes DNS/firewall configuration.",
+			"Preserve existing services. Refresh incomplete host evidence and verify the binding against the workspace's Compose definition.",
+			"Choose another target or a supported binding, then regenerate and review the plan and its endpoints.",
+			"Changing an existing owner requires a separate reviewed migration.",
 		}
 		return check
 	}

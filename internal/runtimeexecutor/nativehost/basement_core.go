@@ -11,6 +11,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/coreimages"
 )
 
 const (
@@ -20,8 +21,8 @@ const (
 	basementCoreWorkloadRef        = "basement-core"
 	basementCoreLiteOutputRef      = "platform/basement-core-lite/compose.yaml"
 	basementCoreLiteArtifactPrefix = "basement-core-lite-compose-instance-"
-	basementCoreLiteImageRef       = "docker.io/library/nginx:alpine"
-	basementCoreLiteImageDigest    = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+	basementCoreLiteImageRef       = coreimages.HubRef
+	basementCoreLiteImageDigest    = coreimages.HubDigest
 	basementCoreMaxArtifactBytes   = 256 << 10
 )
 

@@ -114,7 +114,7 @@ func validHomelabIdentityOrigin(origin homelabIdentityOrigin) bool {
 	if !strings.EqualFold(origin.Host, host) {
 		return false
 	}
-	if source == "local-only" && !strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(origin.Name), "."), "lab.home") {
+	if source == "local-only" && !resolvedplan.IsLocalOnlyZone(origin.Name) {
 		return false
 	}
 	return origin.Source == source && origin.Certificates == certificates

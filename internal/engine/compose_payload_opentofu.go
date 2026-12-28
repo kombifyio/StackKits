@@ -24,7 +24,7 @@ import (
 const (
 	// ComposePayloadLocalProviderVersion is the exact hashicorp/local release
 	// every wrapper root pins, so offline packaging can mirror one provider.
-	ComposePayloadLocalProviderVersion = "2.5.3"
+	ComposePayloadLocalProviderVersion = "2.9.1"
 	// ComposePayloadOpenTofuRequiredVersion admits the supported 1.12 line.
 	ComposePayloadOpenTofuRequiredVersion = "~> 1.12.0"
 	// ComposePayloadWaitTimeoutSeconds bounds `docker compose up --wait`.
@@ -37,8 +37,9 @@ var (
 	composePayloadResourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	// ComposePayloadProjectPattern admits a Docker Compose project name. Every
 	// OpenTofu root that names a Compose project shares it.
-	ComposePayloadProjectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	composePayloadEnvFilePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	ComposePayloadProjectPattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	composePayloadEnvFilePattern         = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	composePayloadProviderVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 )
 
 // ComposePayloadSpec is the complete input of one Stage 1 wrapper root.
@@ -97,6 +98,27 @@ type ComposePayloadSpec struct {
 //     (never removing volumes) only when the root is destroyed. It depends on
 //     <prefix>_up, so `tofu destroy` runs `down` before anything else goes.
 func RenderComposePayloadOpenTofu(spec ComposePayloadSpec) ([]byte, error) {
+	return renderComposePayloadOpenTofu(spec, ComposePayloadLocalProviderVersion)
+}
+
+// RenderComposePayloadOpenTofuWithLocalProviderVersion renders the Stage 1
+// wrapper root with an explicit exact hashicorp/local version. Normal
+// generation and apply always call RenderComposePayloadOpenTofu, which pins
+// ComposePayloadLocalProviderVersion; this helper exists solely to verify an
+// Owner-signed pre-upgrade checkpoint against the exact provider version of
+// that checkpoint's verified release closure during offline rollback.
+func RenderComposePayloadOpenTofuWithLocalProviderVersion(spec ComposePayloadSpec, localProviderVersion string) ([]byte, error) {
+	version := strings.TrimSpace(localProviderVersion)
+	if version == "" {
+		version = ComposePayloadLocalProviderVersion
+	}
+	if !composePayloadProviderVersionPattern.MatchString(version) {
+		return nil, fail(ErrRendererFailure, "renderer.compose-payload.localProviderVersion", "must be an exact semantic version")
+	}
+	return renderComposePayloadOpenTofu(spec, version)
+}
+
+func renderComposePayloadOpenTofu(spec ComposePayloadSpec, localProviderVersion string) ([]byte, error) {
 	if !composePayloadResourcePattern.MatchString(spec.ResourcePrefix) {
 		return nil, fail(ErrRendererFailure, "renderer.compose-payload.resourcePrefix", "must be a lowercase HCL identifier")
 	}
@@ -191,7 +213,7 @@ resource "terraform_data" "%[3]s_lifecycle" {
     }
   }
 }
-`, ComposePayloadOpenTofuRequiredVersion, ComposePayloadLocalProviderVersion, spec.ResourcePrefix,
+`, ComposePayloadOpenTofuRequiredVersion, localProviderVersion, spec.ResourcePrefix,
 		composePayloadHeredocDelimiter, EscapeHCLTemplateLiteral(string(spec.Compose)), compose, up, triggers, projectDir)
 	return out.Bytes(), nil
 }

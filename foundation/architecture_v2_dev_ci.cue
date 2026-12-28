@@ -93,7 +93,7 @@ _architectureV2DevCIWorkloads: [#WorkloadContractV2 & {
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		infrastructure: _architectureV2WoodpeckerInfrastructure
 		inputs: {
-			settings: {allowedRefs: ["forge-type", "forge-url"], requiredRefs: []}
+			settings: WoodpeckerAppSettings.inputs
 			secretInputs: {
 				allowedRefs: ["agent-secret", "forge-client", "forge-secret"]
 				requiredRefs: ["agent-secret", "forge-client", "forge-secret"]
@@ -307,7 +307,7 @@ _architectureV2DevCIModules: [{
 	renderUnits: [{
 		id: "forgejo-runner", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/forgejo-runner/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:62953b47c3a03f752ba7bc9b9fb7e1473ab8d20b18ace3f724cc1dd08d374989"
+		contractHash: "sha256:27bc0094aaed35fe93bd0d1e232f5cf954b8f696837f23b98bf7d5b662586431"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: ["registration-token"]

@@ -93,7 +93,7 @@ func mosquittoWorkload() governedWorkload {
 	return governedWorkload{
 		kind: "MosquittoWorkloadBundle", name: "Mosquitto", slug: "mosquitto", workloadRef: "smart-home-mqtt",
 		release: mosquittoRelease, imageRef: mosquittoImageRef, imageDigest: mosquittoImageDigest, schema: mosquittoWorkloadRendererSchema,
-		apiVersion: mosquittoWorkloadAPIVersion, templateRef: "builtin://workloads/mosquitto/bundle/v3.json", version: "3.0.0",
+		apiVersion:        mosquittoWorkloadAPIVersion,
 		earlierAPIVersion: mosquittoV2APIVersion, earlierRelease: mosquittoV2Release,
 		endpoint:    governedWorkloadEndpoint{port: 8080, dataClasses: []string{"personal"}, protocols: []string{"https"}},
 		secretSlots: []string{"mqtt-password"},

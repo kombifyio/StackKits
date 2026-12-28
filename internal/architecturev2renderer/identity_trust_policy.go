@@ -44,7 +44,6 @@ type identityTrustPolicyOutputTemplate struct {
 	ref      string
 	template []byte
 }
-
 type identityTrustPolicyRenderer struct {
 	moduleID      string
 	policyName    string
@@ -64,66 +63,6 @@ func newIdentityTrustPolicyRenderer(moduleID, policyName, templateRef string, ou
 		moduleID: moduleID, policyName: policyName, contract: contract,
 		planInputRefs: append([]string(nil), refs...), outputs: cloneIdentityTrustTemplates(outputs), validate: validate,
 	}
-}
-
-// BasementIdentityTrustEnforcementPolicy is the finite secret-free verifier
-// projection consumed by the Basement trust enforcer. It carries references
-// and policy only; key bytes, credentials, endpoints, enrollment, issuance,
-// provider lifecycle, and signing authority are intentionally absent.
-type BasementIdentityTrustEnforcementPolicy struct {
-	StackID   string                          `json:"stackId"`
-	KitSlug   string                          `json:"kitSlug"`
-	SiteRef   string                          `json:"siteRef"`
-	Verifiers []BasementIdentityTrustVerifier `json:"verifiers"`
-}
-
-type BasementIdentityTrustVerifier struct {
-	ID                            string   `json:"id"`
-	Principal                     string   `json:"principal"`
-	CredentialIssuerRef           string   `json:"issuerRef"`
-	Issuer                        string   `json:"issuer"`
-	Audiences                     []string `json:"audiences"`
-	VerificationKeySetRef         string   `json:"verificationKeySetRef"`
-	ProofOfPossessionRequired     bool     `json:"proofOfPossessionRequired"`
-	RevocationMaxStalenessSeconds int      `json:"revocationMaxStalenessSeconds"`
-	CredentialTTLSeconds          int      `json:"lifetimeSeconds"`
-	SessionTTLSeconds             int      `json:"sessionTTLSeconds"`
-}
-
-// CloudIdentityTrustEnforcementPolicy is the closed secret-free policy for the
-// Cloud trust enforcer. Issuers contains only StackKit-owned human/workload
-// issuers; the external device issuer remains a verifier reference and can
-// never become Cloud issuance or enrollment authority.
-type CloudIdentityTrustEnforcementPolicy struct {
-	StackID   string                       `json:"stackId"`
-	KitSlug   string                       `json:"kitSlug"`
-	SiteRef   string                       `json:"siteRef"`
-	Issuers   []CloudIdentityTrustIssuer   `json:"issuers"`
-	Verifiers []CloudIdentityTrustVerifier `json:"verifiers"`
-}
-
-type CloudIdentityTrustIssuer struct {
-	ID                            string   `json:"id"`
-	AuthorityRef                  string   `json:"authorityRef"`
-	Principal                     string   `json:"principal"`
-	Issuer                        string   `json:"issuer"`
-	Audiences                     []string `json:"audiences"`
-	VerificationKeySetRef         string   `json:"verificationKeySetRef"`
-	ProofOfPossessionRequired     bool     `json:"proofOfPossessionRequired"`
-	RevocationMaxStalenessSeconds int      `json:"revocationMaxStalenessSeconds"`
-	CredentialTTLSeconds          int      `json:"lifetimeSeconds"`
-	SessionTTLSeconds             int      `json:"sessionTTLSeconds"`
-}
-
-type CloudIdentityTrustVerifier struct {
-	ID                            string   `json:"id"`
-	Principal                     string   `json:"principal"`
-	CredentialIssuerRef           string   `json:"issuerRef"`
-	Issuer                        string   `json:"issuer"`
-	Audiences                     []string `json:"audiences"`
-	VerificationKeySetRef         string   `json:"verificationKeySetRef"`
-	ProofOfPossessionRequired     bool     `json:"proofOfPossessionRequired"`
-	RevocationMaxStalenessSeconds int      `json:"revocationMaxStalenessSeconds"`
 }
 
 func (r identityTrustPolicyRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
@@ -181,14 +120,12 @@ type identityTrustPlanInputs struct {
 	Sites         []localAutonomySite `json:"sites"`
 	IdentityTrust identityTrustGraph  `json:"identityTrust"`
 }
-
 type identityTrustGraph struct {
 	Authorities           []identityTrustAuthority            `json:"authorities"`
 	CredentialIssuers     []identityTrustCredentialIssuer     `json:"credentialIssuers"`
 	VerifierPlacements    []identityTrustVerifierPlacement    `json:"verifierPlacements"`
 	VerifierDistributions []identityTrustVerifierDistribution `json:"verifierDistributions"`
 }
-
 type identityTrustAuthority struct {
 	ID             string                      `json:"id"`
 	Principal      string                      `json:"principal"`
@@ -196,20 +133,17 @@ type identityTrustAuthority struct {
 	Placement      identityTrustPlacement      `json:"placement"`
 	Owner          identityTrustAuthorityOwner `json:"owner"`
 }
-
 type identityTrustPlacement struct {
 	Kind        string   `json:"kind"`
 	SiteRefs    []string `json:"siteRefs,omitempty"`
 	ContractRef string   `json:"contractRef,omitempty"`
 }
-
 type identityTrustAuthorityOwner struct {
 	Kind        string `json:"kind"`
 	ProviderRef string `json:"providerRef,omitempty"`
 	ModuleRef   string `json:"moduleRef,omitempty"`
 	ContractRef string `json:"contractRef,omitempty"`
 }
-
 type identityTrustCredentialIssuer struct {
 	ID                            string                      `json:"id"`
 	AuthorityRef                  string                      `json:"authorityRef"`
@@ -227,12 +161,10 @@ type identityTrustCredentialIssuer struct {
 	RevocationMaxStalenessSeconds int                         `json:"revocationMaxStalenessSeconds"`
 	Enrollment                    identityTrustEnrollment     `json:"enrollment"`
 }
-
 type identityTrustEnrollment struct {
 	Mode     string `json:"mode"`
 	Exposure string `json:"exposure"`
 }
-
 type identityTrustVerifierPlacement struct {
 	ID                            string                    `json:"id"`
 	CredentialIssuerRef           string                    `json:"credentialIssuerRef"`
@@ -245,13 +177,11 @@ type identityTrustVerifierPlacement struct {
 	ProofOfPossessionRequired     bool                      `json:"proofOfPossessionRequired"`
 	RevocationMaxStalenessSeconds int                       `json:"revocationMaxStalenessSeconds"`
 }
-
 type identityTrustCatalogOwner struct {
 	Kind        string `json:"kind"`
 	ProviderRef string `json:"providerRef"`
 	ModuleRef   string `json:"moduleRef"`
 }
-
 type identityTrustVerifierDistribution struct {
 	ID                          string                    `json:"id"`
 	CredentialIssuerRef         string                    `json:"credentialIssuerRef"`
@@ -267,7 +197,6 @@ type identityTrustVerifierDistribution struct {
 	MaxStalenessSeconds         int                       `json:"maxStalenessSeconds"`
 	Owner                       identityTrustCatalogOwner `json:"owner"`
 }
-
 type validatedIdentityTrust struct {
 	inputs        identityTrustPlanInputs
 	siteKinds     map[string]string
@@ -604,21 +533,18 @@ func validateCatalogOwner(owner identityTrustCatalogOwner, path string) error {
 	}
 	return requireContractID(owner.ModuleRef, path+".moduleRef")
 }
-
 func requireAuthorityCatalogOwner(owner identityTrustAuthorityOwner, providerRef, moduleRef, path string) error {
 	if owner.Kind != "catalog" || owner.ProviderRef != providerRef || owner.ModuleRef != moduleRef || owner.ContractRef != "" {
 		return fail(ErrInvalidPlan, path, "authority must be owned by exact catalog provider/module %s/%s", providerRef, moduleRef)
 	}
 	return nil
 }
-
 func requireExternalAuthorityOwner(owner identityTrustAuthorityOwner, path string) error {
 	if owner.Kind != "external" || owner.ProviderRef != "" || owner.ModuleRef != "" || owner.ContractRef != externalDeviceAuthorityContractRef {
 		return fail(ErrInvalidPlan, path, "external authority must bind exact contract %q and no catalog owner", externalDeviceAuthorityContractRef)
 	}
 	return nil
 }
-
 func requireCatalogOwner(owner identityTrustCatalogOwner, providerRef, moduleRef, path string) error {
 	if owner.Kind != "catalog" || owner.ProviderRef != providerRef || owner.ModuleRef != moduleRef {
 		return fail(ErrInvalidPlan, path, "must be owned by exact catalog provider/module %s/%s", providerRef, moduleRef)
@@ -674,41 +600,6 @@ func requireSortedLogicalRefs(values []string, path string, nonEmpty bool) error
 	return nil
 }
 
-func requireLogicalIdentityRef(value, path string) error {
-	trimmed := strings.TrimSpace(value)
-	lower := strings.ToLower(trimmed)
-	if trimmed == "" || trimmed != value || len(value) > 512 || strings.ContainsAny(value, "\t\r\n/\\") || strings.Contains(lower, "://") || validSecretReference(lower) {
-		return fail(ErrInvalidPlan, path, "must be a logical identity reference, never a URL, path, network location, or secret reference")
-	}
-	return nil
-}
-
-func requireStackInstanceURN(value, stackID, urnType, path string) error {
-	prefix := "urn:stackkit:" + stackID + ":" + urnType + ":"
-	if !strings.HasPrefix(value, prefix) || len(value) == len(prefix) {
-		return fail(ErrInvalidPlan, path, "must be a resolved StackInstance-bound %s URN with prefix %q", urnType, prefix)
-	}
-	return requireLogicalIdentityRef(value, path)
-}
-
-func requireSortedStackInstanceURNs(values []string, stackID, urnType, path string) error {
-	if len(values) == 0 {
-		return fail(ErrInvalidPlan, path, "must be a present, sorted, non-empty resolved URN list")
-	}
-	previous := ""
-	for index, value := range values {
-		valuePath := fmt.Sprintf("%s[%d]", path, index)
-		if err := requireStackInstanceURN(value, stackID, urnType, valuePath); err != nil {
-			return err
-		}
-		if previous != "" && value <= previous {
-			return fail(ErrInvalidPlan, valuePath, "URNs must be unique and sorted")
-		}
-		previous = value
-	}
-	return nil
-}
-
 func validateHomeAuthorityAndIssuance(graph identityTrustGraph, siteKinds map[string]string, path string) (bool, error) {
 	for index, authority := range graph.Authorities {
 		authorityPath := fmt.Sprintf("%s.identityTrust.authorities[%d]", path, index)
@@ -741,15 +632,12 @@ func validateHomeAuthorityAndIssuance(graph identityTrustGraph, siteKinds map[st
 func validIdentityEnrollment(value identityTrustEnrollment) bool {
 	return value.Mode == "local-only" && value.Exposure == "lan" || value.Mode == "none" && value.Exposure == "none"
 }
-
 func sameIdentityTrustPlacement(left, right identityTrustPlacement) bool {
 	return left.Kind == right.Kind && left.ContractRef == right.ContractRef && exactStringList(left.SiteRefs, right.SiteRefs)
 }
-
 func sameIdentityTrustOwner(left, right identityTrustAuthorityOwner) bool {
 	return left.Kind == right.Kind && left.ProviderRef == right.ProviderRef && left.ModuleRef == right.ModuleRef && left.ContractRef == right.ContractRef
 }
-
 func siteRefsOverlap(left, right []string) bool {
 	seen := make(map[string]struct{}, len(left))
 	for _, value := range left {
@@ -802,7 +690,6 @@ func hasPrincipalIssuer(validated validatedIdentityTrust, principal string) bool
 	}
 	return false
 }
-
 func hasPrincipalVerifier(validated validatedIdentityTrust, principal string) bool {
 	for _, verifier := range validated.verifiers {
 		if verifier.Principal == principal {

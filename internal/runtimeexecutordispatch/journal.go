@@ -15,6 +15,7 @@ import (
 
 type preparedExecution struct {
 	label        string
+	dependsOn    []string
 	scope        string
 	executor     runtimeexecutor.Executor
 	request      runtimeexecutor.ExecutionRequest

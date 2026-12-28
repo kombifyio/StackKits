@@ -13,7 +13,37 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "photos",
+        "alternativeRef": "immich",
+        "minFunctionalLevel": "clean"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "ImmichPublicProxy",
+    "bundleKind": "ImmichPublicProxyWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "none",
+    "allowAnyResources": true,
+    "forbidAccelerator": true
   },
   "route": {
     "serviceRef": "photos-share",
@@ -75,5 +105,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "photos/immich-internal"
+    ],
+    "persistentBackup": false,
+    "maxExposure": "public",
+    "dataClasses": []
+  }
 }

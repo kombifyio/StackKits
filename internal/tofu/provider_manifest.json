@@ -50,48 +50,48 @@
     },
     {
       "source": "registry.opentofu.org/hashicorp/local",
-      "version": "2.5.3",
-      "constraints": "2.5.3",
+      "version": "2.9.1",
+      "constraints": "2.9.1",
       "platforms": [
         {
           "os": "darwin",
           "arch": "amd64",
-          "archive": "terraform-provider-local_2.5.3_darwin_amd64.zip",
+          "archive": "terraform-provider-local_2.9.1_darwin_amd64.zip",
           "filename": "terraform-provider-local",
-          "h1": "h1:nT9t49C8FgU+lAP6rjjb4mDOzQZ2r8FIEvfWME9i3+k=",
-          "zh": "zh:48c390af0c87df994ec9796f04ec2582bcac581fb81ed6bb58e0671da1c17991"
+          "h1": "h1:zlsFtUpBP+sA7+uRyo5ZB/STOcU2/wwbIQ4ozgoctII=",
+          "zh": "zh:664e4988e9af6a1067081667ea0b8253bf73501fa4dc673be174a11ce30524e5"
         },
         {
           "os": "darwin",
           "arch": "arm64",
-          "archive": "terraform-provider-local_2.5.3_darwin_arm64.zip",
+          "archive": "terraform-provider-local_2.9.1_darwin_arm64.zip",
           "filename": "terraform-provider-local",
-          "h1": "h1:31Clmfoe7hzkcdgwuhUuGuPGfeG2Ksk+YWcJgzBTN7M=",
-          "zh": "zh:91003bee5981e99ec3925ce2f452a5f743827f9d0e131a86613549c1464796f0"
+          "h1": "h1:MQmy73iXTph9jzxSMXNCeOxKdhNHCnjlQvj19kcJ9UI=",
+          "zh": "zh:73e545dec5d7360ae56a16296e7958fd38f41548393ed225c40800859a448f9c"
         },
         {
           "os": "linux",
           "arch": "amd64",
-          "archive": "terraform-provider-local_2.5.3_linux_amd64.zip",
+          "archive": "terraform-provider-local_2.9.1_linux_amd64.zip",
           "filename": "terraform-provider-local",
-          "h1": "h1:mC9+u1eaUILTjxey6Ivyf/3djm//RNNze9kBVX/trng=",
-          "zh": "zh:7d60de08fac427fb045e4590d1b921b6778498eee9eb16f78c64d4c577bde096"
+          "h1": "h1:XB4LDdYNfOISBFWdsj72LP1Edx6llgVNEArynhnP7Hs=",
+          "zh": "zh:5f25e3e5e58d516e3c81ef1ba712bdab3a40e45028bbb62c7ec98659a6dab65f"
         },
         {
           "os": "linux",
           "arch": "arm64",
-          "archive": "terraform-provider-local_2.5.3_linux_arm64.zip",
+          "archive": "terraform-provider-local_2.9.1_linux_arm64.zip",
           "filename": "terraform-provider-local",
-          "h1": "h1:zoaGKlt5GVKKNnOLfPOE14wdqH0Zf+sbDA7H8IshzWs=",
-          "zh": "zh:4cf958e631e99ed6c8b522c9b22e1f1b568c0bdadb01dd002ca7dffb1c927764"
+          "h1": "h1:ag5Jd1Iw2FlIy7/cvsKp4nZMNZdJc/yhRjfBwAwuOd8=",
+          "zh": "zh:1127941790dbded1031144cd3617ecb44cdac28dbb4fd32b231f9b9f5f3c957c"
         },
         {
           "os": "windows",
           "arch": "amd64",
-          "archive": "terraform-provider-local_2.5.3_windows_amd64.zip",
+          "archive": "terraform-provider-local_2.9.1_windows_amd64.zip",
           "filename": "terraform-provider-local.exe",
-          "h1": "h1:H+P9Wz6vrAddCJpH0g0H2puqDGtxNkSOLNYhhU8+AyA=",
-          "zh": "zh:9fe2fe75977c8149e2515fb30c6cc6cfd57b225d4ce592c570d81a3831d7ffa3"
+          "h1": "h1:Z2cj+Oz9b51lTth1MRf4p4b4XW9zzfHCrpMqmzfs9yA=",
+          "zh": "zh:dba1e69536bf91578b7b7b47cad79ac2cf8f24bf6b3cbff35d72378312eb3f2c"
         }
       ]
     },

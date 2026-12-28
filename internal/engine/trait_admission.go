@@ -12,12 +12,9 @@ const (
 	TraitAccelerator            = "accelerator"
 	TraitSandboxRuntime         = "sandboxRuntime"
 	TraitHostKernelCapabilities = "hostKernelCapabilities"
-	TraitPeerNetworks           = "peerNetworks"
 	TraitBundledPlugin          = "bundledPlugin"
 	TraitDockerLifecycleOwner   = "dockerLifecycleOwner"
 	TraitOwnHostSSH             = "ownHostSSH"
-	TraitStopSignal             = "stopSignal"
-	TraitInit                   = "init"
 	TraitOwnerMediaLibrary      = "ownerMediaLibrary"
 	TraitACMETLSALPN            = "acmeTLSALPNPort"
 	TraitRouteHostLoopback      = "routeHostLoopback"
@@ -27,8 +24,7 @@ const (
 // traitAdmission lists, per trait, the only module components that may
 // declare it. It mirrors the governed tables of the legacy bundle renderers
 // (architecturev2renderer workload_lan_rights.go, workload_accelerators.go,
-// workload_sandbox_runtime.go, workload_peer_networks.go,
-// workload_stop_behavior.go, game_node.go, jellyfin_sso.go,
+// workload_sandbox_runtime.go, game_node.go, jellyfin_sso.go,
 // home_assistant_oidc.go) and the standalone Compose owner's host bindings;
 // architecturev2renderer/engine_trait_admission_test.go keeps both in step
 // until Phase 2 deletes the legacy tables.
@@ -63,24 +59,6 @@ var traitAdmission = map[string]map[string][]string{
 		"stackkits-redroid-runtime":        {"redroid"},
 		"stackkits-dockur-windows-runtime": {"dockur-windows"},
 	},
-	TraitPeerNetworks: {
-		"stackkits-euro-office-runtime":         {"euro-office"},
-		"stackkits-mosquitto-runtime":           {"mosquitto"},
-		"stackkits-immich-public-proxy-runtime": {"immich-public-proxy"},
-		"stackkits-immich-kiosk-runtime":        {"immich-kiosk"},
-		"stackkits-immich-power-tools-runtime":  {"immich-power-tools"},
-		"stackkits-searxng-runtime":             {"searxng"},
-		"stackkits-tika-runtime":                {"tika"},
-		"stackkits-docling-runtime":             {"docling"},
-		"stackkits-litellm-runtime":             {"litellm"},
-		"stackkits-qdrant-runtime":              {"qdrant"},
-		"stackkits-comfyui-runtime":             {"comfyui"},
-		"stackkits-openhands-runtime":           {"openhands"},
-		"stackkits-paperclip-runtime":           {"paperclip"},
-		"stackkits-hermes-runtime":              {"hermes"},
-		"stackkits-speechkit-runtime":           {"speechkit"},
-		"stackkits-forgejo-runner-runtime":      {"forgejo-runner"},
-	},
 	TraitBundledPlugin: {
 		"stackkits-home-assistant-runtime": {"home-assistant"},
 		"stackkits-jellyfin-runtime":       {"jellyfin"},
@@ -107,17 +85,6 @@ var traitAdmission = map[string]map[string][]string{
 	},
 	// The Marketplace Coolify manager owns host SSH to its own node.
 	TraitOwnHostSSH: {"stackkits-marketplace-coolify-runtime": {"coolify"}},
-	TraitStopSignal: {
-		"stackkits-comfyui-runtime":     {"comfyui"},
-		"stackkits-roundcube-runtime":   {"roundcube"},
-		"stackkits-pterodactyl-runtime": {"panel", "panel-bootstrap"},
-		"stackkits-pelican-runtime":     {"panel", "panel-bootstrap"},
-	},
-	TraitInit: {
-		"stackkits-anythingllm-runtime":    {"anythingllm"},
-		"stackkits-workbench-host-runtime": {"workbench-host"},
-		"stackkits-opencode-runtime":       {"opencode"},
-	},
 }
 
 // gameNodeSharedVolumes are the volumes the configuration writer of a game node

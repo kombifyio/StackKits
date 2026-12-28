@@ -13,8 +13,11 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": []
   },
+  "settings": [],
+  "capabilities": {},
   "route": {
     "serviceRef": "remote",
     "targetPort": 8080,
@@ -135,5 +138,19 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": false,
+    "maxExposure": "public",
+    "dataClasses": []
+  }
 }

@@ -56,7 +56,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "damongolding/immich-kiosk"
+			github: repo: "damongolding/immich-kiosk"
 			registry: image: "ghcr.io/damongolding/immich-kiosk"
 			track: "minor"
 		}
@@ -94,10 +94,32 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-immich-kiosk-runtime"
 	workloadRef:    "photos-kiosk"
 	alternativeRef: "immich-kiosk"
-	release:        "0.45.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "immich-kiosk"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "identity"
+		setupMode:          "on-demand"
+		setupActionRefs: ["immich-add-on-api-key"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef:        "photos"
+			alternativeRef:     "immich"
+			minFunctionalLevel: "identity"
+		}]
+	}
+	catalog: {
+		displayName:       "ImmichKiosk"
+		bundleKind:        "ImmichKioskWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "photos-kiosk"
 		targetPort:        3000
@@ -111,9 +133,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"immich-api-key": purpose: "Custody secret slot immich-api-key for immich-kiosk"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "immich-kiosk", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -126,6 +145,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["immich-kiosk"]
+			// Kiosk trims the API key file and gives it precedence.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				KIOSK_IMMICH_URL: "http://immich-server:2283"
 			}

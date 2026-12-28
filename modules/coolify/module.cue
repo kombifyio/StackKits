@@ -17,6 +17,8 @@ import (
 	"github.com/kombifyio/stackkits/foundation"
 )
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-marketplace-coolify-runtime"]
+
 Contract: foundation.#ModuleContract & {
 	placementSupport: {
 		managed_app_fit:  false
@@ -26,7 +28,8 @@ Contract: foundation.#ModuleContract & {
 	metadata: {
 		name:        "coolify"
 		displayName: "Coolify"
-		version:     "4.7.5"
+		// This identifies the module contract. Image versions belong to the runtime.
+		version:     "5.0.0"
 		layer:       "L3-application"
 		description: "Optional Layer-3 Marketplace (359 templates) and Custom-Apps/Git-build extensibility behind Kit-Traefik and zero-custody cookie-scrubber (never manages curated core apps)"
 		core:        false
@@ -84,15 +87,11 @@ Contract: foundation.#ModuleContract & {
 
 	settings: {
 		perma: {
-			coolifyVersion:         "4.7.5"
-			coolifyImageDigest:     "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee"
 			autoUpdate:             false
 			managesCuratedCoreApps: false
 			proxyMode:              "option-a-http-only"
 			trustMode:              *"isolated-extension-vm" | "single-node-trusted-owner"
 			oidcAllowedGroups: ["owners", "admins"]
-			postgresVersion: *"15-alpine" | string
-			redisVersion:    *"7-alpine" | string
 		}
 		flexible: {
 			agentProjectName: *"kombify-agent-apps" | string
@@ -120,8 +119,8 @@ Contract: foundation.#ModuleContract & {
 		coolify: foundation.#ServiceDefinition & {
 			name:  "coolify"
 			type:  "application"
-			image: "coollabsio/coolify"
-			tag:   "4.7.12@sha256:05694e662811a0dce6ffec5d8ddd2b3c48bcc53fe60af99ffa7d212edd83ed79"
+			image: _runtimeImages["coolify"].image
+			tag:   _runtimeImages["coolify"].tag
 			upstream: {
 				github: {repo: "coollabsio/coolify"}
 			}
@@ -321,8 +320,8 @@ Contract: foundation.#ModuleContract & {
 		"coolify-postgres": foundation.#ServiceDefinition & {
 			name:     "coolify-postgres"
 			type:     "database"
-			image:    "postgres"
-			tag:      "15-alpine"
+			image:    _runtimeImages["postgres"].image
+			tag:      _runtimeImages["postgres"].tag
 			required: false
 			status:   "implemented"
 
@@ -377,8 +376,8 @@ Contract: foundation.#ModuleContract & {
 		"coolify-redis": foundation.#ServiceDefinition & {
 			name:     "coolify-redis"
 			type:     "cache"
-			image:    "redis"
-			tag:      "7-alpine"
+			image:    _runtimeImages["redis"].image
+			tag:      _runtimeImages["redis"].tag
 			required: false
 			status:   "implemented"
 

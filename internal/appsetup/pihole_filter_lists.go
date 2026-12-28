@@ -66,7 +66,7 @@ type PiholeFilterListsResult struct {
 //     so a configuration that differs from the applied bundle is drift of the
 //     running container and is reported, never repaired.
 //   - Both HTTP 401 and an invalid session in a successful response fail the check.
-func VerifyPiholeFilterLists(ctx context.Context, client *http.Client, baseURL string, installed architecturev2renderer.PiholeWorkloadBundleDescriptor, password []byte) (result PiholeFilterListsResult, returnErr error) {
+func VerifyPiholeFilterLists(ctx context.Context, client *http.Client, baseURL string, installed architecturev2renderer.WorkloadBundleDescriptor, password []byte) (result PiholeFilterListsResult, returnErr error) {
 	if ctx == nil || client == nil || client.Transport == nil {
 		return result, errors.New("Pi-hole observation requires the admitted application endpoint and transport")
 	}

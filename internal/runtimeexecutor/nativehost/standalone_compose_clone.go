@@ -628,7 +628,7 @@ func buildClonePreparationResult(
 			if vol.HostPath != "" || vol.SharedFromComponent != "" {
 				continue
 			}
-			logical := comp.ID + "-" + vol.ID
+			logical := vol.ComposeName(comp.ID)
 			if seenVols[logical] {
 				continue
 			}

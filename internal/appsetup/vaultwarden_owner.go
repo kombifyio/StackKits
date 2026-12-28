@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,11 +21,11 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 )
 
-const (
-	// VaultwardenPinnedVersion is the release admitted by the native
-	// Vaultwarden workload. The adapter refuses to mutate another release.
-	VaultwardenPinnedVersion = architecturev2renderer.VaultwardenRelease
+// VaultwardenPinnedVersion is the release admitted by the native
+// Vaultwarden workload. The adapter refuses to mutate another release.
+var VaultwardenPinnedVersion = architecturev2renderer.VaultwardenRelease
 
+const (
 	vaultwardenResponseBodyLimit = 256 << 10
 	vaultwardenOverviewLimit     = 8 << 20
 	vaultwardenSetupTimeout      = 3 * time.Minute
@@ -334,6 +335,26 @@ type vaultwardenUserReadback struct {
 
 var errVaultwardenUserAlreadyExists = errors.New("Vaultwarden owner already exists")
 
+// The admin endpoint can refuse a burst of sign-ins before any invitation
+// is attempted. Report a delay without copying untrusted headers into a receipt.
+func vaultwardenAdminRateLimit(header string, now time.Time) error {
+	wait := "for the configured admin sign-in window to reopen"
+	raw := strings.TrimSpace(header)
+	if len(raw) > 0 && len(raw) <= 64 {
+		var delay time.Duration
+		if seconds, err := strconv.ParseUint(raw, 10, 32); err == nil {
+			delay = time.Duration(seconds) * time.Second
+		} else if after, err := http.ParseTime(raw); err == nil {
+			delay = after.Sub(now)
+		}
+		if delay > 0 && delay <= 24*time.Hour {
+			rounded := (delay + time.Second - 1) / time.Second * time.Second
+			wait = "at least " + rounded.String()
+		}
+	}
+	return fmt.Errorf("Vaultwarden limited admin sign-ins (HTTP 429). Wait %s before retrying Vault setup", wait)
+}
+
 func vaultwardenAdminLogin(ctx context.Context, client *http.Client, baseURL string, token []byte) ([]vaultwardenCookie, error) {
 	values := url.Values{"token": {string(token)}}
 	resp, err := vaultwardenRequest(ctx, client, baseURL, http.MethodPost, "/admin", strings.NewReader(values.Encode()), "application/x-www-form-urlencoded", nil)
@@ -350,6 +371,9 @@ func vaultwardenAdminLogin(ctx context.Context, client *http.Client, baseURL str
 	cookies := vaultwardenAdminCookies(resp)
 	if err := discardVaultwardenBody(resp.Body); err != nil {
 		return cookies, errors.New("Vaultwarden admin login response was not bounded")
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return cookies, vaultwardenAdminRateLimit(resp.Header.Get("Retry-After"), time.Now())
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return cookies, fmt.Errorf("Vaultwarden admin login returned HTTP %d", resp.StatusCode)

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-TERRAMATE_VERSION="${TERRAMATE_VERSION:-0.17.1}"
+TERRAMATE_VERSION="${TERRAMATE_VERSION:-0.17.4}"
 OUT_DIR="${OUT_DIR:-.dist-tools/terramate}"
 DOWNLOAD_DIR="${OUT_DIR}/downloads"
 TARGETS="${STACKKIT_RELEASE_TOOL_TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64}"

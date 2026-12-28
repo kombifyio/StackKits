@@ -1098,13 +1098,7 @@ _architectureV2WorkloadContracts: [
 			// standard Ente client signup after first start.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {
-					allowedRefs: ["disable-registration"]
-					requiredRefs: []
-					descriptors: [
-						{key: "disable-registration", type: "boolean", label: "Disable new account registration"},
-					]
-				}
+				settings: EntePhotosAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
 					requiredRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
@@ -1305,13 +1299,7 @@ _architectureV2WorkloadContracts: [
 				// OpenAI-compatible provider for Open WebUI; `stackkit setup
 				// ai-provider` sets it only after binding the provider key to a
 				// Wallet item delivered to this node.
-				settings: {allowedRefs: ["kombify-connector", "model-pack-general", "model-pack-coding", "model-pack-vision", "model-size", "external-provider"], requiredRefs: [], descriptors: [
-					{key: "kombify-connector", type: "boolean", label: "kombify connector"},
-					{key: "model-pack-general", type: "boolean", label: "General model pack"},
-					{key: "model-pack-coding", type: "boolean", label: "Coding model pack"},
-					{key: "model-pack-vision", type: "boolean", label: "Vision model pack"},
-					{key: "model-size", type: "string", label: "Model size", options: ["small", "medium", "large"]},
-				]}
+				settings: OllamaAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["owner-password", "session-key"]
 					requiredRefs: ["owner-password", "session-key"]
@@ -1380,7 +1368,7 @@ _architectureV2WorkloadContracts: [
 			// after accepting its license.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["comfyui-model-download"]}
 			inputs: {
-				settings: {allowedRefs: ["comfyui-api-nodes"], requiredRefs: [], descriptors: [{key: "comfyui-api-nodes", type: "boolean", label: "ComfyUI API nodes"}]}
+				settings: ComfyUIAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2ComfyUIInfrastructure
@@ -2245,7 +2233,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: ["lan-listener", "home-assistant-link"], requiredRefs: [], descriptors: [{key: "home-assistant-link", type: "boolean", label: "Home Assistant link"}]}
+				settings: MosquittoAppSettings.inputs
 				secretInputs: {allowedRefs: ["mqtt-password"], requiredRefs: ["mqtt-password"]}
 			}
 			infrastructure: _architectureV2MosquittoInfrastructure
@@ -2280,7 +2268,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: ["usb-device", "mqtt-server", "zigbee-adapter"], requiredRefs: ["usb-device", "mqtt-server"]}
+				settings: Zigbee2MQTTAppSettings.inputs
 				secretInputs: {allowedRefs: ["mqtt-password"], requiredRefs: ["mqtt-password"]}
 			}
 			infrastructure: _architectureV2Zigbee2mqttInfrastructure
@@ -2427,15 +2415,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["home-assistant-owner-bootstrap"]}
 			inputs: {
-				settings: {
-					allowedRefs: ["kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
-					requiredRefs: []
-					descriptors: [
-						{key: "lan-discovery", type: "boolean", label: "Home LAN discovery"},
-						{key: "matter-server", type: "boolean", label: "Matter Server"},
-						{key: "homekit-bridge-ip", type: "string", label: "Private IPv4 address for Apple Home"},
-					]
-				}
+				settings: HomeAssistantAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2SmartHomeInfrastructure
@@ -4565,7 +4545,7 @@ _architectureV2CloudIdentityTrustSupport: #ModuleRealizationSupportV2 & {
 // instance and never reaches a runtime executor. Its OpenTofu root is
 // materialized by the executor at apply time next to the Compose project.
 _architectureV2TerramateStackHashes: {
-	workload:   "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88"
+	workload:   "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce"
 	edge:       "sha256:2bfd93c2a631984ee2c36a7218c185dcb876c045f60d2411e35d1b34325324af"
 	federation: "sha256:302cbdd332b95e48a9afe674b45d16ceacb0473884b66eb8c3fbd9d030878020"
 }
@@ -6013,6 +5993,26 @@ _basementCoreServiceControls: [
 	},
 ]
 
+// These components share a release across Basement and Cloud. Only their
+// immutable image is common. Networks, volumes, listeners and resources
+// belong to each Core. The two Pocket ID builds are deliberately separate.
+_architectureV2CoreRouterImage: {
+	ref:    "ghcr.io/traefik/traefik:v3"
+	digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
+}
+_architectureV2CoreSocketProxyImage: {
+	ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
+	digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
+}
+_architectureV2CoreHubImage: {
+	ref:    "docker.io/library/nginx:alpine"
+	digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+}
+_architectureV2CoreTinyAuthImage: {
+	ref:    "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
+	digest: "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
+}
+
 _architectureV2LocalKopiaComponent: {
 	_networkRef: string | *"basement-backup"
 	id:          "kopia-agent", role: "application", lifecycle: "daemon"
@@ -7113,10 +7113,7 @@ _architectureV2Modules: list.Concat([[
 			kind:     "container"
 			delivery: "stackkit"
 			engine:   "docker"
-			image: {
-				ref:    "docker.io/library/nginx:alpine"
-				digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-			}
+			image: _architectureV2CoreHubImage
 			entryComponentRef: "hub"
 			components:        _architectureV2CloudCoreStandaloneComponents
 		}
@@ -7136,7 +7133,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:0c5e57cd99c6b32617c4926f6e0a438479fc70ab1fca0b8e050f3e74aa41574f"
+			contractHash:    "sha256:0a8f517039bcfbec8c50982cb30d5250f7cb78f206642b94ec24d318e205804d"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7148,7 +7145,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:b3fded67526e3a1c31e7a8918a753cb4cce75b85d632a37411724f55ef96e4d1"
+			contractHash:    "sha256:56458478b10012339de86dadd4e03c26b7fdb5eae857cbd41ed8f88a411bcbef"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7259,7 +7256,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind: "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:4d462b443a7007b96e78f11751ce0c44d963c5d13e3225be14fe71dd26f643ac"
+			contractHash:    "sha256:3669fa64d3e46736841c0672745db15bda55b27a223673983087a88c123764a8"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7271,7 +7268,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind: "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:fba48c5534e6727199ad7a82b3c9d93fb6de23d062ccc40276837f40ec412bee"
+			contractHash:    "sha256:8101710e0a6f0bcd304ee1abe8fe37bc9e1bc4faa45d64b5c3e6100399996603"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7360,18 +7357,12 @@ _architectureV2Modules: list.Concat([[
 			kind:     "container"
 			delivery: "stackkit"
 			engine:   "docker"
-			image: {
-				ref:    "docker.io/library/nginx:alpine"
-				digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-			}
+			image: _architectureV2CoreHubImage
 			entryComponentRef: "hub"
 			components: [
 				{
 					id: "router", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/traefik/traefik:v3"
-						digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
-					}
+					image: _architectureV2CoreRouterImage
 					dependsOn: ["socket-proxy", "lan-dns", "step-ca"], networkRefs: ["basement-core", "basement-control"]
 					health: {kind: "http", path: "/ping", port: 8080}
 					resources: {memoryLimit: "256m"}
@@ -7381,20 +7372,14 @@ _architectureV2Modules: list.Concat([[
 					// entrypoint binds the Access Gate; relay and tunnel connectors
 					// reach it only on the remote-connector network.
 					id: "router-remote", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/traefik/traefik:v3"
-						digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
-					}
+					image: _architectureV2CoreRouterImage
 					dependsOn: ["socket-proxy", "stackkit-server"], networkRefs: ["basement-core", "basement-control", "remote-connector"]
 					health: {kind: "http", path: "/ping", port: 8080}
 					resources: {memoryLimit: "128m"}
 				},
 				{
 					id: "socket-proxy", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-						digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
-					}
+					image: _architectureV2CoreSocketProxyImage
 					dependsOn: [], networkRefs: ["basement-control"]
 					health: {kind: "image"}
 					resources: {memoryLimit: "128m"}
@@ -7415,10 +7400,7 @@ _architectureV2Modules: list.Concat([[
 				},
 				{
 					id: "tinyauth", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-						digest: "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
-					}
+					image: _architectureV2CoreTinyAuthImage
 					dependsOn: ["pocketid"], networkRefs: ["basement-core"]
 					volumes: [{id: "tinyauth-data", target: "/data", class: "persistent", backup: true}]
 					health: {kind: "command", command: ["tinyauth", "healthcheck"]}
@@ -7463,10 +7445,7 @@ _architectureV2Modules: list.Concat([[
 				_architectureV2LocalKopiaComponent,
 				{
 					id: "hub", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "docker.io/library/nginx:alpine"
-						digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-					}
+					image: _architectureV2CoreHubImage
 					dependsOn: ["tinyauth"], networkRefs: ["basement-core"]
 					health: {kind: "http", path: "/healthz", port: 80}
 					resources: {memoryLimit: "256m"}
@@ -7492,7 +7471,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:cd4b37d41842db0c3d00c054539cbf5e1ae000927b70fb84884b8af8a541ef1a"
+				contractHash:    "sha256:47df6028720984a38cf48fd40ec970ba0f46ad45dec0f9c226aae9e4bfad2f00"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7505,7 +7484,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:2b27f12fe4224afd48e0cf1d3d556ab476cc203158bb5df7f9160a14efa697e6"
+				contractHash:    "sha256:49ce29b7e861a862d7416cbadf0e80312dcc85eb4a81163e3e419d884c0fecfc"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7741,7 +7720,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich/bundle/v2.json"
 			version:      "3.4.0"
-			contractHash: "sha256:6de75290d792ae20da6d71b37bc5c3fa323e9904706aedd6862c0bd75f2459e9"
+			contractHash: "sha256:659015eb392f45c78769857f9141048be619651c3c8bda2eeb41641fcb0e9482"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -7912,7 +7891,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-lite/bundle/v2.json"
 			version:      "3.4.0"
-			contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
+			contractHash: "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -7943,13 +7922,13 @@ _architectureV2Modules: list.Concat([[
 		renderVariants: [
 			{
 				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
+				contractHash: "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0"
 				unitRefs: ["immich-server"], artifactRefs: ["immich-lite-workload-bundle"]
 				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password"], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
+				contractHash: "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0"
 				unitRefs: ["immich-server"], artifactRefs: ["immich-lite-workload-bundle"]
 				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password"], planInputRefs: []
 			},
@@ -8334,7 +8313,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/cloudreve/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:a22c92debb423939bf42505b8834699b229391a0cadb8c3a1bc4482a961b2c93"
+			contractHash: "sha256:360fbce4a24f1045598ea309309098dbe8c52d73afc3a9d1f51d9ea60aaa612f"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -8670,7 +8649,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/vaultwarden/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:1a3efad691130126e4bbb08adbff1fbaa1f693ab1181ab08d5b468aff1bd9aff"
+			contractHash: "sha256:80367cf0fac5e7565fb17aecf26bdd35ead862f7fb7f699b5050adc11b903bf6"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9320,7 +9299,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/hermes/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:2642ab792a7504a2a723185d2b15d3ef552ec598e1a7c9ca322db8fd39f9c99e"
+			contractHash: "sha256:31a99708650fcbe73ce611b4ad1c2f57453713c668c2986bbcac38a4235ded12"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9865,7 +9844,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/searxng/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:01fa446a7349ea63d30c58a765c9a94e913a55d0e04a13d52ee8f5fb6e01b89d"
+			contractHash: "sha256:6d51aa2f4be339ae77ef0c646c604a476bdd5f7a7acdd26377f671da993ee6bb"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9964,7 +9943,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/tika/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:f38ee59d1693016608198af8534946b241887ec1c8cef19ca6faed7ecf291260"
+			contractHash: "sha256:ad3fb54dfe6b0821fa1d33c7c59e9e4a4ecdd0fa176a345364d49201c1656b52"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10065,7 +10044,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/docling/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:e1a5d72a2922ab1273d33bef31195721a2bd2c5e1311f376496ee4dd6d1c9d7f"
+			contractHash: "sha256:8b45c91a930ed521d9188636a94a51e42a604c9314a0a66492c1bdba6e4193a6"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10175,7 +10154,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/litellm/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:eb6836fd4d3b13b1816f1a681adbf61640008448be24244400a377f853133d95"
+			contractHash: "sha256:04df38276cb3c5557e2ac72cfd2e2c4e78da56c7cc178c0131730327517eac44"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10281,7 +10260,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/qdrant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:a49014638e4528a7673e0c2268c8653b417ef0af29ecdadba92c9dcd758c5898"
+			contractHash: "sha256:8d4f7451d997c2a305cc28e8c97a1c59414dc41b71ff91804aaf72f1239aaa54"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10441,7 +10420,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/gitea/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:91430de555e07a2df848d5ab81fb85d1af41008f599662c23d68cc837291ddd9"
+			contractHash: "sha256:e4c63c788e2a5cb0e1ded37e74a0491ebd96dbc552a6e6a9aadbae6ba75bf2bd"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10755,7 +10734,7 @@ _architectureV2Modules: list.Concat([[
 			id: "paperless", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/paperless-ngx/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:338390cbc43830148aedaf85ce6a01c8c113bc2fa8de39c2bb6dbbeec146dd33"
+			contractHash: "sha256:3903b6e3b3ad81032574846b31768dccacd5a5a7b1396f443464ad374ce8ef4a"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "owner-password", "session-key"]
@@ -10828,7 +10807,7 @@ _architectureV2Modules: list.Concat([[
 			id: "roundcube", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/roundcube/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:e52e29d64a9efc3e642876514650437c0da694fad56d2934fd12569d55039177"
+			contractHash: "sha256:b7a4823b4925a8c98720f644ace3031d71b87e1afc0429825d29c6e94c70f259"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["session-key"]
@@ -11518,7 +11497,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/emby/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:f73295025c0f1c638eedea36c02247f3663e506e0de3a73d120e7f8fe93e417c"
+			contractHash: "sha256:4e5b55676325caf19b9d02296dfb866961d92206ab85c6ac7d007ffbb117785c"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11624,7 +11603,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/navidrome/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:1822b405ae7068bf29ba9d5c62bd7b75cc6eef4065610b11f95d911eafba7150"
+			contractHash: "sha256:3692e0b3ca392cb7f3fdad2bec992b6dae6f735d317084b8c9d7b1d5c1da2e0e"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11736,7 +11715,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/audiobookshelf/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:c9dede4af9fcd261018e2df176e7f3e586e8a6e6acc7076144a46d23fa63e2a4"
+			contractHash: "sha256:0947b1e9f6ad457f335c1d069ca2b082682709f71c1938f9cc4f29bf543b088c"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11841,7 +11820,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/esphome/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:084ad6fb66a661f15acb9dc92a90007984897de0b55666692f68f2c58f58d81b"
+			contractHash: "sha256:180306293add170258fe63f087ed33b12f4de34e9bc2336a9b876ebdfff8a5e7"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11952,7 +11931,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/euro-office/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:bd9ae2ef7a2afddd43ee5a76bf12f6242c457fe77ab07a1df01fa1dae4f33566"
+			contractHash: "sha256:817de838ca68bf647b221c4033d0a708734cc90a8f208b476fbd58ab6300e506"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12279,7 +12258,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-public-proxy/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:ae9a376446bcdd01baaa8f77617b485f769edd78b715b72cd582dfe7047a95ea"
+			contractHash: "sha256:bf0974ecb0434362ce7b039c1d2e52abbeb556c15daaa76b2f460e8ff5dac038"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12382,7 +12361,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-kiosk/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:d3b9971d8c251f4fb1795df88613a57baac2cc5f10de52f973327c7b15f96b8e"
+			contractHash: "sha256:597c963d24912c414555794ffed9e3122456a841f30ee79dd6bd1acce90e428a"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12490,7 +12469,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-power-tools/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:f9315100fbbd9fbbaa2636f3fd9d7bc8167923a80effacb3b51f3e25d5832bcf"
+			contractHash: "sha256:6d3fff571e34c4ab8a07e6c06febabf8d940fb10462b65d3f5e75dc1d879de76"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12605,7 +12584,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/jellyfin/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:963d84ece656796bcd094c783b1b58df842f7c36ec2c03f54e21e290e8c1cbd1"
+			contractHash: "sha256:f729badbb440520ca85d4a801efc9774e87e34d5c5a9dd8421a4aa348da9ced2"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

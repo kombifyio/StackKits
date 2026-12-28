@@ -10,33 +10,16 @@ var governedPeerNetworks = map[string]struct {
 	component string
 	networks  []selectedPaaSPeerNetwork
 }{
-	euroofficeWorkloadModuleID:        {component: "euro-office", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "files", NetworkRef: "nextcloud-internal"}}},
-	mosquittoWorkloadModuleID:         {component: "mosquitto", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "smart-home", NetworkRef: "home-assistant-internal"}}},
-	immichPublicProxyWorkloadModuleID: {component: "immich-public-proxy", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}}},
-	immichKioskWorkloadModuleID:       {component: "immich-kiosk", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}}},
-	immichPowerToolsWorkloadModuleID:  {component: "immich-power-tools", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}}},
-	// Private AI add-ons join the private AI network so Open WebUI reaches them.
-	searxngWorkloadModuleID: {component: "searxng", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	tikaWorkloadModuleID:    {component: "tika", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	doclingWorkloadModuleID: {component: "docling", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	// The model router joins the private AI network to reach Ollama.
-	litellmWorkloadModuleID: {component: "litellm", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	// The vector store joins the private AI network so the chat module reaches it.
-	qdrantWorkloadModuleID: {component: "qdrant", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
+	mosquittoWorkloadModuleID: {component: "mosquitto", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "smart-home", NetworkRef: "home-assistant-internal"}}},
 	// ComfyUI joins the private AI network so Open WebUI reaches it.
 	comfyUIWorkloadModuleID: {component: "comfyui", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
 	// OpenHands joins the private AI network to reach Ollama.
 	openHandsWorkloadModuleID: {component: "openhands", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
 	// Paperclip joins the private AI network to reach Hermes (hermes_gateway) and Ollama.
 	paperclipWorkloadModuleID: {component: "paperclip", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	// Hermes reaches Ollama and, when selected, SearXNG on the private AI network.
-	hermesWorkloadModuleID: {component: "hermes", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
 	// Only the SpeechKit server joins the private AI network (Ollama for
 	// Assist, the chat module as its client); its provider sidecars do not.
 	speechKitWorkloadModuleID: {component: "speechkit", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	// Forgejo Actions Runner joins Forgejo's internal network so first-start
-	// registration and job polling reach http://forgejo:3000 privately.
-	forgejoRunnerWorkloadModuleID: {component: "forgejo-runner", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "dev", NetworkRef: "forgejo-internal"}}},
 }
 
 // validatePeerNetworks accepts a component's peer networks only when they are
@@ -45,8 +28,19 @@ func validatePeerNetworks(moduleRef string, component selectedPaaSRuntimeCompone
 	if len(component.PeerNetworks) == 0 {
 		return nil
 	}
+	declared, standard := standardAppModuleComponent(moduleRef, component.ID)
 	rights, ok := governedPeerNetworks[moduleRef]
-	if !ok || rights.component != component.ID || !slices.Equal(component.PeerNetworks, rights.networks) {
+	admitted := ok && rights.component == component.ID && slices.Equal(component.PeerNetworks, rights.networks)
+	if standard {
+		admitted = len(component.PeerNetworks) == len(declared.Traits.PeerNetworks)
+		for index, peer := range declared.Traits.PeerNetworks {
+			if !admitted || component.PeerNetworks[index] != (selectedPaaSPeerNetwork{WorkloadRef: peer.WorkloadRef, NetworkRef: peer.NetworkRef}) {
+				admitted = false
+				break
+			}
+		}
+	}
+	if !admitted {
 		return fail(ErrInvalidPlan, path+".peerNetworks", "peer networks are admitted only for their governed add-on component")
 	}
 	return nil

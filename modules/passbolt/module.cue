@@ -185,10 +185,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-passbolt-runtime"
 	workloadRef:    "vault"
 	alternativeRef: "passbolt"
-	release:        "5.16.0-1-ce-non-root"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "passbolt"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "vault"
 		targetPort:        8080
@@ -203,11 +206,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"database-root-password": purpose: "Custody secret slot database-root-password for passbolt"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "passbolt", volumeRef: "gpg"},
-			{componentRef: "passbolt", volumeRef: "jwt"},
-			{componentRef: "passbolt-mariadb", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -220,6 +218,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["passbolt"]
+			// Passbolt env.sh uses file_env.
+			nativeSecretReader: "file-suffix"
 			command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/docker-entrypoint.sh"]
 			dependsOn: ["passbolt-mariadb"]
 			environmentFromRoute: {
@@ -250,6 +250,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["passbolt-mariadb"]
+			// The MariaDB entrypoint supports file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				MARIADB_DATABASE: "passbolt"
 				MARIADB_USER:     "passbolt"

@@ -38,6 +38,7 @@ type nativeSetupOptions struct {
 	papraFirstOwnerRegister                       func() (bool, error)
 	ownerApproved, completeOnboarding, outputJSON bool
 	confirmManualRecovery                         bool
+	rotateImmichKey                               bool
 	degradeOnFailure                              bool
 	connectorRequest                              *appsetup.HomeAssistantConnectorRequest
 	connectorIntent                               string
@@ -77,6 +78,7 @@ func newSetupCommand() *cobra.Command {
 	command.Flags().StringVar(&options.credentialsFile, "credentials-file", "", "Workspace-relative private owner credential JSON file (defaults to the selected application's setup guide)")
 	command.Flags().StringVar(&options.mediaFile, "media-file", "", "Import one owner-supplied file from media-import/ into the applied Jellyfin named library, then scan it")
 	command.Flags().StringVar(&options.operationID, "operation-id", "", "Resume a pending setup operation; defaults to the current pending setup or a new ID")
+	command.Flags().BoolVar(&options.rotateImmichKey, "rotate-immich-key", false, "Replace the Kiosk or Power Tools key in Immich. This revokes the existing key until the next approved apply delivers its replacement")
 	command.Flags().BoolVar(&options.ownerApproved, "owner-approve", false, "Approve this Plan-bound application setup")
 	command.Flags().BoolVar(&options.completeOnboarding, "complete-onboarding", false, "Complete the app user and administrator onboarding after verifying the owner login")
 	command.Flags().BoolVar(&options.confirmManualRecovery, "confirm-manual-recovery", false, "Confirm manual inspection and recovery of an ambiguous setup effect before re-observing and retrying")
@@ -133,7 +135,11 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 		return err
 	}
 	if result.Preparation == "immich-api-key-issued" {
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: Immich issued the add-on API key into local custody; the next apply starts the add-on with it.\nPlan: %s\n", workload, result.Authority.PlanHash)
+		if options.rotateImmichKey {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: An Immich key is pending. A rotation revokes the previous key immediately. Run the next approved apply to deliver the pending key.\nPlan: %s\n", workload, result.Authority.PlanHash)
+			return err
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: Immich add-on key verified. If status lists a pending activation, run the next approved apply to deliver it.\nPlan: %s\n", workload, result.Authority.PlanHash)
 		return err
 	}
 	if preset, ok := strings.CutPrefix(result.Preparation, "model-preset-"); ok {

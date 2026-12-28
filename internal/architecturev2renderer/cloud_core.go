@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/foundation"
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
@@ -15,18 +16,18 @@ const (
 )
 
 const cloudCoreComponentsJSON = `[
-{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy"],"networkRefs":["cloud-core","cloud-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
-{"id":"socket-proxy","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tecnativa/docker-socket-proxy:v0.4.2","digest":"sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"},"dependsOn":[],"networkRefs":["cloud-control"],"health":{"kind":"image"},"resources":{"memoryLimit":"128m"}},
-{"id":"pocketid","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/pocket-id/pocket-id:v3.0.0","digest":"sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"},"dependsOn":[],"networkRefs":["cloud-core"],"volumes":[{"id":"pocketid-data","target":"/app/data","class":"persistent","backup":true},{"id":"pocketid-cache","target":"/app/cache","class":"cache","backup":false}],"health":{"kind":"command","command":["/app/pocket-id","healthcheck"]},"resources":{"memoryLimit":"512m"}},
-{"id":"tinyauth","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tinyauthapp/tinyauth:v5.1.2","digest":"sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"},"dependsOn":["pocketid"],"networkRefs":["cloud-core"],"volumes":[{"id":"tinyauth-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["tinyauth","healthcheck"]},"resources":{"memoryLimit":"256m"}},
-{"id":"hub","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/nginx:alpine","digest":"sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},"dependsOn":["tinyauth"],"networkRefs":["cloud-core"],"health":{"kind":"http","path":"/healthz","port":80},"resources":{"memoryLimit":"256m"}},
-{"id":"stackkit-server","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/alpine:3.24","digest":"sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"},"dependsOn":[],"networkRefs":["cloud-core"],"health":{"kind":"http","path":"/health","port":8082},"resources":{"memoryLimit":"256m"}}
+{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.RouterRef + `","digest":"` + coreimages.RouterDigest + `"},"dependsOn":["socket-proxy"],"networkRefs":["cloud-core","cloud-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
+{"id":"socket-proxy","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.SocketProxyRef + `","digest":"` + coreimages.SocketProxyDigest + `"},"dependsOn":[],"networkRefs":["cloud-control"],"health":{"kind":"image"},"resources":{"memoryLimit":"128m"}},
+{"id":"pocketid","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.CloudPocketIDRef + `","digest":"` + coreimages.CloudPocketIDDigest + `"},"dependsOn":[],"networkRefs":["cloud-core"],"volumes":[{"id":"pocketid-data","target":"/app/data","class":"persistent","backup":true},{"id":"pocketid-cache","target":"/app/cache","class":"cache","backup":false}],"health":{"kind":"command","command":["/app/pocket-id","healthcheck"]},"resources":{"memoryLimit":"512m"}},
+{"id":"tinyauth","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.TinyAuthRef + `","digest":"` + coreimages.TinyAuthDigest + `"},"dependsOn":["pocketid"],"networkRefs":["cloud-core"],"volumes":[{"id":"tinyauth-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["tinyauth","healthcheck"]},"resources":{"memoryLimit":"256m"}},
+{"id":"hub","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.HubRef + `","digest":"` + coreimages.HubDigest + `"},"dependsOn":["tinyauth"],"networkRefs":["cloud-core"],"health":{"kind":"http","path":"/healthz","port":80},"resources":{"memoryLimit":"256m"}},
+{"id":"stackkit-server","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.ServerBaseRef + `","digest":"` + coreimages.ServerBaseDigest + `"},"dependsOn":[],"networkRefs":["cloud-core"],"health":{"kind":"http","path":"/health","port":8082},"resources":{"memoryLimit":"256m"}}
 ]`
 
 const cloudCoreCompose = `name: stackkit-cloud-core
 services:
   socket-proxy:
-    image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.2@sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476
+    image: ` + coreimages.SocketProxy + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -39,7 +40,7 @@ services:
     volumes: [/var/run/docker.sock:/var/run/docker.sock:ro]
     networks: [cloud-control]
   router:
-    image: ghcr.io/traefik/traefik:v3@sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8
+    image: ` + coreimages.Router + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -70,7 +71,7 @@ services:
         aliases: ["id.{{STACKKIT_DOMAIN}}"]
       cloud-control: {}
   pocketid:
-    image: ghcr.io/pocket-id/pocket-id:v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002
+    image: ` + coreimages.CloudPocketID + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -100,7 +101,7 @@ services:
       - traefik.http.services.pocketid.loadbalancer.server.port=1411
     networks: [cloud-core]
   tinyauth:
-    image: ghcr.io/tinyauthapp/tinyauth:v5.1.2@sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35
+    image: ` + coreimages.TinyAuth + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -135,7 +136,7 @@ services:
       - traefik.http.services.tinyauth.loadbalancer.server.port=3000
     networks: [cloud-core]
   hub:
-    image: docker.io/library/nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+    image: ` + coreimages.Hub + `
     restart: unless-stopped
     logging:
       driver: json-file

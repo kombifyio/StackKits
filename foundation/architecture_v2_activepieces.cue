@@ -193,7 +193,7 @@ _architectureV2ActivepiecesModules: [
 			id: "activepieces", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/activepieces/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:88587caf9eb536852cfa485435cc9923861a1e32425dcf5d099f784f775547ea"
+			contractHash: "sha256:7368776f34344ec8e14174c435b93fdbd5288fe82246a35f0c008822bba9818e"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "encryption-key", "jwt-secret"]

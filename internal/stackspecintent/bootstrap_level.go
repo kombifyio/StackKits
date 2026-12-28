@@ -43,6 +43,9 @@ const (
 	// Resolved-only provenance values.
 	BootstrapLevelSourceBareClamp        BootstrapLevelSource = "bare_clamp"
 	BootstrapLevelSourceWorkloadOverride BootstrapLevelSource = "workload_override"
+	// BootstrapLevelSourceGroupOverride is the explicit level of the primary
+	// workload of the same use case.
+	BootstrapLevelSourceGroupOverride BootstrapLevelSource = "group_override"
 )
 
 // SkippedCleanOutcome is the Tier-2 outcome recorded for a clean workload.

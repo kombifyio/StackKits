@@ -102,14 +102,7 @@ func continueNativeV2BackupProduction(
 			PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
 		})
 	case nativeV2BackupStatus:
-		operationContext, cancel := nativeV2BackupOperationContext(ctx, backupQuickOperationTimeout)
-		defer cancel()
-		return service.Status(operationContext, backuplifecycle.StatusInput{
-			OwnerRef:       authority.OwnerRef,
-			AuthorityRef:   authority.AuthorityRef,
-			Lineage:        authority.Lineage,
-			PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
-		})
+		return nativeV2BackupStatusRead(ctx, service, authority)
 	case nativeV2BackupRun:
 		operationContext, cancel := nativeV2BackupOperationContext(ctx, backupLongOperationTimeout)
 		defer cancel()
@@ -174,6 +167,37 @@ type nativeV2BackupDataLimitKey struct{}
 // policy. How long they take follows from how much data the home holds.
 func withNativeV2BackupDataLimit(ctx context.Context, limit time.Duration) context.Context {
 	return context.WithValue(ctx, nativeV2BackupDataLimitKey{}, limit)
+}
+
+// A status or room check verifies a policy and several volume receipts.
+// Allow four quick calls' worth of time for the sequence, once. This read
+// is never a data transfer whose budget grows with the size of the home.
+const backupSnapshotReadTimeout = 4 * backupQuickOperationTimeout
+
+func nativeV2BackupStatusRead(ctx context.Context, service nativeV2BackupService, authority nativeV2BackupAuthority) (backuplifecycle.RepositoryStatus, error) {
+	ctx, cancel := nativeV2BackupOperationContext(ctx, backupSnapshotReadTimeout)
+	defer cancel()
+	status, err := service.Status(ctx, backuplifecycle.StatusInput{
+		OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
+		Lineage: authority.Lineage, PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
+	})
+	if err = snapshotReadError(ctx, err); err != nil {
+		return backuplifecycle.RepositoryStatus{}, err
+	}
+	return status, nil
+}
+
+// Docker may only return a killed process. Keep both causes on one line
+// and refuse even a successful answer once its deadline has passed.
+func snapshotReadError(ctx context.Context, err error) error {
+	cause := ctx.Err()
+	if cause == nil || errors.Is(err, cause) {
+		return err
+	}
+	if err == nil {
+		return cause
+	}
+	return fmt.Errorf("%w: %w", cause, err)
 }
 
 func nativeV2BackupOperationContext(parent context.Context, maximum time.Duration) (context.Context, context.CancelFunc) {

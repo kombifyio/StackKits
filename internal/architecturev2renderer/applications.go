@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 // Application is one closed application workload: its catalog identity, its
@@ -39,9 +41,10 @@ type Application struct {
 	// MaxBundleBytes defaults to 128 KiB.
 	MaxBundleBytes int
 
-	contract RendererContract
-	renderer UnitRenderer
-	parse    func([]byte) (WorkloadBundleDescriptor, error)
+	appModuleV3 bool
+	contract    RendererContract
+	renderer    UnitRenderer
+	parse       func([]byte) (WorkloadBundleDescriptor, error)
 }
 
 // ApplicationHealthPin is the exact HTTP probe of the entry component. With
@@ -98,16 +101,6 @@ type WorkloadBundleDescriptor struct {
 // may read release pins that are complete only after package initialization.
 var applicationSources []func() []Application
 
-func registerSingleContainerApplication(name string, workload func() singleContainerWorkload) {
-	registerApplication(func() Application { return singleContainerApplication(name, workload()) })
-}
-
-func singleContainerApplication(name string, workload singleContainerWorkload) Application {
-	app := governedApplication(workload.governed())
-	app.Name = name
-	return app
-}
-
 func registerApplication(source func() Application) {
 	applicationSources = append(applicationSources, func() []Application { return []Application{source()} })
 }
@@ -115,40 +108,66 @@ func registerApplication(source func() Application) {
 // Applications returns every admitted application, sorted by slug.
 func Applications() []Application { return slices.Clone(admittedApplications()) }
 
-var admittedApplications = sync.OnceValue(func() []Application {
+var admittedApplications func() []Application
+
+func init() {
+	admittedApplications = sync.OnceValue(loadApplications)
+}
+
+func loadApplications() []Application {
 	applications := []Application{}
+	specialized := map[string]bool{}
 	for _, source := range applicationSources {
 		for _, application := range source() {
 			if application.ModuleRef == "" {
 				application.ModuleRef = "stackkits-" + application.Slug + "-runtime"
 			}
-			if application.ArtifactRef == "" {
-				application.ArtifactRef = application.Slug + "-workload-bundle"
-			}
-			if application.UnitRef == "" {
-				application.UnitRef = application.Slug
-			}
-			if application.HealthRef == "" {
-				application.HealthRef = application.Slug + "-http"
-			}
-			if application.EntryComponent == "" {
-				application.EntryComponent = application.UnitRef
-			}
-			if application.HealthKind == "" {
-				application.HealthKind = "http"
-			}
-			if application.ExpectedStatuses == nil && application.HealthKind == "http" {
-				application.ExpectedStatuses = []int{http.StatusOK}
-			}
-			if application.MaxBundleBytes == 0 {
-				application.MaxBundleBytes = 128 << 10
-			}
+			specialized[application.ModuleRef] = true
 			applications = append(applications, application)
+		}
+	}
+	modules, err := engine.AllEmbeddedAppModules()
+	if err != nil {
+		panic("architecturev2renderer: " + err.Error())
+	}
+	for _, module := range modules {
+		if specialized[module.ModuleRef] {
+			continue
+		}
+		app, err := AppModuleV3Application(module)
+		if err != nil {
+			panic("architecturev2renderer: " + err.Error())
+		}
+		app.appModuleV3 = true
+		applications = append(applications, app)
+	}
+	for index := range applications {
+		application := &applications[index]
+		if application.ArtifactRef == "" {
+			application.ArtifactRef = application.Slug + "-workload-bundle"
+		}
+		if application.UnitRef == "" {
+			application.UnitRef = application.Slug
+		}
+		if application.HealthRef == "" {
+			application.HealthRef = application.Slug + "-http"
+		}
+		if application.EntryComponent == "" {
+			application.EntryComponent = application.UnitRef
+		}
+		if application.HealthKind == "" {
+			application.HealthKind = "http"
+		}
+		if application.ExpectedStatuses == nil && application.HealthKind == "http" {
+			application.ExpectedStatuses = []int{http.StatusOK}
+		}
+		if application.MaxBundleBytes == 0 {
+			application.MaxBundleBytes = 128 << 10
 		}
 	}
 	slices.SortFunc(applications, func(a, b Application) int { return strings.Compare(a.Slug, b.Slug) })
 	return applications
-})
+}
 
 // ApplicationBySlug returns one admitted application.
 func ApplicationBySlug(slug string) (Application, bool) {

@@ -14,8 +14,8 @@ Apache-2.0-only as well; their complete text is in
 
 ## Bundled third-party software
 
-Release archives and Debian packages also contain unmodified Terramate 0.17.1,
-OpenTofu 1.12.6, the OpenTofu `hashicorp/local` provider 2.5.3 and the
+Release archives and Debian packages also contain unmodified Terramate 0.17.4,
+OpenTofu 1.12.15, the OpenTofu `hashicorp/local` provider 2.9.1 and the
 OpenTofu `kreuzwerker/docker` provider 4.6.0. Each is
 licensed under MPL-2.0. Their source links, upstream notices and exact versions
 are recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the complete

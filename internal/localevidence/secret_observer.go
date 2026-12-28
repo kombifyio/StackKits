@@ -24,14 +24,16 @@ const (
 )
 
 type localSecretCustody struct {
-	APIVersion     string                    `json:"apiVersion"`
-	Kind           string                    `json:"kind"`
-	OwnerRef       string                    `json:"ownerRef"`
-	KeyID          string                    `json:"keyId"`
-	RefDigest      string                    `json:"refDigest"`
-	Material       string                    `json:"material"`
-	MaterialDigest string                    `json:"materialDigest"`
-	Signature      OwnerPolicyStateSignature `json:"signature"`
+	APIVersion       string                    `json:"apiVersion"`
+	Kind             string                    `json:"kind"`
+	OwnerRef         string                    `json:"ownerRef"`
+	KeyID            string                    `json:"keyId"`
+	RefDigest        string                    `json:"refDigest"`
+	Material         string                    `json:"material"`
+	MaterialDigest   string                    `json:"materialDigest"`
+	Pending          *pendingIssuedSecret      `json:"pending,omitempty"`
+	ActiveIssuanceID string                    `json:"activeIssuanceId,omitempty"`
+	Signature        OwnerPolicyStateSignature `json:"signature"`
 }
 
 // MaterializeLocalSecret creates or reuses one workspace-local, owner-signed,
@@ -256,8 +258,14 @@ func (o *SecretObserver) Observe(_ context.Context, expectation applyevidence.Ex
 	if err != nil {
 		return nil, err
 	}
+	// Apply evidence covers the value the next authorized deployment will
+	// consume. Runtime inspection still resolves the last activated value.
+	materialDigest := record.MaterialDigest
+	if record.Pending != nil {
+		materialDigest = record.Pending.Digest
+	}
 	return map[string]string{
-		"custody.refDigest": record.RefDigest, "custody.materialDigest": record.MaterialDigest,
+		"custody.refDigest": record.RefDigest, "custody.materialDigest": materialDigest,
 		"custody.ownerRef": record.OwnerRef, "custody.keyId": record.KeyID, "custody.ownerOnly": "true",
 	}, nil
 }
@@ -310,7 +318,7 @@ func writeLocalSecretCustodyMode(workspaceRoot, refDigest string, record localSe
 	} else {
 		result, err = view.WriteAtomic0600NoReplace(refDigest+".json", raw)
 	}
-	if err != nil || !result.Installed || !result.FileSynced || (record.Kind == localEncryptedIssuedSecretCustodyKind && !result.DirectorySynced) {
+	if err != nil || !result.Installed || !result.FileSynced || ((record.Kind == localEncryptedIssuedSecretCustodyKind || record.Pending != nil) && !result.DirectorySynced) {
 		if err == nil {
 			err = errors.New("atomic write did not install and sync local secret custody")
 		}
@@ -385,14 +393,19 @@ func loadLocalSecretCustody(workspaceRoot, refDigest string) (localSecretCustody
 	if err := VerifyOwnerPolicyState(workspaceRoot, localSecretSigningBytes(record), record.Signature); err != nil {
 		return localSecretCustody{}, errors.New("localevidence: local secret custody owner signature does not verify")
 	}
+	if err := record.validateIssuance(); err != nil {
+		return localSecretCustody{}, err
+	}
 	return record, nil
 }
 
 func localSecretSigningBytes(record localSecretCustody) []byte {
 	value := struct {
 		APIVersion, Kind, OwnerRef, KeyID, RefDigest, MaterialDigest string
+		Pending                                                      *pendingIssuedSecret `json:"pending,omitempty"`
+		ActiveIssuanceID                                             string               `json:"activeIssuanceId,omitempty"`
 	}{
-		record.APIVersion, record.Kind, record.OwnerRef, record.KeyID, record.RefDigest, record.MaterialDigest,
+		record.APIVersion, record.Kind, record.OwnerRef, record.KeyID, record.RefDigest, record.MaterialDigest, record.Pending, record.ActiveIssuanceID,
 	}
 	raw, _ := json.Marshal(value)
 	return raw

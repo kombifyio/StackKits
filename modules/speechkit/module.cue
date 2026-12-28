@@ -239,10 +239,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-speechkit-runtime"
 	workloadRef:    "ai-speech"
 	alternativeRef: "speechkit"
-	release:        "v0.0.0-placeholder"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "speechkit"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "ai-speech"
 		targetPort:        18080
@@ -259,9 +262,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "speechkit", target: "/etc/speechkit/config.toml", configRendererRef: "config/speechkit-server-profile"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "speechkit", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

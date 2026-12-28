@@ -167,17 +167,6 @@ func (e *Executor) Capabilities() deploy.EngineCapabilities {
 	}
 }
 
-// AuthorizeRaw evaluates an arbitrary tool call request against the facade
-// (including forbidden tools such as get_logs, get_env_values, delete, SSH)
-// without contacting Coolify.
-func (e *Executor) AuthorizeRaw(ctx context.Context, req ToolCallRequest, ownedResources map[string]string) (AuthorizationDecision, error) {
-	facade, err := e.buildFacade(ownedResources)
-	if err != nil {
-		return AuthorizationDecision{Allowed: false, ApprovalClass: ApprovalClassDenied, Reason: err.Error()}, err
-	}
-	return facade.AuthorizeContext(ctx, req)
-}
-
 // Status reads and verifies resources owned inside kombify-agent-apps.
 func (e *Executor) Status(ctx context.Context, req deploy.StatusRequest) (deploy.OperationResult, error) {
 	projectID := e.resolveProjectID(req.ProjectID)
@@ -592,109 +581,6 @@ func (e *Executor) BindVaultEnv(ctx context.Context, req deploy.VaultEnvRequest,
 	}, nil
 }
 
-// BindDomain validates the custom domain, enforces AgentFacade and
-// D-2026-11-20-06 public-exposure approval, patches the owned Coolify
-// application with an Option-A HTTP-only internal FQDN, and returns the
-// Kit-Traefik dynamic route YAML pointing at coolify-cookie-scrubber.
-//
-// Compose services fail closed here because Coolify's /api/v1/applications
-// domains PATCH applies to applications only; Compose services bind Option-A
-// HTTP-only routing through their Compose bundle on Deploy.
-func (e *Executor) BindDomain(ctx context.Context, req deploy.DomainBindRequest) (deploy.OperationResult, error) {
-	projectID := e.resolveProjectID(req.ProjectID)
-	resID := strings.TrimSpace(req.ResourceID)
-	if resID == "" {
-		return deploy.OperationResult{}, errors.New("coolify executor: domain-bind requires resourceId")
-	}
-	routePlan, err := RenderCustomDomainRoute(req.Binding, e.scrubberBackend)
-	if err != nil {
-		return deploy.OperationResult{}, err
-	}
-	if err := ValidateOptionAFQDN(routePlan.InternalFQDN); err != nil {
-		return deploy.OperationResult{}, err
-	}
-	if preDec, preErr := e.preflightProjectAndScope(ctx, "domain-bind", projectID); preErr != nil {
-		return e.deniedResult("domain-bind", projectID, resID, preDec), preErr
-	}
-	resources, ownedMap, err := e.fetchOwnedResources(ctx)
-	if err != nil {
-		return deploy.OperationResult{}, err
-	}
-	pubID := strings.TrimSpace(req.Binding.PublicationID)
-	newPublic := req.NewPublicExposure || (req.Binding.Exposure == deploy.ExposurePublic && !e.admittedPubs[pubID])
-	dec, err := e.AuthorizeRaw(ctx, ToolCallRequest{
-		Tool:               "domain-bind",
-		ProjectUUID:        projectID,
-		ResourceUUID:       resID,
-		PublicationID:      pubID,
-		NewPublicExposure:  newPublic,
-		HumanApprovalToken: req.HumanApprovalToken,
-	}, ownedMap)
-	if err != nil {
-		return e.deniedResult("domain-bind", projectID, resID, dec), err
-	}
-
-	observedKind := findResourceKind(resources, resID)
-	requestedKind := strings.TrimSpace(req.ResourceKind)
-	if requestedKind != "" && observedKind != "" && requestedKind != observedKind {
-		return deploy.OperationResult{}, fmt.Errorf("coolify executor: domain-bind resourceKind %q does not match owned resource kind %q", requestedKind, observedKind)
-	}
-	kind := observedKind
-	if kind == "" {
-		kind = requestedKind
-	}
-	if kind != "application" {
-		return deploy.OperationResult{}, fmt.Errorf("coolify executor: domain-bind via API PATCH is supported for applications only (resource %s has kind %q); for Compose services, attach Option-A routing via Deploy with ComposeYAML and Domain", resID, kind)
-	}
-	if err := e.doJSON(ctx, http.MethodPatch, "/api/v1/applications/"+url.PathEscape(resID), map[string]any{
-		"domains": routePlan.InternalFQDN,
-	}, nil); err != nil {
-		return deploy.OperationResult{}, err
-	}
-	return deploy.OperationResult{
-		Engine:          "coolify",
-		ContractVersion: deploy.ContractVersion,
-		Action:          "domain-bind",
-		ProjectID:       e.projectUUID,
-		ResourceID:      resID,
-		Status:          "bound",
-		ApprovalClass:   dec.ApprovalClass,
-		GovernanceRef:   dec.GovernanceRef,
-		InternalFQDN:    routePlan.InternalFQDN,
-		PublicHostname:  routePlan.Hostname,
-		RouteYAML:       routePlan.RouteYAML,
-		Detail:          fmt.Sprintf("bound %s via Option-A Kit-Traefik + cookie-scrubber (Coolify internal FQDN %s)", routePlan.Hostname, routePlan.InternalFQDN),
-	}, nil
-}
-
-func (e *Executor) preflightProjectAndScope(ctx context.Context, tool, projectID string) (AuthorizationDecision, error) {
-	dec, err := e.AuthorizeRaw(ctx, ToolCallRequest{
-		Tool:        "status",
-		ProjectUUID: projectID,
-	}, nil)
-	if err != nil {
-		return dec, err
-	}
-	scopeCheckTool := tool
-	if scopeCheckTool == "domain-bind" {
-		// domain-bind requires ScopeWrite; check via vault-ref-env so we verify
-		// write scope before network I/O without invoking ApprovalVerifier twice.
-		scopeCheckTool = "vault-ref-env"
-	}
-	if scopeCheckTool != "status" {
-		const preflightRes = "preflight:scope-check"
-		dec, err = e.AuthorizeRaw(ctx, ToolCallRequest{
-			Tool:         scopeCheckTool,
-			ProjectUUID:  projectID,
-			ResourceUUID: preflightRes,
-		}, map[string]string{preflightRes: e.projectUUID})
-		if err != nil {
-			return dec, err
-		}
-	}
-	return dec, nil
-}
-
 func findResourceKind(resources []deploy.OwnedResource, resourceUUID string) string {
 	for _, r := range resources {
 		if r.UUID == resourceUUID {
@@ -725,40 +611,6 @@ func verifyNodeSecretEnvFile(rawPath string) (ProxyValidationOptions, error) {
 	return ProxyValidationOptions{
 		VerifiedEnvFiles: map[string]bool{trimmed: true},
 	}, nil
-}
-
-func (e *Executor) resolveProjectID(requested string) string {
-	trimmed := strings.TrimSpace(requested)
-	if trimmed == "" || trimmed == AgentProjectName {
-		return e.projectUUID
-	}
-	return trimmed
-}
-
-func (e *Executor) buildFacade(ownedResources map[string]string) (*AgentFacade, error) {
-	return NewAgentFacade(AgentFacadeConfig{
-		ProjectName:          AgentProjectName,
-		ProjectUUID:          e.projectUUID,
-		TokenScopes:          e.tokenScopes,
-		OwnedResources:       ownedResources,
-		AdmittedPublications: e.admittedPubs,
-		ApprovalVerifier:     e.verifier,
-		Now:                  e.now,
-	})
-}
-
-func (e *Executor) deniedResult(action, projectID, resourceID string, dec AuthorizationDecision) deploy.OperationResult {
-	return deploy.OperationResult{
-		Engine:          "coolify",
-		ContractVersion: deploy.ContractVersion,
-		Action:          action,
-		ProjectID:       projectID,
-		ResourceID:      strings.TrimSpace(resourceID),
-		Status:          "denied",
-		ApprovalClass:   dec.ApprovalClass,
-		GovernanceRef:   dec.GovernanceRef,
-		Detail:          dec.Reason,
-	}
 }
 
 func (e *Executor) fetchOwnedResources(ctx context.Context) ([]deploy.OwnedResource, map[string]string, error) {

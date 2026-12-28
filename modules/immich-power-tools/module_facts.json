@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "immich-power-tools",
-      "image": "ghcr.io/immich-power-tools/immich-power-tools",
-      "tag": "0.24.0",
+      "imageSource": {
+        "moduleRef": "stackkits-immich-power-tools-runtime",
+        "componentRef": "immich-power-tools"
+      },
       "networks": [
         "immich-internal"
       ],

@@ -168,6 +168,9 @@ func admitHomeDNSZoneJoined(ctx context.Context, root string, zone HomeDNSZone, 
 		return errors.New("identity: no current verified Authority state; the zone is admitted only while the Authority answers")
 	}
 	add(zone.Domain, zone.Authority)
+	if bundle.IdentitySignInHost != "" && bundle.IdentitySignInHost != zone.Domain {
+		add(bundle.IdentitySignInHost, zone.Authority)
+	}
 	for _, entry := range zone.Servers {
 		if entry.ServerRef == bundle.Server.OwnerRef {
 			if entry.Address != ownAddress || !slices.Equal(entry.Hostnames, bundle.Server.Hostnames) {

@@ -1,10 +1,22 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-mosquitto-runtime",
-  "workloadRef": "smart-home-mqtt",
   "alternativeRef": "mosquitto",
-  "release": "2.1.2-alpine",
-  "entryComponent": "mosquitto",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "unitRef": "mosquitto",
+    "templateRef": "builtin://workloads/mosquitto/bundle/v3.json",
+    "templateVersion": "3.0.0"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,9 +24,27 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "mosquitto",
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
   },
+  "moduleRef": "stackkits-mosquitto-runtime",
+  "release": "2.1.2-alpine",
+  "settings": [
+    {
+      "id": "lan-listener",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "home-assistant-link",
+      "type": "boolean",
+      "required": false
+    }
+  ],
+  "workloadRef": "smart-home-mqtt",
   "route": {
     "serviceRef": "smart-home-mqtt",
     "targetPort": 8080,
@@ -118,5 +148,23 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": true,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "smart-home/home-assistant-internal"
+    ],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

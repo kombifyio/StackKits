@@ -5,6 +5,22 @@
   "alternativeRef": "calagopus",
   "release": "1.2.4",
   "entryComponent": "panel",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "unitRef": "calagopus",
+    "templateRef": "builtin://workloads/calagopus/bundle/v1.json",
+    "templateVersion": "1.0.0"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -13,12 +29,18 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
       "panel-bootstrap",
       "panel-keys",
       "wings-bootstrap"
+    ],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "calagopus-game-server-setup"
     ]
   },
+  "settings": [],
   "route": {
     "serviceRef": "game",
     "targetPort": 8000,
@@ -388,6 +410,7 @@
         "ref": "docker.io/library/postgres:18-alpine",
         "digest": "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "panel",
@@ -759,5 +782,21 @@
         "dockerLifecycleOwner": true
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

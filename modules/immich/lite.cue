@@ -14,7 +14,30 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "immich-server"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: requiredSafetyInit: ["immich-postgres-init"]
+	lifecycle: {
+		minFunctionalLevel:  "clean"
+		requiredSafetyInit:  ["immich-postgres-init"]
+		optionalAppsetupRef: "setup/immich-owner-bootstrap"
+		setupMode:           "on-demand"
+		setupActionRefs: ["immich-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["immich-server"] & {
+		displayName:           "Immich Lite"
+		bundleKind:            "ImmichWorkloadBundle"
+		artifactRef:           "immich-lite-workload-bundle"
+		admitsEarlierContract: true
+		healthPin:             {port: 2283, path: "/api/server/ping", blocking: false}
+		maxBundleBytes:        524288
+		routeProtocols:        ["http", "https"]
+		dataBinding:           "workload"
+		dataClasses:           ["personal"]
+		allowAnyResources:     true
+		schemaBoundary:        "machine-learning:omitted-and-disabled"
+	}
 	route: {
 		serviceRef:        "photos"
 		targetPort:        2283
@@ -28,10 +51,6 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 		"database-password": purpose: "Immich PostgreSQL password shared by the server, the database and its init job"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "immich-postgres", volumeRef: "database"},
-			{componentRef: "immich-server", volumeRef: "library"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -42,6 +61,8 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["immich-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB:          "immich"
 				POSTGRES_INITDB_ARGS: "--data-checksums"
@@ -83,6 +104,8 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["immich-server"]
+			// The pinned Immich start script exports the file-backed database credential.
+			nativeSecretReader: "file-suffix"
 			dependsOn: ["immich-postgres-init", "immich-valkey"]
 			environment: {
 				DB_DATABASE_NAME:                "immich"

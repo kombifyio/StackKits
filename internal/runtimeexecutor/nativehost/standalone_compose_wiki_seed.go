@@ -42,7 +42,7 @@ func SeedStandaloneComposeWikiStarter(
 	if !wikiStarterIdentityPattern.MatchString(expectedSpaceID) || !wikiStarterIdentityPattern.MatchString(expectedWriterID) {
 		return errors.New("Wiki starter seed requires valid initialized space_id and writer_id")
 	}
-	if _, err := architecturev2renderer.ParseWikiWorkloadBundle(deployment.Bundle); err != nil {
+	if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-wiki-runtime", deployment.Bundle); err != nil {
 		return err
 	}
 	archive, err := packWikiStarterTar(bundle)

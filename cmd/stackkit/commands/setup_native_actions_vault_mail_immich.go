@@ -40,7 +40,7 @@ func inviteVaultOwner(ctx context.Context, client *http.Client, baseURL, workspa
 	if err != nil {
 		return nativeOwnerSetupObservation{}, err
 	}
-	descriptor, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
+	descriptor, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-vaultwarden-runtime", deployment.Bundle)
 	if err != nil {
 		return nativeOwnerSetupObservation{}, err
 	}
@@ -208,39 +208,15 @@ func executeSnappyMailMailboxSetup(ctx context.Context, client *http.Client, bas
 // (kiosk, power tools). Its HTTP target is the applied photos workload.
 const immichAddOnAPIKeyAction = "immich-add-on-api-key" // #nosec G101 -- This is an action identifier, not an API key.
 
-// immichAddOnAPIKeyRef returns the custody ref of the add-on's API key slot
-// after validating that the deployment is a governed Immich add-on.
-func immichAddOnAPIKeyRef(deployment nativehost.SelectedPaaSWorkloadDeployment) (string, error) {
-	switch deployment.ModuleRef {
-	case "stackkits-immich-kiosk-runtime":
-		if _, err := architecturev2renderer.ParseImmichKioskWorkloadBundle(deployment.Bundle); err != nil {
-			return "", err
-		}
-	case "stackkits-immich-power-tools-runtime":
-		if _, err := architecturev2renderer.ParseImmichPowerToolsWorkloadBundle(deployment.Bundle); err != nil {
-			return "", err
-		}
-	default:
-		return "", errors.New("the Immich add-on API key belongs only to the Immich kiosk and power tools add-ons")
-	}
-	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
-	if err != nil {
-		return "", err
-	}
-	ref := bundle.SecretRefs["immich-api-key"]
-	if ref == "" {
-		return "", errors.New("the Immich add-on declares no API key slot")
-	}
-	return ref, nil
-}
-
-// executeImmichAddOnAPIKey signs in as the Immich owner, issues a key named
-// after the add-on workload (replacing an earlier one) and custodies it under
-// the add-on's secret slot. The key reaches the add-on on its next apply.
+// Use the Photos owner for the named add-on. Only an explicit rotation may
+// revoke a deployed key. Apply remains the only path that delivers a new key.
 func executeImmichAddOnAPIKey(ctx context.Context, client *http.Client, immichURL, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, options nativeSetupOptions) (nativeOwnerSetupObservation, error) {
-	ref, err := immichAddOnAPIKeyRef(deployment)
+	slot, err := nativehost.ImmichAddOnCredential(workspace, deployment)
 	if err != nil {
 		return nativeOwnerSetupObservation{}, err
+	}
+	if !slot.Pending() && !slot.CanStage() {
+		return nativeOwnerSetupObservation{}, errors.New("the Immich add-on cannot rotate an externally managed credential")
 	}
 	var credentials struct {
 		Email       string `json:"email"`
@@ -251,17 +227,83 @@ func executeImmichAddOnAPIKey(ctx context.Context, client *http.Client, immichUR
 		return nativeOwnerSetupObservation{}, err
 	}
 	defer func() { credentials.Password = "" }()
-	issued, issueErr := appsetup.IssueImmichAddOnAPIKey(ctx, client, immichURL, credentials.Email, credentials.Password, "stackkits-"+deployment.WorkloadRef, appsetup.ImmichAllPermissions())
-	if issueErr != nil {
+	return reconcileImmichAddOnKey(ctx, client, immichURL, workspace, credentials.Email, credentials.Password, "stackkits-"+deployment.WorkloadRef, slot, options.rotateImmichKey)
+}
+
+func reconcileImmichAddOnKey(ctx context.Context, client *http.Client, immichURL, workspace, email, password, keyName string, slot localevidence.IssuedSecretSlot, rotate bool) (nativeOwnerSetupObservation, error) {
+	// Plan changes re-run setup. A retry may also arrive between a remote
+	// issuance and the successful setup receipt. Preserve any working key.
+	id, issuedBefore := slot.ActiveIssuance()
+	if slot.Pending() {
+		id = slot.PendingIssuanceID()
+	}
+	// A rotating owner can recover a lost response by the same signed ID
+	// even after the previous value has stopped working. Every readback,
+	// including adoption of an older value, must prove the key itself.
+	if slot.Pending() || issuedBefore && (!rotate || id == "") {
+		material, err := slot.ForIssuerReadback(workspace)
+		if err != nil {
+			return nativeOwnerSetupObservation{}, err
+		}
+		actual, proofErr := appsetup.ImmichAddOnKeyID(ctx, client, immichURL, keyName, material)
+		clear(material)
+		if proofErr != nil {
+			if !rotate || proofErr.Code != appsetup.ImmichAddOnKeyRejected {
+				return nativeOwnerSetupObservation{}, proofErr
+			}
+			// A rejected pending value still has a signed issuer ID. An old
+			// active value without one may only be replaced if the owner
+			// listing confirms the name is free. Never guess its identity.
+			return provisionImmichAddOnKey(ctx, client, immichURL, workspace, email, password, keyName, slot, id, id != "")
+		}
+		if id != "" && actual != id {
+			return nativeOwnerSetupObservation{}, errors.New("the stored Immich add-on key does not match the recorded resource. Inspect the ID and name in Immich before requesting rotation")
+		}
+		observed, readErr := appsetup.ConfirmImmichAddOnAPIKey(ctx, client, immichURL, email, password, keyName, actual)
+		if readErr != nil {
+			return nativeOwnerSetupObservation{}, readErr
+		}
+		if id == "" {
+			id = observed.KeyID
+			slot, err = slot.BindActiveIssuance(workspace, id)
+			if err != nil {
+				return nativeOwnerSetupObservation{}, err
+			}
+		}
+		if !rotate || slot.Pending() {
+			return immichCredentialObservation(observed.KeyID), nil
+		}
+	}
+	return provisionImmichAddOnKey(ctx, client, immichURL, workspace, email, password, keyName, slot, id, rotate)
+}
+
+func provisionImmichAddOnKey(ctx context.Context, client *http.Client, immichURL, workspace, email, password, keyName string, slot localevidence.IssuedSecretSlot, id string, rotate bool) (nativeOwnerSetupObservation, error) {
+	issued, issueErr := appsetup.ProvisionImmichAddOnAPIKey(ctx, client, immichURL, email, password, keyName, id, rotate)
+	if issueErr != nil && issued.Secret == "" {
 		return nativeOwnerSetupObservation{}, issueErr
 	}
 	secret := []byte(issued.Secret)
 	defer clear(secret)
-	if err := localevidence.StoreLocalIssuedSecret(workspace, ref, secret); err != nil {
-		return nativeOwnerSetupObservation{}, fmt.Errorf("custody the issued Immich API key: %w", err)
+	var stageErr error
+	if slot.Pending() {
+		stageErr = slot.ReplaceRejectedPending(workspace, id, issued.KeyID, secret)
+	} else {
+		stageErr = slot.Stage(workspace, issued.KeyID, secret)
 	}
+	if stageErr != nil {
+		return nativeOwnerSetupObservation{}, fmt.Errorf("custody the issued Immich API key: %w", stageErr)
+	}
+	if issueErr != nil {
+		// Logout failed after issuance. The owner sees the failure, and a
+		// retry can verify the staged value without another rotation.
+		return nativeOwnerSetupObservation{}, issueErr
+	}
+	return immichCredentialObservation(issued.KeyID), nil
+}
+
+func immichCredentialObservation(id string) nativeOwnerSetupObservation {
 	return nativeOwnerSetupObservation{
-		AccountRef: issued.KeyID, Initialized: true, AdminLoginVerified: true,
+		AccountRef: id, Initialized: true, AdminLoginVerified: true,
 		Preparation: "immich-api-key-issued",
-	}, nil
+	}
 }

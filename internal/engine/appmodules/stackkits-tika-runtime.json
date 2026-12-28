@@ -13,7 +13,32 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": [
+      {
+        "workloadRef": "ai"
+      }
+    ]
+  },
+  "catalog": {
+    "displayName": "Tika",
+    "bundleKind": "TikaWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "none",
+    "routePrivateOnly": true
   },
   "route": {
     "serviceRef": "ai-documents",
@@ -72,5 +97,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [
+      "ai/private-ai-internal"
+    ],
+    "persistentBackup": false,
+    "maxExposure": "remote-private",
+    "dataClasses": []
+  }
 }

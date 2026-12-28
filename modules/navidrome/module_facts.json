@@ -12,13 +12,30 @@
       "minMemory": "128m"
     }
   },
+  "presentation": {
+    "guideUrl": "https://docs.kombify.io/guides/stackkits/use-cases/media",
+    "vendor": {
+      "name": "Navidrome",
+      "website": "https://www.navidrome.org",
+      "docs": "https://www.navidrome.org/docs",
+      "license": "GPL-3.0",
+      "support": [
+        {
+          "kind": "sponsor",
+          "url": "https://github.com/sponsors/deluan"
+        }
+      ]
+    }
+  },
   "services": [
     {
       "type": "application",
       "required": false,
       "name": "navidrome",
-      "image": "docker.io/deluan/navidrome",
-      "tag": "0.64.2",
+      "imageSource": {
+        "moduleRef": "stackkits-navidrome-runtime",
+        "componentRef": "navidrome"
+      },
       "networks": [
         "media-internal"
       ],

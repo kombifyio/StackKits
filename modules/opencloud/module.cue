@@ -191,10 +191,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-opencloud-runtime"
 	workloadRef:    "files"
 	alternativeRef: "opencloud"
-	release:        "8.1.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "opencloud"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["opencloud"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "files"
 		targetPort:        9200
@@ -208,10 +212,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"owner-password": purpose: "Custody secret slot owner-password for opencloud"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "opencloud", volumeRef: "config"},
-			{componentRef: "opencloud", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

@@ -13,14 +13,14 @@ type householdProjector interface {
 	ProjectHouseholdUser(context.Context, localowner.HouseholdProjection) (localowner.HouseholdUser, error)
 }
 
-func newProjectionCommand(api householdAPI) *cobra.Command {
+func newProjectionCommand(api householdAPI, provisioner FilesProvisioner) *cobra.Command {
 	command := &cobra.Command{
 		Use: "project <username>", Short: "Apply a revision-bound household identity projection", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireOwnerApproval(cmd); err != nil {
 				return err
 			}
-			service, err := resolveHousehold(cmd, api)
+			service, err := resolveHouseholdWithProvisioner(cmd, api, provisioner)
 			if err != nil {
 				return err
 			}

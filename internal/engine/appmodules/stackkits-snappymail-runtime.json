@@ -1,0 +1,144 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-snappymail-runtime",
+  "workloadRef": "mail",
+  "alternativeRef": "snappymail",
+  "release": "v3.3.3.1",
+  "entryComponent": "snappymail",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "snappymail-mailbox-login"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "SnappyMail",
+    "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+    "bundleKind": "PrivateServiceWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "originSelector": "control-authority-site",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routePrivateOnly": true,
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "supportedSiteKinds": [
+      "home",
+      "cloud"
+    ]
+  },
+  "route": {
+    "serviceRef": "mail",
+    "targetPort": 8888,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "snappymail-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "snappymail",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "snappymail-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "snappymail",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/djmaze/snappymail:v3.3.3.1",
+        "digest": "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f"
+      },
+      "dependsOn": [],
+      "environment": {
+        "SECURE_COOKIES": "true",
+        "UPLOAD_MAX_SIZE": "25M",
+        "MEMORY_LIMIT": "128M"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/var/lib/snappymail",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "snappymail-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8888
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
+}

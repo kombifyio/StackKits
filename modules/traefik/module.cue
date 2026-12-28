@@ -1,29 +1,22 @@
-// Package traefik — Traefik configuration module.
+// Package traefik defines reverse proxy configuration. The service image
+// is the router installed by StackKits Core. A PaaS provider may run a
+// separate router and retains its own image and lifecycle.
 //
-// In production, Traefik is shipped by the selected router: Coolify's
-// integrated Traefik by default, or StackKit-owned Traefik for Komodo.
-// This module defines the middleware configuration, security headers,
-// and ForwardAuth setup that gets applied to the PaaS-shipped Traefik
-// via container labels and dynamic config.
-//
-// Traefik uses the socket-proxy for Docker service discovery (read-only).
-// It never mounts docker.sock directly. The PaaS manages its own Traefik
-// instance but we recommend routing it through socket-proxy as well.
-//
-// In module tests (reference-compose), a standalone Traefik is used as
-// a stand-in for the PaaS Traefik, connected via socket-proxy.
+// The module reference runs Traefik in isolation with its file provider.
 package traefik
 
 import "github.com/kombifyio/stackkits/foundation"
+
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
 
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
 	metadata: {
 		name:        "traefik"
 		displayName: "Traefik"
-		version:     "2.1.0"
+		version:     "2.1.1"
 		layer:       "L2-platform-ingress"
-		description: "Reverse proxy configuration — middlewares, security headers, ForwardAuth (shipped by PaaS)"
+		description: "Reverse proxy configuration for Core ingress, security headers and ForwardAuth"
 		maturity:    "default"
 		testScenarios: ["SK-S1", "SK-S2", "SK-S3"]
 	}
@@ -109,8 +102,8 @@ Contract: foundation.#ModuleContract & {
 	services: traefik: foundation.#ServiceDefinition & {
 		name:  "traefik"
 		type:  "reverse-proxy"
-		image: "traefik"
-		tag:   "3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968"
+		image: _runtimeImages["router"].image
+		tag:   _runtimeImages["router"].tag
 		upstream: {
 			github: {repo: "traefik/traefik"}
 		}

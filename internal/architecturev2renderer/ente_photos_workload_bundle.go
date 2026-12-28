@@ -86,7 +86,7 @@ func entePhotosWorkload() governedWorkload {
 	return governedWorkload{
 		kind: "EntePhotosWorkloadBundle", name: "Ente Photos", slug: "ente-photos", workloadRef: "photos",
 		release: enteMuseumRelease, imageRef: enteGatewayImageRef, imageDigest: enteGatewayImageDigest, schema: entePhotosWorkloadRendererSchema,
-		unitID: "ente-gateway", templateRef: "builtin://workloads/ente-photos/bundle/v1.json", version: "1.0.0",
+		unitID: "ente-gateway",
 		endpoint: governedWorkloadEndpoint{
 			port: entePhotosHTTPPort, ingressAuth: "native", dataClasses: []string{"personal"},
 			protocols: []string{"https"}, exposures: []string{"local", "remote-private"},
@@ -345,9 +345,6 @@ func init() {
 		"ente-museum": enteMuseumSecretFiles,
 		"ente-s3":     enteS3SecretFiles,
 	})
-	nativeDockerSecretReaders[entePhotosWorkloadModuleID] = map[string]nativeDockerSecretReader{
-		"ente-postgres": {FileSuffix: true},
-	}
 }
 
 func init() { registerGovernedApplication(entePhotosWorkload) }

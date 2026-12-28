@@ -12,9 +12,26 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
-  "lifecycle": {
-    "requiredSafetyInit": []
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
   },
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "nextcloud-owner-login"
+    ]
+  },
+  "settings": [],
   "route": {
     "serviceRef": "files",
     "targetPort": 80,
@@ -66,6 +83,7 @@
         "ref": "docker.io/library/nextcloud:35.0.3-apache",
         "digest": "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
       },
+      "nativeSecretReader": "file-suffix",
       "entrypoint": [
         "/bin/sh",
         "-ec",
@@ -160,6 +178,7 @@
         "ref": "docker.io/library/postgres:18",
         "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "nextcloud",
@@ -252,5 +271,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

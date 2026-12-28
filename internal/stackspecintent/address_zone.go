@@ -151,8 +151,8 @@ func (c AddressZoneContract) Validate() error {
 		if isKombifyMeName(zone) || strings.Contains(strings.ToLower(c.IdentityHost), KombifyMeParentDomain) || strings.Contains(strings.ToLower(c.AccessGateHost), KombifyMeParentDomain) {
 			return fmt.Errorf("custom-domain address zone %q must have zero kombify.me dependency", zone)
 		}
-		if zone == LocalOnlyCanonicalZone {
-			return fmt.Errorf("custom-domain address zone cannot use local-only domain %q", LocalOnlyCanonicalZone)
+		if resolvedplan.IsLocalOnlyZone(zone) {
+			return fmt.Errorf("custom-domain address zone cannot use local-only domain %q", zone)
 		}
 		if _, source := resolvedplan.ResolveIdentityOrigin(zone, ""); source == "reserved-name" {
 			return fmt.Errorf("custom-domain address zone %q cannot use a reserved local name", zone)
@@ -231,8 +231,8 @@ func (c AddressZoneContract) Validate() error {
 		return nil
 
 	case AddressZoneLocalOnly:
-		if zone != LocalOnlyCanonicalZone {
-			return fmt.Errorf("local-only address zone must be %q, got %q", LocalOnlyCanonicalZone, zone)
+		if !resolvedplan.IsLocalOnlyZone(zone) {
+			return fmt.Errorf("local-only address zone must be %q or a single-label child zone below %q, got %q", LocalOnlyCanonicalZone, LocalOnlyCanonicalZone, zone)
 		}
 		if isKombifyMeName(zone) || strings.Contains(strings.ToLower(c.IdentityHost), KombifyMeParentDomain) || strings.Contains(strings.ToLower(c.AccessGateHost), KombifyMeParentDomain) {
 			return errors.New("local-only address zone must have zero kombify.me dependency")
@@ -246,18 +246,18 @@ func (c AddressZoneContract) Validate() error {
 		if c.TLSMode != TLSTrustOwnerCA || !c.OwnerCARequired || !c.LocalResolverRequired || len(c.ACMEChallenges) > 0 {
 			return errors.New("local-only address zone requires Owner CA and local resolver without public ACME")
 		}
-		wantID, _ := resolvedplan.ResolveIdentityOrigin(LocalOnlyCanonicalZone, "")
+		wantID, _ := resolvedplan.ResolveIdentityOrigin(zone, "")
 		if c.ExplicitSignInOrigin {
-			if err := validateExplicitZoneIdentityHost(LocalOnlyCanonicalZone, wantID, c.IdentityHost); err != nil {
+			if err := validateExplicitZoneIdentityHost(zone, wantID, c.IdentityHost); err != nil {
 				return err
 			}
-			if c.AccessGateHost != "auth."+LocalOnlyCanonicalZone {
-				return fmt.Errorf("local-only address zone access gate host must be auth.%s", LocalOnlyCanonicalZone)
+			if c.AccessGateHost != "auth."+zone {
+				return fmt.Errorf("local-only address zone access gate host must be auth.%s", zone)
 			}
 			return nil
 		}
-		if c.IdentityHost != wantID || c.AccessGateHost != "auth."+LocalOnlyCanonicalZone {
-			return fmt.Errorf("local-only address zone hosts must be %s and auth.%s", wantID, LocalOnlyCanonicalZone)
+		if c.IdentityHost != wantID || c.AccessGateHost != "auth."+zone {
+			return fmt.Errorf("local-only address zone hosts must be %s and auth.%s", wantID, zone)
 		}
 		return nil
 
@@ -281,7 +281,7 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 		switch {
 		case domain == "":
 			return AddressZoneContract{}, fmt.Errorf("address zone or domain is required (provide a <base>.%s zone, an own --domain, or choose local-only explicitly with --local-only / --address-zone=%s)", KombifyMeParentDomain, AddressZoneLocalOnly)
-		case domain == LocalOnlyCanonicalZone:
+		case resolvedplan.IsLocalOnlyZone(domain):
 			kind = AddressZoneLocalOnly
 		case isKombifyMeName(domain):
 			kind = AddressZoneKombifyMe
@@ -298,16 +298,16 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 		if domain == "" {
 			domain = LocalOnlyCanonicalZone
 		}
-		if domain != LocalOnlyCanonicalZone {
-			return AddressZoneContract{}, fmt.Errorf("address zone %q requires domain %q, got %q", AddressZoneLocalOnly, LocalOnlyCanonicalZone, domain)
+		if !resolvedplan.IsLocalOnlyZone(domain) {
+			return AddressZoneContract{}, fmt.Errorf("address zone %q requires %q or a single-label child zone below %q, got %q", AddressZoneLocalOnly, LocalOnlyCanonicalZone, LocalOnlyCanonicalZone, domain)
 		}
-		idHost, _ := resolvedplan.ResolveIdentityOrigin(LocalOnlyCanonicalZone, signInOrigin)
+		idHost, _ := resolvedplan.ResolveIdentityOrigin(domain, signInOrigin)
 		contract := AddressZoneContract{
 			Kind:                    AddressZoneLocalOnly,
-			Zone:                    LocalOnlyCanonicalZone,
+			Zone:                    domain,
 			ExplicitSignInOrigin:    signInOrigin != "",
 			IdentityHost:            idHost,
-			AccessGateHost:          "auth." + LocalOnlyCanonicalZone,
+			AccessGateHost:          "auth." + domain,
 			TLSMode:                 TLSTrustOwnerCA,
 			OwnerCARequired:         true,
 			LocalResolverRequired:   true,
@@ -329,7 +329,7 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 		if isKombifyMeName(domain) {
 			return AddressZoneContract{}, fmt.Errorf("address zone %q refuses kombify.me domain %q; use --address-zone=%s for kombify.me", AddressZoneCustomDomain, domain, AddressZoneKombifyMe)
 		}
-		if domain == LocalOnlyCanonicalZone {
+		if resolvedplan.IsLocalOnlyZone(domain) {
 			return AddressZoneContract{}, fmt.Errorf("address zone %q refuses local-only domain %q; use --address-zone=%s", AddressZoneCustomDomain, domain, AddressZoneLocalOnly)
 		}
 		idHost, _ := resolvedplan.ResolveIdentityOrigin(domain, signInOrigin)
@@ -571,7 +571,7 @@ func ResolveOnboardingAxes(input OnboardingAxesInput) (OnboardingAxes, error) {
 	// Cloud Kit always requires a public address zone; local-only is refused
 	// fail-closed.
 	if kit == "cloud-kit" {
-		if zoneKind == AddressZoneLocalOnly || domain == LocalOnlyCanonicalZone {
+		if zoneKind == AddressZoneLocalOnly || resolvedplan.IsLocalOnlyZone(domain) {
 			return OnboardingAxes{}, fmt.Errorf("cloud-kit requires a public address zone (%q or %q); %q is only valid when selecting explicit local-only mode on a home kit such as basement-kit", AddressZoneCustomDomain, AddressZoneKombifyMe, AddressZoneLocalOnly)
 		}
 		// Unbound cloud-kit init without an explicit zone/domain stays allowed

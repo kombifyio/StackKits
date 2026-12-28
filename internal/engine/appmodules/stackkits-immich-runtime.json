@@ -13,10 +13,50 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
       "immich-postgres-init"
     ],
-    "optionalAppsetupRef": "setup/immich-owner-bootstrap"
+    "optionalAppsetupRef": "setup/immich-owner-bootstrap",
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "immich-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "admitsEarlierContract": true,
+    "allowAnyResources": true,
+    "bundleKind": "ImmichWorkloadBundle",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "Immich",
+    "healthPin": {
+      "port": 2283,
+      "path": "/api/server/ping",
+      "blocking": false
+    },
+    "maxBundleBytes": 524288,
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "templateRef": "builtin://workloads/immich/bundle/v2.json",
+    "templateVersion": "3.4.0",
+    "unitRef": "immich-server"
   },
   "route": {
     "serviceRef": "photos",
@@ -66,6 +106,7 @@
         "ref": "ghcr.io/immich-app/immich-server:v3.4.3",
         "digest": "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [
         "immich-machine-learning",
         "immich-postgres-init",
@@ -185,6 +226,7 @@
         "ref": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
         "digest": "sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "immich",
@@ -307,5 +349,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

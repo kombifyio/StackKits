@@ -29,7 +29,9 @@ type ConfigRenderInput struct {
 type ConfigRenderer struct {
 	Ref         string
 	Description string
-	Render      func(ConfigRenderInput) (string, error)
+	// Static renderers need no plan-specific host or setting values.
+	Static bool
+	Render func(ConfigRenderInput) (string, error)
 }
 
 // configRenderers is the closed registry. A new entry must stay a pure,
@@ -109,7 +111,7 @@ func init() {
 	}
 	for ref, name := range governedConfigAssets {
 		configRenderers[ref] = ConfigRenderer{
-			Ref: ref, Description: "Governed file " + name,
+			Ref: ref, Description: "Governed file " + name, Static: true,
 			Render: func(ConfigRenderInput) (string, error) { return assets.Read(name), nil },
 		}
 	}

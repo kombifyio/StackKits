@@ -18,10 +18,10 @@ import (
 // renderAppModule renders a workload whose production Compose project comes
 // from its embedded #AppModuleV3 declaration (ADR-0055 Stage 1). The bundle
 // supplies only the plan-bound facts: node, route, owner-enabled settings,
-// secret references and an admitted entry release. The component graph is the
-// declaration's, and a bundle that states another graph is refused. Secret
-// material and the identity rights resolve on this node, after the engine
-// render, through the same owners every other workload uses.
+// secret references, raised memory limits and an admitted entry release. The
+// component graph is the declaration's, and a bundle that states another graph
+// is refused. Secret material and the identity rights resolve on this node,
+// after the engine render, through the same owners every other workload uses.
 func (o *osStandaloneComposeWorkloadOperations) renderAppModule(
 	module engine.AppModuleV3,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
@@ -40,12 +40,23 @@ func (o *osStandaloneComposeWorkloadOperations) renderAppModule(
 		return nil, nil, nil, err
 	}
 	secretValues := make(map[string]string, len(render.SecretVariables))
+	prepared := false
 	for variable, slot := range render.SecretVariables {
-		material, err := o.workloadSecretMaterial(bundle.SecretRefs[slot])
+		var material []byte
+		if facts.activation != nil && slot == immichIssuedSlot {
+			material, err = facts.activation.ForApply(o.workspaceRoot, bundle.SecretRefs[slot], slot)
+			prepared = true
+		} else {
+			material, err = o.workloadSecretMaterial(bundle.SecretRefs[slot])
+		}
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("resolve owner-only material for secret slot %q: %w", slot, err)
 		}
 		secretValues[variable] = string(material)
+		clear(material)
+	}
+	if facts.activation != nil && !prepared {
+		return nil, nil, nil, errors.New("the pending credential has no authorized component binding")
 	}
 	document, configFiles := render.Document, render.ConfigFiles
 	for _, component := range bundle.Components {
@@ -85,15 +96,12 @@ func bindGameNodeHostPaths(
 	for _, declared := range module.Components {
 		for _, volume := range declared.Volumes {
 			if volume.SelfPath {
-				selfPaths[declared.ID+"-"+volume.ID] = true
+				selfPaths[engine.AppModuleComposeVolumeName(declared.ID, volume.ID)] = true
 			}
 		}
 	}
 	for _, volume := range component.Volumes {
-		ref := component.ID + "-" + volume.ID
-		if volume.SharedFromComponent != "" {
-			ref = volume.SharedFromComponent + "-" + volume.SharedFromVolume
-		}
+		ref := volume.ComposeName(component.ID)
 		if !selfPaths[ref] {
 			continue
 		}
@@ -152,6 +160,7 @@ func appModuleRenderInput(
 		NodeRef: bundle.NodeRef, EnabledSettings: map[string]bool{}, Settings: map[string]string{}, OfflineModels: map[string]string{},
 		DevicePaths: map[string]string{}, OwnerSources: map[string]string{},
 		ProfileResources: map[string]engine.AppModuleV3Resources{}, SettingEnvironment: map[string]map[string]string{},
+		MemoryLimits: map[string]string{},
 	}
 	if bundle.WorkloadRef != module.WorkloadRef || bundle.EntryComponent != module.EntryComponent {
 		return ctx, errors.New("workload bundle differs from its module declaration")
@@ -186,6 +195,11 @@ func appModuleRenderInput(
 				selected = engine.AppModuleV3Resources{MemoryLimit: limits.MemoryLimit, MemoryReservation: limits.MemoryReservation, CPUs: limits.CPUs}
 			}
 			ctx.ProfileResources[component.ID] = selected
+		}
+		// The bundle parser admitted a raised limit; every other difference in
+		// resources stays refused after the render.
+		if limits := component.Resources; limits != nil && module.AdmitsMemoryRaise(component.ID, limits.MemoryLimit) {
+			ctx.MemoryLimits[component.ID] = limits.MemoryLimit
 		}
 		for _, name := range declared.SettingEnvironment {
 			if value, computed := component.Environment[name]; computed {
@@ -466,10 +480,7 @@ func appModuleRenderMatchesBundle(
 				}))
 				continue
 			}
-			ref := component.ID + "-" + volume.ID
-			if volume.SharedFromComponent != "" {
-				ref = volume.SharedFromComponent + "-" + volume.SharedFromVolume
-			}
+			ref := volume.ComposeName(component.ID)
 			mount := ref + ":" + volume.Target
 			if volume.ReadOnly {
 				mount += ":ro"

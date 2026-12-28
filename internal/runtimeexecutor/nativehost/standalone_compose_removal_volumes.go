@@ -39,7 +39,7 @@ func standaloneComposeVolumeDeclarations(
 				continue
 			}
 			declared := standaloneComposeOwnedVolume{
-				Key: component.ID + "-" + volume.ID, ComponentID: component.ID, VolumeID: volume.ID,
+				Key: volume.ComposeName(component.ID), ComponentID: component.ID, VolumeID: volume.ID,
 				Target: volume.Target, HostPath: volume.HostPath,
 			}
 			if volume.HostPath != "" {

@@ -121,7 +121,7 @@ _architectureV2OpenCodeModules: [{
 	renderUnits: [{
 		id: "opencode", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/opencode/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:bc52554e53b5da0c476119f3b5337cdf5b48a004c27f6af144bb4cbbe2b53fb0"
+		contractHash: "sha256:5cf4adacb7dde992ae3876758a56bb2e026fca9212b071bbf5adef419337cd07"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: []

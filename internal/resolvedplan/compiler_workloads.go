@@ -5,10 +5,6 @@ import (
 )
 
 func (c *Compiler) buildWorkloads(spec *specView, resolved *resolution, modules []any) ([]any, error) {
-	installBootstrap, err := resolveInstallBootstrapLevel(spec.install)
-	if err != nil {
-		return nil, err
-	}
 	result := make([]any, 0, len(resolved.workloadIDs))
 	moduleByID := make(map[string]map[string]any, len(modules))
 	for _, rawModule := range modules {
@@ -142,7 +138,7 @@ func (c *Compiler) buildWorkloads(spec *specView, resolved *resolution, modules 
 			"siteRefs":               stringSliceAny(selection.siteRefs), "nodeRefs": stringSliceAny(selection.nodeRefs),
 			"settings": settings, "secretRefs": secretRefs,
 		}
-		resolvedWorkload["bootstrapLevel"], resolvedWorkload["bootstrapLevelSource"] = installBootstrap.workloadBootstrapLevel(selection.bootstrapLevel)
+		resolvedWorkload["bootstrapLevel"], resolvedWorkload["bootstrapLevelSource"] = selection.setupLevel, selection.setupLevelSource
 		if selection.exclusiveNode {
 			resolvedWorkload["exclusiveNode"] = true
 		}

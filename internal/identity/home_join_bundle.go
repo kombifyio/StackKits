@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // HomeJoinDeviceIssuer is the Authority's device credential issuer as a
@@ -110,6 +111,11 @@ func InstallHomeJoin(root string, bundle HomeTrustBundle, now time.Time) error {
 	}
 	if err := verifyHomeTrustBundle(bundle, request, request.AuthorityRoot, now); err != nil {
 		return err
+	}
+	if own, ownErr := localevidence.LocalIdentityRuntimeAddress(root); ownErr == nil && resolvedplan.IsLocalOnlyChildZone(own.Domain) {
+		if !strings.EqualFold(bundle.IdentityDomain, "lab.home") {
+			return errors.New("identity: a local-only child zone may join only a lab.home Authority")
+		}
 	}
 	key, err := loadHomeJoinKey(root, homeJoinKeyPath, "intermediate-ca")
 	if err != nil {

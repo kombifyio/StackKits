@@ -6,71 +6,94 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"cuelang.org/go/cue/ast"
+	"cuelang.org/go/cue/parser"
 
 	"github.com/kombifyio/stackkits/internal/engine"
 )
 
-// productionAppModules names the modules/<slug> packages whose #AppModuleV3
-// declaration renders the workload in production (ADR-0055 Stage 1). A curated
-// application without an entry has no Compose project.
-var productionAppModules = []string{
-	"activepieces",
-	"adguard-home",
-	"anythingllm",
-	"audiobookshelf",
-	"browserless",
-	"calagopus",
-	"cloudreve",
-	"comfyui",
-	"dockur-windows",
-	"docling",
-	"dokuwiki",
-	"emby",
-	"ente-photos",
-	"esphome",
-	"euro-office",
-	"forgejo",
-	"forgejo-runner",
-	"gitea",
-	"guacamole",
-	"hermes",
-	"home-assistant",
-	"immich",
-	"immich#AppModuleV3Lite",
-	"immich-kiosk",
-	"immich-power-tools",
-	"immich-public-proxy",
-	"jellyfin",
-	"litellm",
-	"mosquitto",
-	"n8n",
-	"navidrome",
-	"nextcloud",
-	"ntfy-live",
-	"ollama",
-	"opencloud",
-	"opencode",
-	"openhab",
-	"openhands",
-	"paperclip",
-	"paperless-ngx",
-	"papra",
-	"passbolt",
-	"pelican",
-	"pihole",
-	"pterodactyl",
-	"qdrant",
-	"redroid",
-	"roundcube",
-	"searxng",
-	"speechkit",
-	"stalwart",
-	"tika",
-	"vaultwarden",
-	"wiki",
-	"woodpecker",
-	"workbench-host",
-	"zigbee2mqtt",
+// discoverAppModules finds the top-level AppModuleV3 exports of packages
+// rooted at modules/*/module.cue, including variants in companion CUE files.
+func discoverAppModules(repoRoot string) ([]string, error) {
+	packages, err := filepath.Glob(filepath.Join(repoRoot, "modules", "*", "module.cue"))
+	if err != nil {
+		return nil, err
+	}
+	var declarations []string
+	for _, moduleFile := range packages {
+		path := filepath.Dir(moduleFile)
+		files, err := filepath.Glob(filepath.Join(path, "*.cue"))
+		if err != nil {
+			return nil, err
+		}
+		fields := map[string]bool{}
+		for _, file := range files {
+			source, err := parser.ParseFile(file, nil)
+			if err != nil {
+				return nil, err
+			}
+			for _, decl := range source.Decls {
+				field, ok := decl.(*ast.Field)
+				if !ok {
+					continue
+				}
+				name, _, err := ast.LabelName(field.Label)
+				if err != nil || field.Optional.IsValid() || !strings.HasPrefix(name, engine.AppModuleV3Field) || fields[name] {
+					continue
+				}
+				fields[name] = true
+				declarations = append(declarations, "modules/"+filepath.Base(path)+"#"+name)
+			}
+		}
+	}
+	return declarations, nil
+}
+
+type appModuleDeclaration struct {
+	module engine.AppModuleV3
+	raw    []byte
+}
+
+func loadAppModuleDeclarations(repoRoot string) ([]appModuleDeclaration, error) {
+	directories, err := discoverAppModules(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	exported, err := engine.ExportAppModulesV3(repoRoot, directories...)
+	if err != nil {
+		return nil, err
+	}
+	declarations := make([]appModuleDeclaration, 0, len(exported))
+	seen := make(map[string]string, len(exported))
+	for index, raw := range exported {
+		path := directories[index]
+		module, err := engine.DecodeAppModuleV3(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if previous, duplicate := seen[module.ModuleRef]; duplicate {
+			return nil, fmt.Errorf("duplicate AppModuleV3 moduleRef %s in %s and %s", module.ModuleRef, previous, path)
+		}
+		seen[module.ModuleRef] = path
+		declarations = append(declarations, appModuleDeclaration{module: module, raw: raw})
+	}
+	return declarations, nil
+}
+
+// emitAppModuleFacts projects the declaration-owned catalog fields for the
+// application facts generator. It reads the CUE sources being documented.
+func emitAppModuleFacts(repoRoot string) error {
+	modules, err := loadAppModuleDeclarations(repoRoot)
+	if err != nil {
+		return err
+	}
+	facts := make(map[string]engine.AppModuleCatalogFacts, len(modules))
+	for _, declaration := range modules {
+		facts[declaration.module.ModuleRef] = engine.DeriveAppModuleCatalogFacts(declaration.module)
+	}
+	return json.NewEncoder(os.Stdout).Encode(facts)
 }
 
 // writeAppModuleDeclarations exports each production declaration into the
@@ -81,26 +104,18 @@ func writeAppModuleDeclarations(repoFlag string) error {
 	if err != nil {
 		return err
 	}
-	directories := make([]string, len(productionAppModules))
-	for index, slug := range productionAppModules {
-		directories[index] = "modules/" + slug
-	}
-	exported, err := engine.ExportAppModulesV3(repoRoot, directories...)
+	modules, err := loadAppModuleDeclarations(repoRoot)
 	if err != nil {
 		return err
 	}
-	owned := make(map[string]bool, len(exported))
-	for index, raw := range exported {
-		module, err := engine.DecodeAppModuleV3(raw)
-		if err != nil {
-			return fmt.Errorf("%s: %w", directories[index], err)
-		}
+	owned := make(map[string]bool, len(modules))
+	for _, declaration := range modules {
 		var formatted bytes.Buffer
-		if err := json.Indent(&formatted, raw, "", "  "); err != nil {
+		if err := json.Indent(&formatted, declaration.raw, "", "  "); err != nil {
 			return err
 		}
 		formatted.WriteByte('\n')
-		name := module.ModuleRef + ".json"
+		name := declaration.module.ModuleRef + ".json"
 		if err := writeProjectedSource(repoRoot, filepath.Join(engine.EmbeddedAppModuleV3Dir, name), formatted.Bytes()); err != nil {
 			return err
 		}

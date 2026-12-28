@@ -27,7 +27,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type foundationOwnedImage struct{ module, component string }
+// An application owner is authored as SingleServiceApplications[component]
+// instead of as a runtime component.
+type foundationOwnedImage struct {
+	module, component string
+	singleService     bool
+}
 
 var observedImageTag = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
 var observedImageDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -45,6 +50,9 @@ func foundationImageOwner(path string, source []byte, service string) (*foundati
 	file, err := parser.ParseFile(path, source, parser.ParseComments)
 	if err != nil {
 		return nil, err
+	}
+	if owner, err := singleServiceImageOwner(file, service); owner != nil || err != nil {
+		return owner, err
 	}
 	var tags []ast.Expr
 	astutil.Apply(file, func(c astutil.Cursor) bool {
@@ -85,25 +93,30 @@ func foundationImageOwner(path string, source []byte, service string) (*foundati
 	if !ok || bumpLabel(projection.Sel) != "ArchitectureV2ModuleImages" {
 		return nil, fmt.Errorf("unsupported image projection for %q", service)
 	}
-	alias, ok := projection.X.(*ast.Ident)
-	if !ok {
-		return nil, fmt.Errorf("unsupported Foundation import for %q", service)
+	moduleID, moduleOK := bumpString(module.Index)
+	componentID, componentOK := bumpString(component.Index)
+	if !canonicalFoundationImport(file, projection.X) || !moduleOK || !componentOK || moduleID == "" || componentID == "" {
+		return nil, fmt.Errorf("image binding does not select a concrete canonical Foundation owner")
 	}
-	canonicalImport := false
+	return &foundationOwnedImage{module: moduleID, component: componentID}, nil
+}
+
+func canonicalFoundationImport(file *ast.File, expression ast.Expr) bool {
+	alias, ok := expression.(*ast.Ident)
+	if !ok {
+		return false
+	}
 	for _, imported := range file.Imports {
 		name := "foundation"
 		if imported.Name != nil {
 			name = imported.Name.Name
 		}
 		value, _ := literal.Unquote(imported.Path.Value)
-		canonicalImport = canonicalImport || (name == alias.Name && value == "github.com/kombifyio/stackkits/foundation")
+		if name == alias.Name && value == "github.com/kombifyio/stackkits/foundation" {
+			return true
+		}
 	}
-	moduleID, moduleOK := bumpString(module.Index)
-	componentID, componentOK := bumpString(component.Index)
-	if !canonicalImport || !moduleOK || !componentOK || moduleID == "" || componentID == "" {
-		return nil, fmt.Errorf("image binding does not select a concrete canonical Foundation owner")
-	}
-	return &foundationOwnedImage{module: moduleID, component: componentID}, nil
+	return false
 }
 
 // A split CUE field has no single authored value to edit.
@@ -182,8 +195,8 @@ func factsImageOwner(moduleDirectory, service string) (*foundationOwnedImage, er
 	return owner, nil
 }
 
-func loadFoundation(root string) (*build.Instance, error) {
-	instances := load.Instances([]string{"./foundation"}, &load.Config{Dir: root, ModuleRoot: root})
+func loadFoundation(root string, overlay map[string]load.Source) (*build.Instance, error) {
+	instances := load.Instances([]string{"./foundation"}, &load.Config{Dir: root, ModuleRoot: root, Overlay: overlay})
 	if len(instances) != 1 {
 		return nil, fmt.Errorf("could not load Foundation package")
 	}
@@ -193,14 +206,16 @@ func loadFoundation(root string) (*build.Instance, error) {
 	return instances[0], nil
 }
 
-func validateFoundationProjection(root string, owner foundationOwnedImage, image, tag string) error {
-	instance, err := loadFoundation(root)
-	if err != nil {
-		return err
-	}
+func validateFoundationProjection(instance *build.Instance, owner foundationOwnedImage, image, tag string) error {
 	value := cuecontext.New().BuildInstance(instance)
 	if err := value.Validate(); err != nil {
 		return fmt.Errorf("validate Foundation: %w", err)
+	}
+	if owner.singleService {
+		var err error
+		if owner, err = singleServiceRuntimeOwner(value, owner.component, image, tag); err != nil {
+			return err
+		}
 	}
 	projection := value.LookupPath(cue.MakePath(cue.Str("ArchitectureV2ModuleImages"), cue.Str(owner.module), cue.Str(owner.component)))
 	actualImage, err := projection.LookupPath(cue.MakePath(cue.Str("image"))).String()
@@ -232,11 +247,15 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 		}
 		root = parent
 	}
-	foundation, err := loadFoundation(root)
+	foundation, err := loadFoundation(root, nil)
 	if err != nil {
 		return err
 	}
-	file, component, err := foundationImageComponent(foundation.Files, owner)
+	selectAuthor := foundationImageComponent
+	if owner.singleService {
+		selectAuthor = singleServiceApplication
+	}
+	file, author, err := selectAuthor(foundation.Files, owner)
 	if err != nil {
 		return err
 	}
@@ -262,66 +281,64 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 		return fmt.Errorf("current Foundation projection has no immutable image digest")
 	}
 	newTag := moduleBumpTag + "@" + moduleBumpDigest
-	if projected {
-		if err := validateFoundationProjection(root, owner, service.Image, service.Tag); err != nil {
+	if projected || owner.singleService {
+		if err := validateFoundationProjection(foundation, owner, service.Image, service.Tag); err != nil {
 			return err
 		}
-	}
-	if service.Tag == newTag {
-		output.Info("%s/%s already at image %s:%s", before.Metadata.Name, moduleBumpService, service.Image, newTag)
-		return nil
 	}
 	journey, err := prepareJourneyImageUpdate(moduleDirectory, moduleBumpService, service.Image+":"+service.Tag, service.Image+":"+newTag)
 	if err != nil {
 		return err
 	}
-	rewritten, err := rewriteFoundationImage(foundation.Files, file, source, component, service.Image+":"+oldTag, oldDigest, service.Image+":"+moduleBumpTag, moduleBumpDigest)
+	var rewritten []byte
+	if owner.singleService {
+		rewritten, err = rewriteSingleServiceImage(source, author, service.Image, oldTag, oldDigest, moduleBumpTag, moduleBumpDigest)
+	} else {
+		rewritten, err = rewriteFoundationImage(foundation.Files, file, source, author, service.Image+":"+oldTag, oldDigest, service.Image+":"+moduleBumpTag, moduleBumpDigest)
+	}
 	if err != nil {
 		return err
+	}
+	if service.Tag == newTag {
+		output.Info("%s/%s already at image %s:%s", before.Metadata.Name, moduleBumpService, service.Image, newTag)
+		return nil
 	}
 	hashBefore, err := skcue.ContractHash(moduleContractToCanonicalMap(before))
 	if err != nil {
 		return err
 	}
-	// #nosec G703 -- ResolveModuleArtifactPath confines this selected Foundation catalog artifact to the selected local root.
-	if err := os.WriteFile(path, rewritten, info.Mode().Perm()); err != nil {
-		return err
-	}
-	restore := func(cause error) error {
-		// #nosec G703 -- ResolveModuleArtifactPath confines this selected Foundation catalog artifact to the selected local root.
-		if err := os.WriteFile(path, source, info.Mode().Perm()); err != nil {
-			return fmt.Errorf("%v; restore Foundation authority: %w", cause, err)
-		}
-		return cause
-	}
-	if projected {
-		if err := validateFoundationProjection(root, owner, service.Image, newTag); err != nil {
-			return restore(err)
-		}
-	} else {
-		after, err := skcue.NewModuleReader().ReadModule(moduleDirectory)
+	overlay := map[string]load.Source{path: load.FromBytes(rewritten)}
+	if projected || owner.singleService {
+		candidate, err := loadFoundation(root, overlay)
 		if err != nil {
-			return restore(err)
+			return err
+		}
+		if err := validateFoundationProjection(candidate, owner, service.Image, newTag); err != nil {
+			return err
+		}
+	}
+	if !projected {
+		after, err := skcue.NewModuleReader().ReadModuleWithOverlay(moduleDirectory, overlay)
+		if err != nil {
+			return err
 		}
 		hashAfter, err := skcue.ContractHash(moduleContractToCanonicalMap(after))
-		if err != nil || hashBefore != hashAfter || after.Services[moduleBumpService].Image != service.Image || after.Services[moduleBumpService].Tag != newTag {
-			return restore(fmt.Errorf("Foundation rewrite changed the module contract or did not propagate the exact image: %v", err))
+		if err != nil {
+			return err
+		}
+		if hashBefore != hashAfter || after.Services[moduleBumpService].Image != service.Image || after.Services[moduleBumpService].Tag != newTag {
+			return fmt.Errorf("Foundation rewrite changed the module contract or did not propagate the exact image")
 		}
 	}
 	if moduleBumpDryRun {
-		if err := restore(nil); err != nil {
-			return err
-		}
 		if journey != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "custom journey %s: %s:%s -> %s:%s\n", journey.path, service.Image, service.Tag, service.Image, newTag)
 		}
 		_, err := cmd.OutOrStdout().Write(rewritten)
 		return err
 	}
-	if journey != nil {
-		if err := writeJourneyImage(journey); err != nil {
-			return restore(fmt.Errorf("write custom journey: %w", err))
-		}
+	if err := (imageUpdate{path: path, before: source, after: rewritten}).publish(journey); err != nil {
+		return err
 	}
 	output.Success("bumped Foundation %s/%s to %s:%s; regenerate with mise run generate:architecture-v2", owner.module, owner.component, service.Image, newTag)
 	return nil
@@ -416,25 +433,46 @@ func foundationImageLiteral(files []*ast.File, file *ast.File, field *ast.Field)
 	return nil
 }
 
-func rewriteFoundationImage(files []*ast.File, file *ast.File, source []byte, component *ast.StructLit, oldRef, oldDigest, newRef, newDigest string) ([]byte, error) {
-	image := foundationImageLiteral(files, file, bumpField(component.Elts, "image"))
-	if image == nil {
-		return nil, fmt.Errorf("Foundation component must select one concrete image")
-	}
-	type replacement struct {
-		start, end int
-		value      string
-	}
-	var changes []replacement
-	for _, item := range []struct{ field, old, next string }{{"ref", oldRef, newRef}, {"digest", oldDigest, newDigest}} {
-		field := bumpField(image.Elts, item.field)
+type foundationEdit struct {
+	start, end int
+	value      string
+}
+
+type foundationLiteral struct{ field, old, next string }
+
+// foundationLiteralEdits replaces authored literals that still hold the consumed value.
+func foundationLiteralEdits(author *ast.StructLit, literals ...foundationLiteral) ([]foundationEdit, error) {
+	var edits []foundationEdit
+	for _, item := range literals {
+		field := bumpField(author.Elts, item.field)
 		if field == nil {
 			return nil, fmt.Errorf("Foundation owner has no concrete %s", item.field)
 		}
 		if value, ok := bumpString(field.Value); !ok || value != item.old {
 			return nil, fmt.Errorf("Foundation %s differs from the consumed module projection", item.field)
 		}
-		changes = append(changes, replacement{field.Value.Pos().Offset(), field.Value.End().Offset(), strconv.Quote(item.next)})
+		edits = append(edits, foundationEdit{field.Value.Pos().Offset(), field.Value.End().Offset(), strconv.Quote(item.next)})
+	}
+	return edits, nil
+}
+
+func applyFoundationEdits(source []byte, edits []foundationEdit) []byte {
+	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	rewritten := append([]byte(nil), source...)
+	for _, edit := range edits {
+		rewritten = append(append(append([]byte(nil), rewritten[:edit.start]...), edit.value...), rewritten[edit.end:]...)
+	}
+	return rewritten
+}
+
+func rewriteFoundationImage(files []*ast.File, file *ast.File, source []byte, component *ast.StructLit, oldRef, oldDigest, newRef, newDigest string) ([]byte, error) {
+	image := foundationImageLiteral(files, file, bumpField(component.Elts, "image"))
+	if image == nil {
+		return nil, fmt.Errorf("Foundation component must select one concrete image")
+	}
+	changes, err := foundationLiteralEdits(image, foundationLiteral{"ref", oldRef, newRef}, foundationLiteral{"digest", oldDigest, newDigest})
+	if err != nil {
+		return nil, err
 	}
 	// A release admitted for the bumped version becomes the default; keep the
 	// releases list valid by removing that now-duplicate entry.
@@ -483,7 +521,7 @@ func rewriteFoundationImage(files []*ast.File, file *ast.File, source []byte, co
 					if end < len(source) && source[end] == '\n' {
 						end++
 					}
-					changes = append(changes, replacement{start: start, end: end, value: ""})
+					changes = append(changes, foundationEdit{start: start, end: end, value: ""})
 				} else {
 					start := list.Lbrack.Offset()
 					end := list.Rbrack.Offset() + 1
@@ -500,17 +538,12 @@ func rewriteFoundationImage(files []*ast.File, file *ast.File, source []byte, co
 						buf.Write(formatted)
 					}
 					buf.WriteString("]")
-					changes = append(changes, replacement{start: start, end: end, value: buf.String()})
+					changes = append(changes, foundationEdit{start: start, end: end, value: buf.String()})
 				}
 			}
 		}
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].start > changes[j].start })
-	rewritten := append([]byte(nil), source...)
-	for _, change := range changes {
-		rewritten = append(append(append([]byte(nil), rewritten[:change.start]...), change.value...), rewritten[change.end:]...)
-	}
-	return rewritten, nil
+	return applyFoundationEdits(source, changes), nil
 }
 
 func bumpStructValue(field *ast.Field) (*ast.StructLit, bool) {

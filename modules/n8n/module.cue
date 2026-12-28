@@ -175,7 +175,25 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "n8n"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["n8n"] & {
+		displayName:       "n8n workflows"
+		bundleKind:        "N8nWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routePrivateOnly:  true
+		routeNativeOnly:   true
+		originOptional:    true
+		allowAnyResources: true
+	}
 	route: {
 		serviceRef:        "automation-workflows"
 		targetPort:        5678
@@ -190,10 +208,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"encryption-key":    purpose: "Custody secret slot encryption-key (N8N_ENCRYPTION_KEY) for n8n"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "n8n", volumeRef: "data"},
-			{componentRef: "n8n-postgres", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -206,6 +220,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["n8n"]
+			// n8n reads both the database password and encryption key from files.
+			nativeSecretReader: "file-suffix"
 			dependsOn: ["n8n-postgres"]
 			environment: {
 				DB_POSTGRESDB_DATABASE:              "n8n"
@@ -246,6 +262,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["n8n-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB:   "n8n"
 				POSTGRES_USER: "n8n"

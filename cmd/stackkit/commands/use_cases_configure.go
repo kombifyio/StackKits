@@ -52,7 +52,9 @@ func newUseCasesConfigureCommand() *cobra.Command {
 		Long: `Merge named public settings, secret references and module profiles into one
 selected application. Omitted settings, data, routes, placement, adapter and
 unrelated applications are retained. Application swaps and relocation require
-explicit migration. Use normal generate/plan/apply, or --output and Advanced
+explicit migration. An application that runs out of memory takes a higher limit
+with --setting 'memoryLimit.<component-id>="4g"', held at three times the catalog
+default; a value at or below the default returns to it. Use normal generate/plan/apply, or --output and Advanced
 change-set dispatch. This command authors intent only.`,
 		Args: cobra.ExactArgs(1), Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, args []string) error { return runUseCaseChange(cmd, args[0], *o, false) },

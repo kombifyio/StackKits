@@ -3,6 +3,7 @@ package runtimeexecutordispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
@@ -15,16 +16,33 @@ import (
 // own-host connection polled until the Apply deadline and hid the real failure).
 var errMarketplaceNotInstalled = errors.New("not attempted: the Marketplace this workload deploys through failed earlier in this Apply; repair the Marketplace and apply again")
 
-// platformGate carries the Marketplace outcome across the children of one Apply.
-type platformGate struct{ failed bool }
+// platformGate tracks failed prerequisites within one Apply attempt. Replayed
+// successes satisfy their dependencies without invoking the owner again.
+type platformGate struct {
+	platformFailed bool
+	failedOwners   map[string]bool
+}
 
 func (g *platformGate) invoke(ctx context.Context, child preparedExecution, position, total int) (runtimeexecutor.ExecutionResult, error) {
-	if g.failed && child.platformBound {
-		child.executor = refusedExecutor{identity: child.executor.Identity(), err: errMarketplaceNotInstalled}
+	if g.platformFailed && child.platformBound {
+		child.executor = refusedExecutor{identity: child.request.Executor, err: errMarketplaceNotInstalled}
+	} else {
+		for _, id := range child.dependsOn {
+			if g.failedOwners[id] {
+				child.executor = refusedExecutor{identity: child.request.Executor, err: fmt.Errorf("not attempted: prerequisite %q failed earlier in this Apply", id)}
+				break
+			}
+		}
 	}
 	result, err := invokeObserved(ctx, child, position, total)
-	if err != nil && child.platform && !applyoutcome.DegradedOnly(err) {
-		g.failed = true
+	if err != nil && !applyoutcome.DegradedOnly(err) {
+		if child.platform {
+			g.platformFailed = true
+		}
+		if g.failedOwners == nil {
+			g.failedOwners = make(map[string]bool)
+		}
+		g.failedOwners[child.label] = true
 	}
 	return result, err
 }

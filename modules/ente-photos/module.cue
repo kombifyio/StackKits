@@ -316,15 +316,21 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of ente-photos (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.EntePhotosAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-ente-photos-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-ente-photos-runtime"
 	workloadRef:    "photos"
 	alternativeRef: "ente-photos"
-	release:        "163f45c26f130090abed03649530f53d2d976565"
+	// Museum supplies the Photos release. The gateway is a proxy.
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef]["ente-museum"].release
 	entryComponent: "ente-gateway"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["ente-gateway"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "photos"
 		targetPort:        8080
@@ -347,11 +353,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "ente-gateway", target: "/etc/nginx/conf.d/default.conf", configRendererRef: "config/ente-photos-gateway-conf"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "ente-museum", volumeRef: "data"},
-			{componentRef: "ente-postgres", volumeRef: "database"},
-			{componentRef: "ente-s3", volumeRef: "objects"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -443,6 +444,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["ente-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB:   "ente_db"
 				POSTGRES_USER: "pguser"

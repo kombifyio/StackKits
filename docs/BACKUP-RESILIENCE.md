@@ -47,6 +47,15 @@ at creation and remain retained. Kopia changes a manifest's ID when its pins
 change, so the runtime does not rewrite pins on an existing signed anchor.
 Historical unprotected anchors are not retroactively described as protected.
 
+The size in the snapshot receipt comes from the manifest's `rootEntry.summ.size`,
+including zero. Kopia 0.18.2 can include the length of cached symbolic link
+targets in `stats.totalSize` when listing a snapshot. Creation omits those
+statistics. Using the manifest on both paths keeps the same snapshot bound
+to the same receipt. If the manifest has no size, statistics alone do not
+establish how much space a restore needs. The owner signature and exact
+receipt comparison are still required. Never edit a stored anchor to make
+a restore pass.
+
 An interrupted restore of an unprotected source blocks new snapshots that
 could expire that source. Retry the restore with its reported operation ID. If
 the approval expired, explicitly authorize a new restore of the same source;
@@ -106,9 +115,12 @@ activates nothing.
 restored size with the free space of the staging volume. A twentieth of the copy
 stays free, at least 1 GiB and at most 10 GiB, plus 4 KiB for each restored file
 and directory. The report carries the numbers in `space`. A copy that does not
-fit ends the drill with `reasonCode` `restore_drill_no_space`; a size or room
-that cannot be read ends it with `restore_drill_space_unknown`. Nothing is
-estimated.
+fit ends the drill with `reasonCode` `restore_drill_no_space`. An unknown size
+or free space gives `restore_drill_space_unknown`. The policy, snapshot reads
+and space measurement together have at most two minutes. An interruption
+before staging gives `restore_drill_check_interrupted`. Homelab records the
+test as unfinished and warns after repeated interruptions. A snapshot that
+differs from its signed record still fails the test as unreadable.
 
 **Nothing stays.** An unfinished restore operation keeps its snapshot from
 expiring and so refuses every new snapshot. A drill therefore ends its own: when

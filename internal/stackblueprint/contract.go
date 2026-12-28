@@ -25,19 +25,28 @@ const (
 	MaxDepth   = 24
 )
 
-func cueContract() (*cue.Context, cue.Value, error) {
-	source, err := stackkits.ReadAuthorityCUESource("foundation/stack_blueprint.cue", false)
+func cueContract(file, definition string) (*cue.Context, cue.Value, error) {
+	source, err := stackkits.ReadAuthorityCUESource(file, false)
 	if err != nil {
 		return nil, cue.Value{}, err
 	}
 	ctx := cuecontext.New()
-	value := ctx.CompileBytes(source, cue.Filename("foundation/stack_blueprint.cue")).LookupPath(cue.ParsePath("#StackBlueprint"))
+	value := ctx.CompileBytes(source, cue.Filename(file)).LookupPath(cue.ParsePath(definition))
 	return ctx, value, value.Err()
 }
 
 // JSONSchema projects the same CUE definition used for parsing.
 func JSONSchema() ([]byte, error) {
-	ctx, contract, err := cueContract()
+	return jsonSchema("foundation/stack_blueprint.cue", "#StackBlueprint")
+}
+
+// BindingJSONSchema projects the local DeploymentBinding contract.
+func BindingJSONSchema() ([]byte, error) {
+	return jsonSchema("foundation/deployment_binding.cue", "#DeploymentBinding")
+}
+
+func jsonSchema(file, definition string) ([]byte, error) {
+	ctx, contract, err := cueContract(file, definition)
 	if err != nil {
 		return nil, err
 	}
@@ -60,35 +69,13 @@ func JSONSchema() ([]byte, error) {
 // checks run before CUE sees any input. The CUE parser only sees trusted schema
 // source and a JSON AST consisting of data values.
 func Parse(data []byte) (Blueprint, error) {
-	if len(data) > MaxBytes {
-		return Blueprint{}, fmt.Errorf("StackBlueprint exceeds %d bytes", MaxBytes)
+	// Some editors prepend a UTF-8 byte order mark. The Wizard uses the
+	// same transport normalization and keeps the remaining JSON intact.
+	if len(data) <= MaxBytes {
+		data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	}
-	if !utf8.Valid(data) {
-		return Blueprint{}, errors.New("StackBlueprint must be UTF-8 JSON")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	nodes := 0
-	if err := scanJSON(decoder, 1, &nodes); err != nil {
-		return Blueprint{}, fmt.Errorf("invalid StackBlueprint JSON: %w", err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return Blueprint{}, errors.New("StackBlueprint requires exactly one JSON document")
-	}
-	ctx, contract, err := cueContract()
-	if err != nil {
-		return Blueprint{}, err
-	}
-	expr, err := cuejson.Extract("stack-blueprint.json", data)
-	if err != nil {
-		return Blueprint{}, err
-	}
-	if err := contract.Unify(ctx.BuildExpr(expr)).Validate(cue.Concrete(true), cue.Final()); err != nil {
-		return Blueprint{}, fmt.Errorf("invalid StackBlueprint: %w", err)
-	}
-
 	var blueprint Blueprint
-	if err := json.Unmarshal(data, &blueprint); err != nil {
+	if err := parseDocument(data, "foundation/stack_blueprint.cue", "StackBlueprint", &blueprint); err != nil {
 		return Blueprint{}, err
 	}
 	if err := blueprint.validateReferences(); err != nil {
@@ -97,13 +84,47 @@ func Parse(data []byte) (Blueprint, error) {
 	return blueprint, nil
 }
 
+func parseDocument(data []byte, file, name string, target any) error {
+	if len(data) > MaxBytes {
+		return fmt.Errorf("%s exceeds %d bytes", name, MaxBytes)
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("%s must be UTF-8 JSON", name)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	nodes := 0
+	if err := scanJSON(decoder, 1, &nodes); err != nil {
+		return fmt.Errorf("invalid %s JSON: %w", name, err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fmt.Errorf("%s requires exactly one JSON document", name)
+	}
+	ctx, contract, err := cueContract(file, "#"+name)
+	if err != nil {
+		return err
+	}
+	expr, err := cuejson.Extract(name+".json", data)
+	if err != nil {
+		return err
+	}
+	if err := contract.Unify(ctx.BuildExpr(expr)).Validate(cue.Concrete(true), cue.Final()); err != nil {
+		return fmt.Errorf("invalid %s: %w", name, err)
+	}
+	return json.Unmarshal(data, target)
+}
+
 func scanJSON(decoder *json.Decoder, depth int, nodes *int) error {
-	if depth > MaxDepth {
-		return fmt.Errorf("nesting exceeds %d levels", MaxDepth)
+	return scanBoundedJSON(decoder, depth, nodes, MaxDepth, MaxNodes)
+}
+
+func scanBoundedJSON(decoder *json.Decoder, depth int, nodes *int, maxDepth, maxNodes int) error {
+	if depth > maxDepth {
+		return fmt.Errorf("nesting exceeds %d levels", maxDepth)
 	}
 	(*nodes)++
-	if *nodes > MaxNodes {
-		return fmt.Errorf("document exceeds %d nodes", MaxNodes)
+	if *nodes > maxNodes {
+		return fmt.Errorf("document exceeds %d nodes", maxNodes)
 	}
 	// More reports false for a closing delimiter. Without the token read
 	// below it would also report false at EOF inside an incomplete value.
@@ -128,7 +149,7 @@ func scanJSON(decoder *json.Decoder, depth int, nodes *int) error {
 			}
 			keys[key] = struct{}{}
 		}
-		if err := scanJSON(decoder, depth+1, nodes); err != nil {
+		if err := scanBoundedJSON(decoder, depth+1, nodes, maxDepth, maxNodes); err != nil {
 			return err
 		}
 	}

@@ -506,6 +506,9 @@ func (s *Service) domainMigrationSuperseded(state domainMigrationState, to strin
 // them works under the new origin, and the status stays inactive until a new
 // one is registered there; nothing is deleted.
 func (s *Service) validateDomainMove(from, to string) error {
+	if resolvedplan.IsLocalOnlyChildZone(from) || resolvedplan.IsLocalOnlyChildZone(to) {
+		return errors.New("localowner: local-only child zones below lab.home belong to a joined server and do not migrate independently")
+	}
 	if !localevidence.ValidBasementDomainMove(from, to) {
 		return errors.New("localowner: unsupported identity domain move " + from + " to " + to)
 	}

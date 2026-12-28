@@ -38,6 +38,17 @@ func RenderComposePayloadOpenTofu(spec ComposePayloadSpec) ([]byte, error) {
 	return root, nil
 }
 
+// RenderComposePayloadOpenTofuWithLocalProviderVersion renders a Stage 1
+// wrapper root with the explicit hashicorp/local version of a verified prior
+// release closure; see engine.RenderComposePayloadOpenTofuWithLocalProviderVersion.
+func RenderComposePayloadOpenTofuWithLocalProviderVersion(spec ComposePayloadSpec, localProviderVersion string) ([]byte, error) {
+	root, err := engine.RenderComposePayloadOpenTofuWithLocalProviderVersion(spec, localProviderVersion)
+	if err != nil {
+		return nil, rendererError(err)
+	}
+	return root, nil
+}
+
 // ExtractComposePayload returns the Compose payload a Stage 1 wrapper root
 // writes; see engine.ExtractComposePayload.
 func ExtractComposePayload(mainTF []byte) ([]byte, error) {

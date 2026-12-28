@@ -1,10 +1,17 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-home-assistant-runtime",
-  "workloadRef": "smart-home",
   "alternativeRef": "home-assistant",
-  "release": "2026.12.3",
-  "entryComponent": "home-assistant",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,10 +19,41 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "home-assistant",
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
-    "optionalAppsetupRef": "setup/home-assistant-owner-bootstrap"
+    "optionalAppsetupRef": "setup/home-assistant-owner-bootstrap",
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "home-assistant-owner-bootstrap"
+    ]
   },
+  "moduleRef": "stackkits-home-assistant-runtime",
+  "release": "2026.12.3",
+  "settings": [
+    {
+      "id": "kombify-notify",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "lan-discovery",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "matter-server",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "homekit-bridge-ip",
+      "type": "ipv4",
+      "required": false
+    }
+  ],
+  "workloadRef": "smart-home",
   "route": {
     "serviceRef": "smart-home",
     "targetPort": 8123,
@@ -366,5 +404,21 @@
         "hostNetwork": true
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": true,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

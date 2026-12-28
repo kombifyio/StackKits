@@ -1,10 +1,17 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-adguard-home-runtime",
-  "workloadRef": "network",
   "alternativeRef": "adguard-home",
-  "release": "v0.107.79",
-  "entryComponent": "adguard-home",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,9 +19,30 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "adguard-home",
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "adguard-home-policy-check"
+    ]
   },
+  "moduleRef": "stackkits-adguard-home-runtime",
+  "release": "v0.107.79",
+  "settings": [
+    {
+      "id": "dns-policy",
+      "type": "object",
+      "required": true
+    },
+    {
+      "id": "lan-listener",
+      "type": "boolean",
+      "required": false
+    }
+  ],
+  "workloadRef": "network",
   "route": {
     "serviceRef": "network",
     "targetPort": 8080,
@@ -131,5 +159,21 @@
         ]
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": true,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

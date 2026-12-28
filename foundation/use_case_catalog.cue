@@ -312,7 +312,8 @@ import "list"
 }
 
 // The owner-accepted main intents (D-2026-12-16-02), keyed by id.
-// Layer-3 application use cases map 1:1 to their catalog slug (11 intents).
+// Layer-3 application use cases map 1:1 to their catalog slug (11 intents,
+// plus the planned `property` intent, which installs nothing yet).
 // Layer-1/Layer-2 user-selectable platform services (`network`, `wiki`) are
 // grouped under `platform` and cataloged alongside proxy, tunnel and VPN
 // choices in `foundation/platform_catalog.cue`.
@@ -328,12 +329,26 @@ import "list"
 	automation:   "Automation"
 	ai:           "AI"
 	marketplace:  "Marketplace"
+	property:     "Property Management"
 	platform:     "Platform Services (L1/L2)"
 }
 
 #MainUseCase: {
 	id: or([for id, _ in #MainUseCaseTitles {id}])
 	title: #MainUseCaseTitles[id]
+}
+
+// A planned use case: discoverable and selectable as an intent, never
+// installed. It names the components that may realize it later and why
+// nothing installs today. Consumers show it as planned and keep it out of
+// every install, create and recommendation request; `stackkit init` refuses
+// it because no application workload exists for it.
+#UseCasePlanned: {
+	// Customer-facing: why nothing installs yet.
+	reason: string & =~"^.+$"
+	// The components of the entry that may realize it later, in order.
+	candidates: [...=~"^[a-z][a-z0-9-]+$"] & list.MinItems(1)
+	_candidatesUnique: list.UniqueItems(candidates) & true
 }
 
 #UseCaseCatalogEntry: {
@@ -416,17 +431,146 @@ import "list"
 	// Path of this use case's guide on docs.kombify.io. Entries sharing a main
 	// use case share its guide.
 	docs: =~"^/[a-z0-9/-]+$"
+
+	// Set only for a planned use case; see #UseCasePlanned. A planned entry
+	// has nothing to configure and lists no installable application, so no
+	// consumer can present it as deployable.
+	planned?: #UseCasePlanned
+	if planned != _|_ {
+		_plannedHasNoSetup: [
+			if settings != _|_ {"settings"},
+			if capabilities != _|_ {"capabilities"},
+			if bundles != _|_ {"bundles"},
+			if templates != _|_ {"templates"},
+			if firstSteps != _|_ {"firstSteps"},
+		] & []
+		_plannedInstallsNothing: [for id, component in components if component.kind == "application" {id}] & []
+		_plannedCandidatesAreComponents: [for ref in planned.candidates {components[ref].id & ref}]
+	}
+}
+
+// The stable identities of the multi-goal profiles. Consumers key their own
+// presentation (icon, colour, copy) on them; none of that belongs here.
+#UseCaseBlueprintProfileID: "family" | "documents-media" | "self-employed" | "paperwork-beta" | "infinity"
+
+// A profile is a named set of use cases one person starts together. It names
+// goals only: never hardware, provider packages, credentials or approvals, and
+// it never decides whether a use case can be delivered. Every list keeps its
+// authored order, and every goal is an application entry of this catalog.
+#UseCaseBlueprintProfile: {
+	id: #UseCaseBlueprintProfileID
+	// The goals the profile selects. allGoals selects every application use
+	// case the consumer's release offers, so goals stays empty and no second
+	// list of the whole catalog exists.
+	allGoals?: true
+	goals: [...#UseCaseSlug]
+	if allGoals == _|_ {
+		goals: list.MinItems(1)
+	}
+	if allGoals != _|_ {
+		goals: []
+	}
+	// The small executable start, and what it leaves for later.
+	standardGoals: [...#UseCaseSlug] & list.MinItems(1)
+	expansion: [...#UseCaseSlug]
+	// The goals a person may leave for later in this profile: the expansion
+	// and any standard goal that is not essential to the start.
+	allowedExpansion: [...#UseCaseSlug]
+	// The goals a blueprint of this profile installs, and the add-on workloads
+	// of those goals it may carry.
+	blueprintGoals: [...#UseCaseSlug] & list.MinItems(1)
+	optionalWorkloads?: [...=~"^[a-z][a-z0-9-]+$"] & list.MinItems(1)
+
+	_listsUnique: [for refs in [goals, standardGoals, expansion, allowedExpansion, blueprintGoals] {list.UniqueItems(refs) & true}]
+	if optionalWorkloads != _|_ {
+		_optionalWorkloadsUnique: list.UniqueItems(optionalWorkloads) & true
+	}
+	_expansionIsLater: [for ref in expansion if list.Contains(standardGoals, ref) {ref}] & []
+	_expansionIsAllowed: [for ref in expansion {list.Contains(allowedExpansion, ref) & true}]
+	if allGoals == _|_ {
+		_refsInProfile: [for refs in [standardGoals, expansion, allowedExpansion, blueprintGoals] for ref in refs {list.Contains(goals, ref) & true}]
+	}
 }
 
 #UseCaseCatalog: {
 	apiVersion: "stackkits-use-case-catalog/v1"
 	entries: [Slug=#UseCaseSlug]: #UseCaseCatalogEntry & {slug: Slug}
+
+	// In display order. The generator additionally closes optionalWorkloads
+	// over the add-on workloads of the profile's blueprint goals.
+	blueprintProfiles: [...#UseCaseBlueprintProfile] & list.MinItems(1)
+	_blueprintProfileIDsUnique: list.UniqueItems([for profile in blueprintProfiles {profile.id}]) & true
+	_blueprintProfileGoals: [for slug, entry in entries if entry.layer == "application" {slug}]
+	_blueprintProfileGoalsKnown: [for profile in blueprintProfiles for refs in [profile.goals, profile.standardGoals, profile.expansion, profile.allowedExpansion, profile.blueprintGoals] for ref in refs {
+		list.Contains(_blueprintProfileGoals, ref) & true
+	}]
+	// A planned use case is never part of what a blueprint installs or of
+	// the executable start of a profile.
+	_plannedGoals: [for slug, entry in entries if entry.planned != _|_ {slug}]
+	_blueprintProfilesInstallNoPlannedGoal: [for profile in blueprintProfiles for refs in [profile.standardGoals, profile.blueprintGoals] for ref in refs if list.Contains(_plannedGoals, ref) {ref}] & []
+	// The Paperwork beta profile is derived from catalog facts, not names:
+	// its goals are exactly the application use cases that list the
+	// `paperwork` component, planned ones included.
+	_paperworkBetaGoals: [for profile in blueprintProfiles if profile.id == "paperwork-beta" for ref in profile.goals {ref}]
+	_paperworkUseCases: [for slug, entry in entries if entry.layer == "application" && entry.components.paperwork != _|_ {slug}]
+	_paperworkBetaGoalsCarryPaperwork: [for ref in _paperworkBetaGoals {list.Contains(_paperworkUseCases, ref) & true}]
+	_paperworkUseCasesInBeta: [for slug in _paperworkUseCases {list.Contains(_paperworkBetaGoals, slug) & true}]
 }
 
 // UseCaseCatalog is intentionally a map rather than a fixed list. Adding a
 // typed entry changes all generated catalog projections without changing any
 // generator code or a hand-maintained count.
 UseCaseCatalog: #UseCaseCatalog & {
+	blueprintProfiles: [
+		{
+			id: "family"
+			goals: ["photos", "files", "media", "smart-home", "vault"]
+			standardGoals: ["photos", "files", "media", "vault"]
+			expansion: ["smart-home"]
+			allowedExpansion: ["smart-home", "photos", "media"]
+			blueprintGoals: ["photos", "files", "vault"]
+			optionalWorkloads: ["photos-kiosk"]
+		},
+		{
+			id: "documents-media"
+			goals: ["files", "photos", "media"]
+			standardGoals: ["files", "photos", "media"]
+			expansion: []
+			allowedExpansion: ["photos", "media"]
+			blueprintGoals: ["files", "photos", "media"]
+		},
+		{
+			id: "self-employed"
+			goals: ["files", "vault", "mail", "ai", "automation"]
+			standardGoals: ["files", "vault", "mail", "automation"]
+			expansion: ["ai"]
+			allowedExpansion: ["automation", "ai"]
+			// Automation is an expansion when the public catalog cannot install it.
+			blueprintGoals: ["files", "vault", "mail"]
+		},
+		{
+			// Paperwork beta testers start every use case kombify Paperwork can
+			// serve in one step: Documents & Files and Mail (Paperwork is a
+			// recorded alternative there) and the planned Property Management.
+			// The blueprint installs only the executable goals with their
+			// defaults; Property Management stays a planned intent.
+			id: "paperwork-beta"
+			goals: ["files", "mail", "property"]
+			standardGoals: ["files", "mail"]
+			expansion: []
+			allowedExpansion: []
+			blueprintGoals: ["files", "mail"]
+		},
+		{
+			id:       "infinity"
+			allGoals: true
+			goals: []
+			standardGoals: ["files", "vault", "mail", "dev"]
+			expansion: ["photos", "media", "smart-home", "ai", "game", "automation", "marketplace"]
+			allowedExpansion: ["photos", "media", "smart-home", "ai", "game", "automation", "marketplace"]
+			blueprintGoals: ["files", "vault", "mail", "dev"]
+		},
+	]
 	entries: {
 		"smart-home": {
 			slug:        "smart-home"

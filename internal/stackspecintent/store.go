@@ -79,6 +79,9 @@ type Request struct {
 	// RequireAlreadyApplied admits only an unchanged existing canonical intent.
 	// It cannot create or replace intent, even with a matching expected hash.
 	RequireAlreadyApplied bool
+	// An approved diff binds the exact starting state even when another
+	// writer reached the same candidate first.
+	prepareReceipt PrepareReceipt
 }
 
 type Result struct {
@@ -110,6 +113,21 @@ func Persist(request Request) (result Result, returnErr error) {
 	return result, err
 }
 
+// PrepareReceipt checks the previous receipt and stages the next one after
+// the exact-base check, before publishing any change to the StackSpec.
+// The returned function commits it only after successful intent readback.
+// Both steps hold the same workspace root, lifecycle and intent writer locks.
+type PrepareReceipt func(*confinedfs.Transaction, confinedfs.View, string, []byte) (commit func() error, err error)
+
+// PersistApproved is the ordinary CAS writer with a mandatory local receipt.
+func PersistApproved(request Request, prepare PrepareReceipt) (Result, error) {
+	if prepare == nil || request.AdmitPrivilegedRouteSettlement {
+		return Result{}, errors.New("approved intent needs a receipt for an exact, admitted base")
+	}
+	request.prepareReceipt = prepare
+	return Persist(request)
+}
+
 // PersistWithSnapshotLease reuses the canonical CAS writer beneath the exact
 // existing snapshot/transfer lease. The caller must already have verified the
 // terminal outcome authorizing the intent change; no new lease is acquired.
@@ -122,24 +140,29 @@ func PersistWithSnapshotLease(ctx context.Context, operation string, request Req
 	return result, err
 }
 
+// ResolvePath gives readers and the intent writer the same workspace-relative
+// identity, including when a caller supplied an absolute StackSpec path.
+func ResolvePath(workspace, specPath string) (root, portable string, err error) {
+	root, err = filepath.Abs(workspace)
+	if err != nil {
+		return "", "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	spec := specPath
+	if !filepath.IsAbs(spec) {
+		spec = filepath.Join(root, spec)
+	}
+	relative, err := filepath.Rel(root, spec)
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return "", "", fmt.Errorf("StackSpec path must stay beneath the workspace: %s", specPath)
+	}
+	return root, filepath.ToSlash(relative), nil
+}
+
 func persist(request Request) (result Result, returnErr error) {
-	absoluteRoot, err := filepath.Abs(request.WorkspaceRoot)
+	absoluteRoot, portable, err := ResolvePath(request.WorkspaceRoot, request.SpecPath)
 	if err != nil {
-		return result, fmt.Errorf("resolve workspace root: %w", err)
+		return result, err
 	}
-	absoluteSpec := request.SpecPath
-	if !filepath.IsAbs(absoluteSpec) {
-		absoluteSpec = filepath.Join(absoluteRoot, absoluteSpec)
-	}
-	absoluteSpec, err = filepath.Abs(absoluteSpec)
-	if err != nil {
-		return result, fmt.Errorf("resolve StackSpec path: %w", err)
-	}
-	relative, err := filepath.Rel(absoluteRoot, absoluteSpec)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
-		return result, fmt.Errorf("StackSpec path must stay beneath the workspace: %s", request.SpecPath)
-	}
-	portable := filepath.ToSlash(relative)
 
 	root, err := confinedfs.Open(absoluteRoot)
 	if err != nil {
@@ -192,7 +215,7 @@ func persist(request Request) (result Result, returnErr error) {
 		}
 	}
 
-	parent := filepath.ToSlash(filepath.Dir(relative))
+	parent := filepath.ToSlash(filepath.Dir(portable))
 	parentExists := true
 	if parent != "." {
 		parentExists, _, err = transaction.Exists(parent)
@@ -220,6 +243,18 @@ func persist(request Request) (result Result, returnErr error) {
 	if err != nil {
 		return result, err
 	}
+	var commitReceipt func() error
+	prepare := func(before []byte) error {
+		if request.prepareReceipt == nil {
+			return nil
+		}
+		var err error
+		commitReceipt, err = request.prepareReceipt(transaction, view, portable, before)
+		if err == nil && commitReceipt == nil {
+			return errors.New("approved intent has no receipt to commit")
+		}
+		return err
+	}
 	exists, info, err := transaction.Exists(portable)
 	if err != nil {
 		return result, err
@@ -234,6 +269,9 @@ func persist(request Request) (result Result, returnErr error) {
 				Code: ErrMissingTarget, CandidateSpecHash: result.SpecHash,
 				Cause: fmt.Errorf("expected_spec_hash was supplied but no current intent exists"),
 			}
+		}
+		if err := prepare(nil); err != nil {
+			return result, err
 		}
 		if _, err := view.WriteAtomic0600NoReplace(portable, result.Canonical); err != nil {
 			return result, fmt.Errorf("create canonical StackSpec v2 intent: %w", err)
@@ -273,7 +311,13 @@ func persist(request Request) (result Result, returnErr error) {
 			}
 			result.PreviousSpecHash = current.SpecHash
 			switch {
+			case request.prepareReceipt != nil && expected != current.SpecHash:
+				return result, &Error{Code: ErrCASConflict, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
+					Cause: errors.New("the approved starting configuration changed")}
 			case current.SpecHash == result.SpecHash:
+				if err := prepare(currentRaw); err != nil {
+					return result, err
+				}
 				result.Outcome = OutcomeAlreadyApplied
 			case request.RequireAlreadyApplied:
 				return result, &Error{Code: ErrResumeRequired, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
@@ -289,6 +333,9 @@ func persist(request Request) (result Result, returnErr error) {
 					Cause: fmt.Errorf("expected_spec_hash does not match current CUE-normalized intent"),
 				}
 			default:
+				if err := prepare(currentRaw); err != nil {
+					return result, err
+				}
 				if _, err := view.WriteAtomic0600(portable, result.Canonical); err != nil {
 					return result, fmt.Errorf("replace canonical StackSpec v2 intent under CAS lock: %w", err)
 				}
@@ -307,6 +354,11 @@ func persist(request Request) (result Result, returnErr error) {
 		}
 		if !bytes.Equal(installed, result.Canonical) {
 			return result, fmt.Errorf("re-read installed canonical StackSpec v2 intent: bytes differ from validated candidate")
+		}
+	}
+	if commitReceipt != nil {
+		if err := commitReceipt(); err != nil {
+			return result, err
 		}
 	}
 	if err := lock.Close(); err != nil {

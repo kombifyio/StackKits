@@ -34,24 +34,18 @@ Contract: foundation.#ModuleContract & {
 
 	presentation: {
 		guideUrl: "https://docs.kombify.io/guides/stackkits/use-cases/media"
-		clients: [{
-			platform: "android"
-			kind:     "store"
-			url:      "https://play.google.com/store/apps/details?id=com.audiobookshelf.app"
-		}, {
-			platform: "android"
-			kind:     "download"
-			url:      "https://github.com/advplyr/audiobookshelf-app/releases"
-		}]
+		clients: [
+			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=com.audiobookshelf.app"},
+			{platform: "android", kind: "download", url: "https://github.com/advplyr/audiobookshelf-app/releases"},
+		]
 		vendor: {
 			name:    "Audiobookshelf"
 			website: "https://www.audiobookshelf.org"
 			docs:    "https://www.audiobookshelf.org/docs/documentation/introduction"
 			license: "GPL-3.0"
-			support: [{
-				kind: "sponsor"
-				url:  "https://github.com/sponsors/advplyr"
-			}]
+			support: [
+				{kind: "sponsor", url: "https://github.com/sponsors/advplyr"},
+			]
 		}
 	}
 
@@ -79,7 +73,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "advplyr/audiobookshelf"
+			github: repo: "advplyr/audiobookshelf"
 			registry: image: "ghcr.io/advplyr/audiobookshelf"
 			track: "minor"
 		}
@@ -132,10 +126,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-audiobookshelf-runtime"
 	workloadRef:    "media-audiobooks"
 	alternativeRef: "audiobookshelf"
-	release:        "2.36.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "audiobookshelf"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["audiobookshelf-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:         "Audiobookshelf"
+		bundleKind:          "AudiobookshelfWorkloadBundle"
+		routeProtocols:      ["http", "https"]
+		dataBinding:         "workload"
+		dataClasses:         ["personal"]
+		routeRequiredOnOIDC: true
+		allowAnyResources:   true
+		forbidAccelerator:   true
+	}
 	route: {
 		serviceRef:        "media-audiobooks"
 		targetPort:        80
@@ -147,10 +159,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "audiobookshelf", volumeRef: "config"},
-			{componentRef: "audiobookshelf", volumeRef: "metadata"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

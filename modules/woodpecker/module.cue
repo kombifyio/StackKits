@@ -105,6 +105,7 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of Woodpecker (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.WoodpeckerAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-woodpecker-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-woodpecker-runtime"
@@ -113,7 +114,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "woodpecker-server"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "dev-ci"
 		targetPort:        8000
@@ -129,9 +133,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"forge-secret": purpose: "OAuth client secret at the forge"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "woodpecker-server", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

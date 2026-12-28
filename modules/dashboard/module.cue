@@ -2,13 +2,15 @@
 //
 // Provides a node-local bootstrap hub with protection warnings, onboarding,
 // recovery hints, and links to the most important services on this StackKits node.
-// Uses nginx:alpine as a lightweight static file server.
+// Uses the static file server selected by Core.
 // Requires Traefik for reverse proxy routing.
 //
 // PROVEN CONFIG: Validated via reference-compose.yml.
 package dashboard
 
 import "github.com/kombifyio/stackkits/foundation"
+
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
 
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
@@ -67,8 +69,8 @@ Contract: foundation.#ModuleContract & {
 	services: dashboard: foundation.#ServiceDefinition & {
 		name:     "dashboard"
 		type:     "dashboard"
-		image:    "nginx"
-		tag:      "alpine"
+		image:    _runtimeImages["hub"].image
+		tag:      _runtimeImages["hub"].tag
 		required: false
 		status:   "implemented"
 		needs: ["traefik"]

@@ -94,10 +94,29 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-litellm-runtime"
 	workloadRef:    "ai-gateway"
 	alternativeRef: "litellm"
-	release:        "v1.114.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "litellm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:      "Litellm"
+		bundleKind:       "LitellmWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "none"
+		routePrivateOnly: true
+		routeNativeOnly:  true
+	}
 	route: {
 		serviceRef:        "ai-gateway"
 		targetPort:        4000

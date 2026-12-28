@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
@@ -36,16 +37,16 @@ const (
 // target-specific renderers. It mirrors the CUE catalog and intentionally
 // contains image identities and runtime topology, but no credential material.
 const basementCoreComponentsJSON = `[
-{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy","lan-dns","step-ca"],"networkRefs":["basement-core","basement-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
-{"id":"router-remote","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy","stackkit-server"],"networkRefs":["basement-core","basement-control","remote-connector"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"128m"}},
-{"id":"socket-proxy","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tecnativa/docker-socket-proxy:v0.4.2","digest":"sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"},"dependsOn":[],"networkRefs":["basement-control"],"health":{"kind":"image"},"resources":{"memoryLimit":"128m"}},
-{"id":"pocketid","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091","digest":"sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"pocketid-data","target":"/app/data","class":"persistent","backup":true},{"id":"pocketid-cache","target":"/app/cache","class":"cache","backup":false}],"health":{"kind":"command","command":["/app/pocket-id","healthcheck"]},"resources":{"memoryLimit":"512m"}},
-{"id":"tinyauth","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tinyauthapp/tinyauth:v5.1.2","digest":"sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"},"dependsOn":["pocketid"],"networkRefs":["basement-core"],"volumes":[{"id":"tinyauth-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["tinyauth","healthcheck"]},"resources":{"memoryLimit":"256m"}},
-{"id":"step-ca","role":"application","lifecycle":"daemon","image":{"ref":"smallstep/step-ca:0.30.2","digest":"sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"step-ca-db","target":"/home/step/db","class":"persistent","backup":true}],"health":{"kind":"http","path":"/health","port":9000},"resources":{"memoryLimit":"256m"}},
-{"id":"lan-dns","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/klutchell/unbound:1.26.1","digest":"sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"command","command":["drill","@127.0.0.1","localhost","A"]},"resources":{"memoryLimit":"256m"}},
-{"id":"kopia-agent","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/kopia/kopia:0.18.2","digest":"sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043"},"dependsOn":[],"networkRefs":["basement-backup"],"volumes":[{"id":"kopia-repository","target":"/app/repository","class":"persistent","backup":false},{"id":"kopia-config","target":"/app/config","class":"persistent","backup":false},{"id":"kopia-cache","target":"/app/cache","class":"cache","backup":false},{"id":"kopia-restore-staging","target":"/restore-staging","class":"persistent","backup":false}],"health":{"kind":"command","command":["kopia","--version"]},"resources":{"memoryLimit":"1g"}},
-{"id":"hub","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/nginx:alpine","digest":"sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},"dependsOn":["tinyauth"],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/healthz","port":80},"resources":{"memoryLimit":"256m"}},
-{"id":"stackkit-server","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/alpine:3.24","digest":"sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/health","port":8082},"resources":{"memoryLimit":"256m"}}
+{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.RouterRef + `","digest":"` + coreimages.RouterDigest + `"},"dependsOn":["socket-proxy","lan-dns","step-ca"],"networkRefs":["basement-core","basement-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
+{"id":"router-remote","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.RouterRef + `","digest":"` + coreimages.RouterDigest + `"},"dependsOn":["socket-proxy","stackkit-server"],"networkRefs":["basement-core","basement-control","remote-connector"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"128m"}},
+{"id":"socket-proxy","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.SocketProxyRef + `","digest":"` + coreimages.SocketProxyDigest + `"},"dependsOn":[],"networkRefs":["basement-control"],"health":{"kind":"image"},"resources":{"memoryLimit":"128m"}},
+{"id":"pocketid","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.BasementPocketIDRef + `","digest":"` + coreimages.BasementPocketIDDigest + `"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"pocketid-data","target":"/app/data","class":"persistent","backup":true},{"id":"pocketid-cache","target":"/app/cache","class":"cache","backup":false}],"health":{"kind":"command","command":["/app/pocket-id","healthcheck"]},"resources":{"memoryLimit":"512m"}},
+{"id":"tinyauth","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.TinyAuthRef + `","digest":"` + coreimages.TinyAuthDigest + `"},"dependsOn":["pocketid"],"networkRefs":["basement-core"],"volumes":[{"id":"tinyauth-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["tinyauth","healthcheck"]},"resources":{"memoryLimit":"256m"}},
+{"id":"step-ca","role":"application","lifecycle":"daemon","image":{"ref":"` + basementCAImageRef + `","digest":"` + basementCAImageDigest + `"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"step-ca-db","target":"/home/step/db","class":"persistent","backup":true}],"health":{"kind":"http","path":"/health","port":9000},"resources":{"memoryLimit":"256m"}},
+{"id":"lan-dns","role":"application","lifecycle":"daemon","image":{"ref":"` + basementDNSImageRef + `","digest":"` + basementDNSImageDigest + `"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"command","command":["drill","@127.0.0.1","localhost","A"]},"resources":{"memoryLimit":"256m"}},
+{"id":"kopia-agent","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.KopiaRef + `","digest":"` + coreimages.KopiaDigest + `"},"dependsOn":[],"networkRefs":["basement-backup"],"volumes":[{"id":"kopia-repository","target":"/app/repository","class":"persistent","backup":false},{"id":"kopia-config","target":"/app/config","class":"persistent","backup":false},{"id":"kopia-cache","target":"/app/cache","class":"cache","backup":false},{"id":"kopia-restore-staging","target":"/restore-staging","class":"persistent","backup":false}],"health":{"kind":"command","command":["kopia","--version"]},"resources":{"memoryLimit":"1g"}},
+{"id":"hub","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.HubRef + `","digest":"` + coreimages.HubDigest + `"},"dependsOn":["tinyauth"],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/healthz","port":80},"resources":{"memoryLimit":"256m"}},
+{"id":"stackkit-server","role":"application","lifecycle":"daemon","image":{"ref":"` + coreimages.ServerBaseRef + `","digest":"` + coreimages.ServerBaseDigest + `"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/health","port":8082},"resources":{"memoryLimit":"256m"}}
 ]`
 
 // basementCoreRouteCertResolver is the ACME resolver the Basement core routes
@@ -60,7 +61,7 @@ const basementCoreRouteCertResolver = "${STACKKIT_ROUTER_CERT_RESOLVER?}"
 const basementCoreCompose = `name: stackkit-basement-core
 services:
   socket-proxy:
-    image: ghcr.io/tecnativa/docker-socket-proxy:v0.4.2@sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476
+    image: ` + coreimages.SocketProxy + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -80,7 +81,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [basement-control]
   router:
-    image: ghcr.io/traefik/traefik:v3@sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8
+    image: ` + coreimages.Router + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -152,7 +153,7 @@ services:
   # forwarded headers and never consults TinyAuth. It publishes no host port;
   # relay and tunnel connectors reach it only on the remote-connector network.
   router-remote:
-    image: ghcr.io/traefik/traefik:v3@sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8
+    image: ` + coreimages.Router + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -192,7 +193,7 @@ services:
   # its TinyAuth signs in against the Authority's Pocket ID.
   pocketid:
     profiles: ["identity-authority"]
-    image: ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091@sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c
+    image: ` + coreimages.BasementPocketID + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -237,7 +238,7 @@ services:
       - traefik.http.services.pocketid.loadbalancer.server.port=1411
     networks: [basement-core]
   tinyauth:
-    image: ghcr.io/tinyauthapp/tinyauth:v5.1.2@sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35
+    image: ` + coreimages.TinyAuth + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -291,7 +292,7 @@ services:
       - traefik.http.middlewares.stackkit-forward-auth.forwardauth.authResponseHeaders=remote-user,remote-sub,remote-name,remote-email,remote-groups
     networks: [basement-core]
   step-ca:
-    image: smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270
+    image: ` + basementCAImageRef + "@" + basementCAImageDigest + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -317,7 +318,7 @@ services:
       basement-core:
         aliases: ["ca.{{STACKKIT_DOMAIN}}"]
   lan-dns:
-    image: docker.io/klutchell/unbound:1.26.1@sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36
+    image: ` + basementDNSImageRef + "@" + basementDNSImageDigest + `
     restart: unless-stopped
     logging:
       driver: json-file
@@ -337,7 +338,7 @@ services:
       start_period: 10s
     networks: [basement-core]
   kopia-agent:
-    image: docker.io/kopia/kopia:0.18.2@sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043
+    image: ` + coreimages.Kopia + `
     hostname: ` + localbackuppolicy.Hostname + `
     restart: unless-stopped
     logging:
@@ -365,7 +366,7 @@ services:
       start_period: 5s
     networks: [basement-backup]
   hub:
-    image: docker.io/library/nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+    image: ` + coreimages.Hub + `
     restart: unless-stopped
     logging:
       driver: json-file

@@ -104,7 +104,23 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "browserless"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+	}
+	catalog: {
+		displayName:      "Browserless"
+		bundleKind:       "BrowserlessWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "none"
+		routePrivateOnly: true
+		routeNativeOnly:  true
+	}
 	route: {
 		serviceRef:        "dev-browser-testing"
 		targetPort:        3000

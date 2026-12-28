@@ -266,6 +266,9 @@ func (c *Compiler) validateAndResolveInputs(input Input, intentOnly bool) (*prof
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if err := c.resolveSetupGraph(profile, spec, resolved); err != nil {
+		return nil, nil, nil, err
+	}
 	return profile, spec, resolved, nil
 }
 

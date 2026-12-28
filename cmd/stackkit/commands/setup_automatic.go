@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,6 +87,9 @@ type automaticOwnerSetupOutcome struct {
 	Isolated       bool   `json:"isolated,omitempty"`
 	ManualRecovery bool   `json:"manualRecovery,omitempty"`
 	Detail         string `json:"detail,omitempty"`
+	// Personalization is "unavailable" when the applied level asks for
+	// personalization and the released module has none.
+	Personalization string `json:"personalization,omitempty"`
 }
 
 const lifecycleTiersSchemaVersion = "stackkit.lifecycle-tiers/v1"
@@ -122,14 +126,17 @@ type lifecycleTier2GlobalReport struct {
 }
 
 type lifecycleTier2AppReport struct {
-	Application    string `json:"application"`
-	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
-	Status         string `json:"status"`
-	Exposure       string `json:"exposure"`
-	Isolated       bool   `json:"isolated,omitempty"`
-	ManualRecovery bool   `json:"manualRecovery,omitempty"`
-	Detail         string `json:"detail,omitempty"`
-	RetryAction    string `json:"retryAction,omitempty"`
+	Application string `json:"application"`
+	// Personalization names a personalization the level asks for and this
+	// release does not have; no step ran for it.
+	Personalization string `json:"personalization,omitempty"`
+	BootstrapLevel  string `json:"bootstrapLevel,omitempty"`
+	Status          string `json:"status"`
+	Exposure        string `json:"exposure"`
+	Isolated        bool   `json:"isolated,omitempty"`
+	ManualRecovery  bool   `json:"manualRecovery,omitempty"`
+	Detail          string `json:"detail,omitempty"`
+	RetryAction     string `json:"retryAction,omitempty"`
 }
 
 type lifecycleTier2TargetReport struct {
@@ -250,10 +257,11 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 		}
 
 		app := lifecycleTier2AppReport{
-			Application:    workload,
-			BootstrapLevel: outcome.BootstrapLevel,
-			Exposure:       "access-gate",
-			Detail:         strings.TrimSpace(outcome.Detail),
+			Application:     workload,
+			BootstrapLevel:  outcome.BootstrapLevel,
+			Exposure:        "access-gate",
+			Personalization: outcome.Personalization,
+			Detail:          strings.TrimSpace(outcome.Detail),
 		}
 		ownerSetup := "stackkit setup " + workload + " --owner-approve"
 		if outcome.Status != automaticSetupSkippedCleanRollout {
@@ -312,6 +320,27 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 		tier2Status = automaticSetupSkippedCleanRollout
 	case len(apps) == 0 && len(personalizations) == 0 && report.BootstrapLevel == string(stackspecintent.BootstrapLevelClean):
 		tier2Status = automaticSetupSkippedCleanRollout
+	}
+	// A module without a Tier 2a action has no execution outcome. The
+	// applied plan still records the requested depth. Report its missing
+	// adapter here without creating a fake action or a retry in the ledger.
+	if preVerified != nil {
+		if plan, err := resolvedplan.DecodeCanonicalPlan(preVerified.Plan.Canonical()); err == nil {
+			if graph, err := resolvedplan.SetupGraphFromPlan(plan, engine.SetupDeclarationForModule); err == nil {
+				for _, node := range graph.Workloads {
+					if node.Personalization != resolvedplan.SetupPersonalizationUnavailable {
+						continue
+					}
+					index := slices.IndexFunc(apps, func(a lifecycleTier2AppReport) bool { return a.Application == node.WorkloadRef })
+					if index >= 0 {
+						apps[index].Personalization = node.Personalization
+					} else if len(node.ActionRefs) == 0 {
+						apps = append(apps, lifecycleTier2AppReport{Application: node.WorkloadRef, BootstrapLevel: node.BootstrapLevel,
+							Status: "not-applicable", Personalization: node.Personalization})
+					}
+				}
+			}
+		}
 	}
 	report.Tier2 = lifecycleTier2Report{
 		Status:       tier2Status,
@@ -742,9 +771,22 @@ func (s *automaticOwnerSetup) action(contract applicationlifecycle.Contract) (st
 
 func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutcome {
 	contracts := append([]applicationlifecycle.Contract(nil), s.contracts...)
-	sort.Slice(contracts, func(i, j int) bool { return contracts[i].WorkloadRef < contracts[j].WorkloadRef })
 	store := applicationlifecycle.Store{Workspace: s.workspace}
 	var outcomes []automaticOwnerSetupOutcome
+	graph, err := resolvedplan.SetupGraphFromPlan(s.plan, engine.SetupDeclarationForModule)
+	if err != nil {
+		return append(outcomes, automaticOwnerSetupOutcome{
+			Scope: "global", Category: applyledger.PostApplyCategoryOwnerSetup, Status: automaticSetupBootstrapDegraded, Detail: err.Error(),
+		})
+	}
+	nodes := make(map[string]resolvedplan.SetupWorkload, len(graph.Workloads))
+	for _, node := range graph.Workloads {
+		nodes[node.WorkloadRef] = node
+	}
+	// A prerequisite is set up before the applications that need it.
+	sort.Slice(contracts, func(i, j int) bool {
+		return slices.Index(graph.Order, contracts[i].WorkloadRef) < slices.Index(graph.Order, contracts[j].WorkloadRef)
+	})
 	degrade := func(contract applicationlifecycle.Contract, action, detail string) automaticOwnerSetupOutcome {
 		recordBootstrapDegradedIfMissing(store, contract, detail)
 		return automaticOwnerSetupOutcome{
@@ -868,6 +910,14 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, outcome)
 			continue
 		}
+		if waiting, err := s.unfinishedPrerequisite(store, nodes[contract.WorkloadRef]); err != nil {
+			outcomes = append(outcomes, degrade(contract, action, err.Error()))
+			continue
+		} else if waiting != "" {
+			detail := fmt.Sprintf("%s needs the owner setup of %s, which has not completed; nothing was changed in %s", contract.WorkloadRef, waiting, contract.WorkloadRef)
+			outcomes = append(outcomes, degrade(contract, action, detail))
+			continue
+		}
 		if appsetup.CustodiedOwnerLoginAction(action) || action == appsetup.NextcloudEuroOfficeSetupAction {
 			// The application already bootstrapped from its sealed workload
 			// secret (or pairs two applied workloads using existing custody).
@@ -929,17 +979,61 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		outcome.Status = automaticSetupSucceeded
 		outcomes = append(outcomes, outcome)
 	}
+	// Cover gate, retry and degraded outcomes as well as successful actions.
+	for i := range outcomes {
+		if nodes[outcomes[i].WorkloadRef].Personalization == resolvedplan.SetupPersonalizationUnavailable {
+			outcomes[i].Personalization = resolvedplan.SetupPersonalizationUnavailable
+		}
+	}
 	if s.personalize != nil && s.workloadFilter == "" {
 		outcomes = append(outcomes, outcomesFromPersonalization(s.levels.Install.Level, s.personalize(ctx, s.levels.Install.Level))...)
 	}
 	return outcomes
 }
 
+// unfinishedPrerequisite names a workload whose recorded setup does not yet
+// cover what node needs. It reads the lifecycle records, so an interrupted or
+// filtered run judges the same facts as a complete one; an owner setup finished
+// under an earlier plan still counts, because the account stays.
+func (s *automaticOwnerSetup) unfinishedPrerequisite(store applicationlifecycle.Store, node resolvedplan.SetupWorkload) (string, error) {
+	for _, requirement := range node.Requires {
+		if requirement.MinFunctionalLevel == string(stackspecintent.BootstrapLevelClean) {
+			continue
+		}
+		found := false
+		for _, contract := range s.contracts {
+			if contract.WorkloadRef != requirement.WorkloadRef {
+				continue
+			}
+			found = true
+			needsRetry, latest, err := store.NeedsAppSetupRetry(contract)
+			if err != nil {
+				return "", err
+			}
+			if latest.Status == applicationlifecycle.StatusRecoveryRequired {
+				return requirement.WorkloadRef, nil
+			}
+			_, description, _ := s.action(contract)
+			current, previous, err := automaticSetupCompletion(store, contract, description.SupportsOnboardingCompletion)
+			if err != nil {
+				return "", err
+			}
+			if !current && (!previous || needsRetry) {
+				return requirement.WorkloadRef, nil
+			}
+		}
+		if !found {
+			return requirement.WorkloadRef, nil
+		}
+	}
+	return "", nil
+}
+
 // automaticSetupRuns reports whether automatic setup runs the action at this
 // level. Vaultwarden keeps sign-ups closed, so only the owner's invitation opens
 // its own first-run page: it runs at every level.
 func automaticSetupRuns(level stackspecintent.BootstrapLevel, action string) bool {
-	return level.RunsTier2a() || action == applicationlifecycle.VaultOwnerInviteActionRef
+	return resolvedplan.SetupActionRuns(string(level), action)
 }
 
 func recordBootstrapDegradedIfMissing(store applicationlifecycle.Store, contract applicationlifecycle.Contract, detail string) {

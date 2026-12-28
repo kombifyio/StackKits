@@ -574,11 +574,20 @@ func newIdentityJoinZoneSiteCommand() *cobra.Command {
 		Short:        "Show this server's role, domain and LAN address for the homelab zone",
 		SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			site, err := identity.LoadHomeDNSZoneSite(getWorkDir())
+			root := getWorkDir()
+			site, err := identity.LoadHomeDNSZoneSite(root)
+			if errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing) && localevidence.IdentityRuntimeUninitialized(root) {
+				// A failed command, including an older CLI's missing-file
+				// diagnostic, can never authorize automatic initialization.
+				return writeDeviceJSON(cmd.OutOrStdout(), map[string]any{"role": "uninitialized", "localChildZones": true})
+			}
 			if err != nil {
 				return err
 			}
-			return writeDeviceJSON(cmd.OutOrStdout(), site)
+			return writeDeviceJSON(cmd.OutOrStdout(), struct {
+				identity.HomeDNSZoneSite
+				LocalChildZones bool `json:"localChildZones"`
+			}{site, true})
 		},
 	}
 }

@@ -318,10 +318,14 @@ func RenderWorkloadRoot(prepared nativehost.NativeWorkloadCompose) ([]byte, erro
 // renderWorkloadRootWithPull renders without removeOrphans only to recognise a
 // checkpoint of v0.70.6 or older, whose start command did not carry it.
 func renderWorkloadRootWithPull(prepared nativehost.NativeWorkloadCompose, pullNever, removeOrphans bool) ([]byte, error) {
-	return architecturev2renderer.RenderComposePayloadOpenTofu(architecturev2renderer.ComposePayloadSpec{
+	return renderWorkloadRootWithLocalProvider(prepared, pullNever, removeOrphans, "")
+}
+
+func renderWorkloadRootWithLocalProvider(prepared nativehost.NativeWorkloadCompose, pullNever, removeOrphans bool, localProviderVersion string) ([]byte, error) {
+	return architecturev2renderer.RenderComposePayloadOpenTofuWithLocalProviderVersion(architecturev2renderer.ComposePayloadSpec{
 		ResourcePrefix: workloadResourcePrefix, ProjectName: prepared.ProjectName,
 		Compose: prepared.Compose, EnvFile: prepared.EnvFile, NoWait: !prepared.Wait, PullNever: pullNever, RemoveOrphans: removeOrphans,
-	})
+	}, localProviderVersion)
 }
 
 // RenderNativeWorkloadRoot renders the ADR-0045 Stage 2 pilot root of one

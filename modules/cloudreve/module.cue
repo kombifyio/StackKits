@@ -241,10 +241,33 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-cloudreve-runtime"
 	workloadRef:    "files"
 	alternativeRef: "cloudreve"
-	release:        "4.20.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "cloudreve"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: optionalAppsetupRef: "setup/cloudreve-owner-bootstrap"
+	lifecycle: {
+		minFunctionalLevel:  "clean"
+		optionalAppsetupRef: "setup/cloudreve-owner-bootstrap"
+		setupMode:           "on-demand"
+		setupActionRefs: ["cloudreve-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:           "Cloudreve"
+		bundleKind:            "CloudreveWorkloadBundle"
+		expectedStatuses:      [200, 302]
+		admitsEarlierContract: true
+		healthPin:             {port: 5212, path: "/", blocking: true}
+		routeProtocols:        ["http", "https"]
+		routeAuthRequired: true
+		dataBinding:           "workload"
+		dataClasses:           ["personal"]
+		originOptional:        true
+		originUnsetAdmitted:   true
+		allowAnyResources:     true
+	}
 	route: {
 		serviceRef:        "files"
 		targetPort:        5212
@@ -256,7 +279,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [{componentRef: "cloudreve", volumeRef: "data"}]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

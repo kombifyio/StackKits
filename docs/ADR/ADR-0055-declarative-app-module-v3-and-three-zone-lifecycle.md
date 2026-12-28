@@ -31,6 +31,38 @@ Curated application workloads were split across monolithic `architecture_v2*.cue
 - **Audited Typed Schema & Strict Go Escape-Hatch Cap:** Every retained container/security field from `workload_compose_model.go` and all 8 specialized trait families (`hostNetwork`/`lanListeners`, `publishedPorts`, `devicePassthrough`, `accelerator`, `sandboxRuntime`/`companionEnv`, `peerNetworks`, `bundledPlugin`, `dockerLifecycleOwner`/`ownHostSSH`) are typed, policy-checked CUE fields. Per-app Go code is restricted to two closed registries (`engine.ConfigRenderer` for <= 4 pure non-I/O config renderers and `adapters.Registry` for `setup/*`, `hook/*`, `probe/*`, and — per `D-2026-12-02-07` — `personalize/*` via `#AppModuleV3Lifecycle.optionalPersonalizationRef` for post-apply Tier-2b I/O reconcilers; `hook/*` stays backup-only).
 - **Single-Source `go:embed`:** `foundation/` and `modules/` embed directly from repository-root/subtree `embed.go`, retiring the ~147k LOC duplicated `authority_bundle/` and `contract_fixture_bundle/` once parity passes.
 
+A workload using a non-default bundle template selects its own catalog render
+unit through `foundation.AppModuleV3CatalogTemplates[moduleRef][unitID]`. This
+supplies the unit ID, template reference and version together. Generic and specialized
+renderers share this identity. Each renderer still checks its own exact schema
+hash. A new application release can keep the same template version.
+
+For applications with catalog images, derive `release` from
+`foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release`.
+The release builder resolves the tag and digest together. When an upstream
+service uses a different version convention, select the component that
+carries the product version or normalize the tag in the module. Ente uses
+the Museum image. The ntfy module strips the numeric tag's leading `v` in
+[its own package](../../modules/ntfy-live/release.cue). For modules built
+by `foundation.SingleServiceModules`, the image and application release
+already come from the same `app.tag`.
+
+A scaffolded service with a catalog image declares `imageSource` in
+`module_facts.json`. Its `moduleRef` and `componentRef` select the installed
+image, including any variant suffix. After changing a pin, run
+`mise run generate:architecture-v2` and `mise run docs:applications:generate`.
+Commit the generated `Contract`, reference Compose and application facts
+together. Literal image tags in that generated section are output. The
+module owns the following `AppModuleV3` section. Keep its extra imports
+in companion CUE files because regeneration replaces the scaffold header.
+
+A release-owned component can declare `nativeSecretReader` next to its pinned image.
+`file-suffix` supplies one mounted value via each `NAME_FILE` path. `env-file`
+supplies a single dotenv file via `ENV_FILE`. Verify the reader when changing
+the image. The renderer owns the paths and refuses conflicting variables,
+duplicate readers and uncovered secrets. Fixed formats and entrypoint shims
+remain typed adapters. StackSpecs and exchanged Blueprints cannot select a reader.
+
 ### 2. Three-Axis Onboarding & Zone-Agnostic 3-Zone Address Contract
 User-facing onboarding exposes three equal axes (compiled over internal policy axes with zero silent security downgrades):
 1. **Workloads & Kit:** Basement Kit, Cloud Kit, or Homelab-managed Modern Homelab + selected use cases.
@@ -54,6 +86,9 @@ User-facing onboarding exposes three equal axes (compiled over internal policy a
 - **Tier 1 (Mandatory in `clean`, `identity`, and `tailored`):** Core rollout + Required Safety Init (digest-pinned images, private networks, Wallet-delivered secret custody, zero default passwords, closed unsafe registration, PocketID on Authority + Access Gate + joined-node trust bundle, private-by-default routing, host baseline `system.timezone`/`system.locale`, and fail-closed Authority recovery-set readiness reusing `LastSet`/`SetWrittenAt`/`SetIdentityOrigin` cleared by `stackkit break-glass write`). Fails closed on error.
 - **Tier 2a (`identity` and `tailored` — Post-Rollout, fail-isolated per workload):** Eligible declared `internal/appsetup/*` `setup.actionRefs` (Owner account bootstrap, PocketID OIDC client wiring, household sync, API keys) preserving every catalog trigger and approval prerequisite. Skipped in `clean` (app stays private behind Access Gate). Tier-2a failure never fails Core/OpenTofu apply: it records `bootstrap_degraded`, keeps the app private behind Access Gate, and is retryable via `stackkit retry-appsetup` (bound to the applied `ResolvedPlan` alongside `apply`, `advanced change-set apply`, and `drift reconcile --mode advanced`).
 - **Tier 2b (`tailored` only — Post-Rollout, fail-isolated per target):** Optional `personalize/*` adapters (`#AppModuleV3Lifecycle.optionalPersonalizationRef`) with stable IDs, per-target partial-success isolation, verified readback, and ordered cleanup (`StackIdentityV2` branding on Base Hub / TinyAuth, `A0.1`/`B5` Homepage & Uptime Kuma integration, and serialized secret-preserving Pocket ID live branding once pin-proven). Tier-2b failure records `personalization_degraded` without failing Core/OpenTofu apply; downgrading stops future Tier-2b runs without deleting user data or `/etc/stackkit/homepage/custom/*.yaml`.
+
+### 4. Setup dependency graph (`kombify-StackKits-skblue.5`)
+The compiler resolves each workload's depth in this order: `bare` clamp, the workload's own `bootstrapLevel`, the explicit level of its use case's primary workload (`group_override`), then `install.bootstrapLevel`. `#AppModuleV3` declares the module's `lifecycle.minFunctionalLevel` and its `capabilities.requiresWorkloads`; setup actions come from the released catalog alternative. The compiler refuses a selection below a minimum, with a missing or unsuitable prerequisite, without a setup action for a required depth, or with a cycle (`setup_conflict`). `stackkit feasibility --json` returns the graph under `setup`: each workload's steps and, per conflict, only edits that were judged again on the whole graph (raise named levels, or leave out optional workloads). It never applies an edit, and `bare` is never raised. `vault-owner-invite` runs at every level and therefore satisfies an identity prerequisite at `clean`. A `tailored` workload whose module has no `personalize/*` adapter reports personalization `unavailable`. Post-apply setup follows the graph order and leaves an add-on untouched until its prerequisite's owner setup is recorded.
 
 ## Consequences
 

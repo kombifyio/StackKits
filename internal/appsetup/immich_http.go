@@ -46,6 +46,11 @@ func ImmichRequest(ctx context.Context, client *http.Client, baseURL, method, pa
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
+	return sendImmichRequest(client, req, path, out)
+}
+
+func sendImmichRequest(client *http.Client, req *http.Request, path string, out any) error {
+	method := req.Method
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

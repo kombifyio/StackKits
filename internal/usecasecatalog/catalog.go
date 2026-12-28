@@ -200,6 +200,10 @@ type AuthoringModule struct {
 	// cloud site kind, no endpoint bound to the control authority site and no
 	// secret slot (CloudIneligibility). Absent means false.
 	CloudEligible bool `json:"cloudEligible,omitempty"`
+	// MemoryLimits are the components whose limit the workload setting
+	// `memoryLimit.<componentId>` may raise, with default and maximum. Only
+	// an alternative the native Compose adapter delivers lists them.
+	MemoryLimits []CatalogMemoryLimit `json:"memoryLimits,omitempty"`
 }
 
 // ResourceBudget is a declared resource envelope. Undeclared axes stay absent,
@@ -296,11 +300,22 @@ type UseCase struct {
 	// AddOns are application workloads of this use case the owner selects in
 	// addition to the primary workload, each with its own module profiles.
 	AddOns []AuthoringWorkload `json:"addOns,omitempty"`
+	// Planned marks a use case consumers show and let people choose as an
+	// intent while nothing installs it (foundation.#UseCasePlanned).
+	Planned *PlannedUseCase `json:"planned,omitempty"`
+}
+
+// PlannedUseCase is the projection of foundation.#UseCasePlanned: why nothing
+// installs yet and which components may realize the use case later (candidates).
+type PlannedUseCase struct {
+	Reason     string   `json:"reason"`
+	Candidates []string `json:"candidates"`
 }
 
 type sourceCatalog struct {
 	PlatformCatalog               PlatformCatalog
 	UseCases                      []UseCase
+	BlueprintProfiles             []BlueprintProfile
 	Packages                      map[string]map[string]any
 	Workloads                     map[string]map[string]any
 	AddOnWorkloads                map[string][]map[string]any

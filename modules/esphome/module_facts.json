@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "esphome",
-      "image": "ghcr.io/esphome/esphome",
-      "tag": "2026.9.0",
+      "imageSource": {
+        "moduleRef": "stackkits-esphome-runtime",
+        "componentRef": "esphome"
+      },
       "networks": [
         "smart-home-internal"
       ],

@@ -13,7 +13,32 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "ntfy-live-delivery-check"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "ntfy live notifications",
+    "bundleKind": "NtfyLiveWorkloadBundle",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "none",
+    "routePrivateOnly": true,
+    "routeAuthRequired": true
   },
   "route": {
     "serviceRef": "automation-notifications",
@@ -82,5 +107,19 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": false,
+    "maxExposure": "remote-private",
+    "dataClasses": []
+  }
 }

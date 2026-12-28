@@ -120,6 +120,12 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		}
 		updated, _, merged, err := publishBootstrapOutcomes(wd, *current, &setup.authority, &setup.levels, outcomes, true, workload)
 		outcomes = includeUnresolvedGlobalOutcomes(merged, updated)
+		if err == nil && workload == "" && current.Overall == applyledger.OverallPendingPostApply &&
+			current.Next != nil && current.Next.Resumable && current.Next.Command == retrySetupCommand {
+			if cleanupErr := finishRetriedApply(ctx, setup.authority, updated); cleanupErr != nil {
+				return fmt.Errorf("application setup completed, but its runtime checkpoint could not be retired: %w", cleanupErr)
+			}
+		}
 		return err
 	})
 	if err != nil {

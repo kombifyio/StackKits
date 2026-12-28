@@ -104,7 +104,22 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "dockur-windows"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+	}
+	catalog: {
+		displayName:      "dockur/windows"
+		bundleKind:       "DockurWindowsWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "none"
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "dev-test-devices"
 		targetPort:        8006

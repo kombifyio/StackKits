@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/extensions/deploy"
 )
 
 // AgentProjectName is the single dedicated Coolify project pre-created by
@@ -531,5 +533,78 @@ func isSSHServerOrKeyTool(tool string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// AuthorizeRaw evaluates an arbitrary tool call request against the facade
+// (including forbidden tools such as get_logs, get_env_values, delete, SSH)
+// without contacting Coolify.
+func (e *Executor) AuthorizeRaw(ctx context.Context, req ToolCallRequest, ownedResources map[string]string) (AuthorizationDecision, error) {
+	facade, err := e.buildFacade(ownedResources)
+	if err != nil {
+		return AuthorizationDecision{Allowed: false, ApprovalClass: ApprovalClassDenied, Reason: err.Error()}, err
+	}
+	return facade.AuthorizeContext(ctx, req)
+}
+
+func (e *Executor) preflightProjectAndScope(ctx context.Context, tool, projectID string) (AuthorizationDecision, error) {
+	dec, err := e.AuthorizeRaw(ctx, ToolCallRequest{
+		Tool:        "status",
+		ProjectUUID: projectID,
+	}, nil)
+	if err != nil {
+		return dec, err
+	}
+	scopeCheckTool := tool
+	if scopeCheckTool == "domain-bind" {
+		// domain-bind requires ScopeWrite; check via vault-ref-env so we verify
+		// write scope before network I/O without invoking ApprovalVerifier twice.
+		scopeCheckTool = "vault-ref-env"
+	}
+	if scopeCheckTool != "status" {
+		const preflightRes = "preflight:scope-check"
+		dec, err = e.AuthorizeRaw(ctx, ToolCallRequest{
+			Tool:         scopeCheckTool,
+			ProjectUUID:  projectID,
+			ResourceUUID: preflightRes,
+		}, map[string]string{preflightRes: e.projectUUID})
+		if err != nil {
+			return dec, err
+		}
+	}
+	return dec, nil
+}
+
+func (e *Executor) resolveProjectID(requested string) string {
+	trimmed := strings.TrimSpace(requested)
+	if trimmed == "" || trimmed == AgentProjectName {
+		return e.projectUUID
+	}
+	return trimmed
+}
+
+func (e *Executor) buildFacade(ownedResources map[string]string) (*AgentFacade, error) {
+	return NewAgentFacade(AgentFacadeConfig{
+		ProjectName:          AgentProjectName,
+		ProjectUUID:          e.projectUUID,
+		TokenScopes:          e.tokenScopes,
+		OwnedResources:       ownedResources,
+		AdmittedPublications: e.admittedPubs,
+		ApprovalVerifier:     e.verifier,
+		Now:                  e.now,
+	})
+}
+
+func (e *Executor) deniedResult(action, projectID, resourceID string, dec AuthorizationDecision) deploy.OperationResult {
+	return deploy.OperationResult{
+		Engine:          "coolify",
+		ContractVersion: deploy.ContractVersion,
+		Action:          action,
+		ProjectID:       projectID,
+		ResourceID:      strings.TrimSpace(resourceID),
+		Status:          "denied",
+		ApprovalClass:   dec.ApprovalClass,
+		GovernanceRef:   dec.GovernanceRef,
+		Detail:          dec.Reason,
 	}
 }

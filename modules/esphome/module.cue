@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "esphome"
 		type:     "application"
 		image:    "ghcr.io/esphome/esphome"
-		tag:      "2026.12.1@sha256:9eaa10a0d3995ed5b2d5e019118e2ad6628d3c4e433c827092a3133ccfc8c2ea"
+		tag:      "2026.9.0@sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"
 		required: false
 		status:   "implemented"
 
@@ -56,7 +56,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "esphome/esphome"
+			github: repo: "esphome/esphome"
 			registry: image: "ghcr.io/esphome/esphome"
 			track: "minor"
 		}
@@ -103,10 +103,26 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-esphome-runtime"
 	workloadRef:    "smart-home-esphome"
 	alternativeRef: "esphome"
-	release:        "2026.9.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "esphome"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:       "Esphome"
+		bundleKind:        "EsphomeWorkloadBundle"
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "smart-home-esphome"
 		targetPort:        6052
@@ -118,9 +134,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "esphome", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

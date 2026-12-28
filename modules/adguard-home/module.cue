@@ -83,15 +83,20 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of adguard-home (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.AdGuardHomeAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-adguard-home-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-adguard-home-runtime"
 	workloadRef:    "network"
 	alternativeRef: "adguard-home"
-	release:        "v0.107.79"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "adguard-home"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "on-demand"
+		setupActionRefs: ["adguard-home-policy-check"]
+	}
 	route: {
 		serviceRef:        "network"
 		targetPort:        8080
@@ -105,9 +110,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"owner-password": purpose: "Custody secret slot owner-password for adguard-home"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "adguard-home", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

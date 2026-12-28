@@ -16,10 +16,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-wiki-runtime"
 	workloadRef:    "wiki"
 	alternativeRef: "wiki"
-	release:        "git-092c18ccacfaa36acfa7cefa424c1136c0092481"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "wiki"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["wiki-starter-setup"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:      "Wiki"
+		bundleKind:       "WikiWorkloadBundle"
+		routeProtocols:   ["https"]
+		routeAuthRequired: true
+		dataBinding:      "workload"
+		dataClasses:      ["personal"]
+		routePrivateOnly: true
+		secretRefPins:    {"registry-auth": "secret://stackkits/wiki/registry-auth"}
+	}
 	route: {
 		serviceRef:        "wiki"
 		targetPort:        8484
@@ -36,9 +54,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"registry-auth": purpose: "Custody secret slot registry-auth for wiki"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "wiki", volumeRef: "state"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

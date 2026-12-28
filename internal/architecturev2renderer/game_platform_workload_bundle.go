@@ -13,7 +13,7 @@ import (
 // game containers through the approved Docker socket (ADR-0043).
 type gamePlatform struct {
 	name, alternative, moduleID, unitID, providerRef string
-	kind, templateRef, outputRef, healthRef          string
+	kind, outputRef, healthRef                       string
 	approvalID, approvalEvidence                     string
 	release, schema                                  string
 	routePort                                        int
@@ -41,7 +41,7 @@ const (
 type GamePlatformWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func (p gamePlatform) rendererContract() RendererContract {
-	return workloadBundleContract(p.templateRef, "1.0.0", p.schema)
+	return embeddedWorkloadContract(p.moduleID, p.unitID, p.schema)
 }
 
 type gamePlatformWorkloadBundleRenderer struct {

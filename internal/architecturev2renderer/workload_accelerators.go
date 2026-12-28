@@ -2,18 +2,9 @@ package architecturev2renderer
 
 import (
 	"slices"
-)
 
-// The narrow exception to "GPUs are never passed" (workload_lan_rights.go):
-// a component receives a GPU only when its module's selected accelerator
-// profile names it, and only for the modules and components governed here.
-// The grant is the vendor's container access, never a raw host device path:
-// NVIDIA through a CDI device request, AMD ROCm through /dev/kfd and /dev/dri.
-var governedAcceleratorComponents = map[string][]string{
-	privateAIWorkloadModuleID:   {"ollama"},
-	anythingLLMWorkloadModuleID: {"ollama"},
-	comfyUIWorkloadModuleID:     {"comfyui"},
-}
+	"github.com/kombifyio/stackkits/internal/engine"
+)
 
 // selectedPaaSAccelerator is the GPU grant carried by one bundle component.
 type selectedPaaSAccelerator struct {
@@ -32,12 +23,11 @@ type ApplicationDeliveryAccelerator struct {
 }
 
 // applyModuleAccelerator grants the selected profile to exactly the governed
-// components it names and swaps in a declared image variant. Catalog
-// components never carry a grant themselves.
+// components admitted by the single-source engine trait table and swaps in a
+// declared image variant. Catalog components never carry a grant themselves.
 func applyModuleAccelerator(moduleRef string, components []selectedPaaSRuntimeComponent, accelerator ModuleAccelerator, path string) ([]selectedPaaSRuntimeComponent, error) {
-	governed := governedAcceleratorComponents[moduleRef]
 	for _, component := range accelerator.Components {
-		if !slices.Contains(governed, component) {
+		if !engine.TraitAdmitted(engine.TraitAccelerator, moduleRef, component) {
 			return nil, fail(ErrInvalidPlan, path, "accelerator profile %q grants a GPU to %q, which is not a governed accelerator component", accelerator.Profile, component)
 		}
 	}
@@ -68,7 +58,7 @@ func parseAccelerator(component selectedPaaSRuntimeComponent, moduleRef, path st
 	if grant == nil {
 		return nil, nil
 	}
-	if !slices.Contains(governedAcceleratorComponents[moduleRef], component.ID) || grant.Profile == "" ||
+	if !engine.TraitAdmitted(engine.TraitAccelerator, moduleRef, component.ID) || grant.Profile == "" ||
 		!((grant.Vendor == "nvidia" && grant.Access == "cdi") || (grant.Vendor == "amd" && grant.Access == "rocm-device-nodes")) {
 		return nil, fail(ErrInvalidPlan, path+".accelerator", "a GPU is granted only to a governed component through its vendor's container access")
 	}

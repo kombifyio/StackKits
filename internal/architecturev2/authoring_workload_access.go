@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // An external API binding delegates every delivery to its runtime owner.
@@ -399,7 +401,7 @@ func initialAuthoringObject(parent map[string]any, field string) map[string]any 
 }
 
 func isLocalOnlySpec(spec map[string]any, domain string) bool {
-	if strings.EqualFold(strings.TrimSpace(domain), "lab.home") {
+	if resolvedplan.IsLocalOnlyZone(domain) {
 		return true
 	}
 	if profile, _ := spec["dataProfile"].(string); strings.EqualFold(strings.TrimSpace(profile), "full-local") {

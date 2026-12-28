@@ -576,6 +576,10 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 	if err != nil {
 		return nil, err
 	}
+	unit, memoryLimits, err := memoryLimitUnit(unit)
+	if err != nil {
+		return nil, err
+	}
 	outputs, err := renderer.RenderUnit(ctx, unit)
 	if err != nil {
 		return nil, wrap(ErrRendererFailure, unit.moduleID+"/"+unit.id+"/"+unit.instanceID, "renderer returned an error", err)
@@ -589,6 +593,11 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 	}
 	if len(companions) != 0 {
 		if outputs, err = withCompanionReleaseOverrides(unit, companions, outputs); err != nil {
+			return nil, err
+		}
+	}
+	if len(memoryLimits) != 0 {
+		if outputs, err = withMemoryLimitOverrides(unit, memoryLimits, outputs); err != nil {
 			return nil, err
 		}
 	}

@@ -11,10 +11,9 @@ import (
 	skerrors "github.com/kombifyio/stackkits/internal/errors"
 )
 
-const (
-	JellyfinPinnedVersion              = architecturev2renderer.JellyfinRelease
-	jellyfinOwnerSessionCleanupTimeout = 5 * time.Second
-)
+var JellyfinPinnedVersion = architecturev2renderer.JellyfinRelease
+
+const jellyfinOwnerSessionCleanupTimeout = 5 * time.Second
 
 // JellyfinServerVersion is the version a Jellyfin server of a release reports:
 // always three components, while an image tag can omit the patch component.

@@ -90,10 +90,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-qdrant-runtime"
 	workloadRef:    "ai-vectors"
 	alternativeRef: "qdrant"
-	release:        "v1.20.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "qdrant"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:      "Qdrant"
+		bundleKind:       "QdrantWorkloadBundle"
+		routeProtocols:   ["https"]
+		dataBinding:      "workload"
+		dataClasses:      ["personal"]
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "ai-vectors"
 		targetPort:        6333
@@ -107,9 +125,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"api-key": purpose: "Custody secret slot api-key for qdrant"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "qdrant", volumeRef: "storage"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

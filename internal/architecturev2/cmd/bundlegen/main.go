@@ -88,9 +88,12 @@ func main() {
 	contractFixtureOutFlag := flag.String("contract-fixture-out", "", "also generate the isolated contract-fixture bundle at this path after the product bundle")
 	productKitsGoOutputFlag := flag.String("product-kits-go-output", "", "optional repo-relative generated Go inventory derived from the product authority bundle")
 	rendererImagesGoOutputFlag := flag.String("renderer-images-go-output", "", "optional repo-relative generated renderer workload image constants derived from the product authority catalog")
+	appModuleFactsFlag := flag.Bool("app-module-facts", false, "emit AppModuleV3 catalog facts as JSON")
 	flag.Parse()
 	var err error
-	if *contractFixtureFlag {
+	if *appModuleFactsFlag {
+		err = emitAppModuleFacts(*repoFlag)
+	} else if *contractFixtureFlag {
 		if strings.TrimSpace(*sourceFlag) != "" || *profilesFlag != "all" || *projectFlag || strings.TrimSpace(*contractFixtureOutFlag) != "" ||
 			strings.TrimSpace(*productKitsGoOutputFlag) != "" || strings.TrimSpace(*rendererImagesGoOutputFlag) != "" {
 			err = fmt.Errorf("-contract-fixture cannot be combined with -manifest, -profiles, -project, -contract-fixture-out, -product-kits-go-output, or -renderer-images-go-output")
@@ -137,16 +140,26 @@ type rendererWorkloadImage struct {
 // generated file that the public export removes with their renderers.
 var internalRendererWorkloadImages []rendererWorkloadImage
 
+// goldenComposeModules maps runtime modules whose golden Compose references
+// have their immutable image pins kept in step by bundlegen.
+var goldenComposeModules = map[string]string{
+	"stackkits-jellyfin-runtime":    "jellyfin",
+	"stackkits-vaultwarden-runtime": "vaultwarden",
+	"stackkits-private-ai-runtime":  "ollama",
+	"stackkits-immich-runtime":      "immich",
+	"stackkits-n8n-runtime":         "n8n",
+	"stackkits-pterodactyl-runtime": "pterodactyl",
+	"stackkits-stalwart-runtime":    "stalwart",
+}
+
 var rendererWorkloadImages = []rendererWorkloadImage{
+	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementCA", componentRef: "step-ca"},
+	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementDNS", componentRef: "lan-dns"},
 	{moduleID: "stackkits-home-assistant-runtime", goPrefix: "homeAssistant"},
-	{moduleID: "stackkits-jellyfin-runtime", goPrefix: "jellyfin", goldenModule: "jellyfin"},
-	{moduleID: "stackkits-vaultwarden-runtime", goPrefix: "vaultwarden", goldenModule: "vaultwarden"},
-	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI", goldenModule: "ollama"},
-	{moduleID: "stackkits-emby-runtime", goPrefix: "emby"},
+	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI"},
 	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passbolt"},
 	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passboltMariaDB", componentRef: "passbolt-mariadb"},
 	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloud"},
-	{moduleID: "stackkits-opencloud-runtime", goPrefix: "opencloud"},
 	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloudPostgres", componentRef: "nextcloud-postgres"},
 	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloudValkey", componentRef: "nextcloud-valkey"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteGateway"},
@@ -154,53 +167,24 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteMuseum", componentRef: "ente-museum"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "entePostgres", componentRef: "ente-postgres"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteS3", componentRef: "ente-s3"},
-	{moduleID: "stackkits-navidrome-runtime", goPrefix: "navidrome"},
-	{moduleID: "stackkits-audiobookshelf-runtime", goPrefix: "audiobookshelf"},
-	{moduleID: "stackkits-esphome-runtime", goPrefix: "esphome"},
-	{moduleID: "stackkits-euro-office-runtime", goPrefix: "eurooffice"},
 	{moduleID: "stackkits-mosquitto-runtime", goPrefix: "mosquitto"},
 	{moduleID: "stackkits-zigbee2mqtt-runtime", goPrefix: "zigbee2mqtt"},
-	{moduleID: "stackkits-immich-runtime", goPrefix: "immichServer", goldenModule: "immich"},
-	{moduleID: "stackkits-immich-public-proxy-runtime", goPrefix: "immichPublicProxy"},
-	{moduleID: "stackkits-immich-kiosk-runtime", goPrefix: "immichKiosk"},
 	{moduleID: "stackkits-comfyui-runtime", goPrefix: "comfyui"},
 	{moduleID: "stackkits-openhands-runtime", goPrefix: "openhands", entrypoint: true},
 	{moduleID: "stackkits-paperclip-runtime", goPrefix: "paperclip", entrypoint: true},
 	{moduleID: "stackkits-paperclip-runtime", goPrefix: "paperclipPostgres", componentRef: "paperclip-postgres"},
-	{moduleID: "stackkits-hermes-runtime", goPrefix: "hermes"},
 	{moduleID: "stackkits-speechkit-runtime", goPrefix: "speechkit"},
 	{moduleID: "stackkits-speechkit-runtime", goPrefix: "speechkitTTS", componentRef: "speechkit-tts"},
-	{moduleID: "stackkits-immich-power-tools-runtime", goPrefix: "immichPowerTools"},
-	{moduleID: "stackkits-searxng-runtime", goPrefix: "searxng"},
-	{moduleID: "stackkits-tika-runtime", goPrefix: "tika"},
-	{moduleID: "stackkits-ntfy-live-runtime", goPrefix: "ntfyLive"},
-	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8n", goldenModule: "n8n"},
-	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8nPostgres", componentRef: "n8n-postgres"},
-	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepieces"},
-	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepiecesPostgres", componentRef: "activepieces-postgres"},
-	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepiecesValkey", componentRef: "activepieces-valkey"},
-	{moduleID: "stackkits-workbench-host-runtime", goPrefix: "workbenchHost"},
-	{moduleID: "stackkits-opencode-runtime", goPrefix: "opencode"},
 	{moduleID: "stackkits-woodpecker-runtime", goPrefix: "woodpecker"},
 	{moduleID: "stackkits-woodpecker-runtime", goPrefix: "woodpeckerAgent", componentRef: "woodpecker-agent"},
-	{moduleID: "stackkits-forgejo-runner-runtime", goPrefix: "forgejoRunner"},
 	{moduleID: "stackkits-redroid-runtime", goPrefix: "redroid"},
-	{moduleID: "stackkits-dockur-windows-runtime", goPrefix: "dockurWindows"},
-	{moduleID: "stackkits-browserless-runtime", goPrefix: "browserless"},
-	{moduleID: "stackkits-docling-runtime", goPrefix: "docling"},
-	{moduleID: "stackkits-litellm-runtime", goPrefix: "litellm"},
-	{moduleID: "stackkits-qdrant-runtime", goPrefix: "qdrant"},
-	{moduleID: "stackkits-gitea-runtime", goPrefix: "gitea"},
 	{moduleID: "stackkits-adguard-home-runtime", goPrefix: "adguardHome"},
 	{moduleID: "stackkits-forgejo-runtime", goPrefix: "forgejo"},
-	{moduleID: "stackkits-paperless-runtime", goPrefix: "paperless"},
-	{moduleID: "stackkits-paperless-runtime", goPrefix: "paperlessPostgres", componentRef: "paperless-postgres"},
-	{moduleID: "stackkits-paperless-runtime", goPrefix: "paperlessValkey", componentRef: "paperless-valkey"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "ollama", componentRef: "ollama"},
 	{moduleID: "stackkits-anythingllm-runtime", goPrefix: "anythingLLM", entrypoint: true},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "kombifyAIConnector", componentRef: "kombify-ai-connector"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "ollamaModelPull", componentRef: "ollama-model-general"},
-	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylPanel", goldenModule: "pterodactyl"},
+	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylPanel"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylWings", componentRef: "wings"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylDatabase", componentRef: "panel-database"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylCache", componentRef: "panel-cache"},
@@ -210,8 +194,7 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-calagopus-runtime", goPrefix: "calagopusCache", componentRef: "panel-cache"},
 	{moduleID: "stackkits-pelican-runtime", goPrefix: "pelicanPanel"},
 	{moduleID: "stackkits-pelican-runtime", goPrefix: "pelicanWings", componentRef: "wings"},
-	{moduleID: "stackkits-roundcube-runtime", goPrefix: "roundcube"},
-	{moduleID: "stackkits-stalwart-runtime", goPrefix: "stalwart", goldenModule: "stalwart", entrypoint: true},
+	{moduleID: "stackkits-stalwart-runtime", goPrefix: "stalwart", entrypoint: true},
 }
 
 func run(repoFlag, outFlag string) error {

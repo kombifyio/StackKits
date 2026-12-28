@@ -11,6 +11,8 @@ package unbound
 
 import "github.com/kombifyio/stackkits/foundation"
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-basement-core-lite-runtime"]
+
 // Contract declares what this module requires and provides.
 Contract: foundation.#ModuleContract & {
 	metadata: {
@@ -74,8 +76,8 @@ Contract: foundation.#ModuleContract & {
 	services: unbound: foundation.#ServiceDefinition & {
 		name:     "unbound"
 		type:     "dns"
-		image:    "klutchell/unbound"
-		tag:      "latest"
+		image:    _runtimeImages["lan-dns"].image
+		tag:      _runtimeImages["lan-dns"].tag
 		upstream: {
 			track: "minor"
 		}

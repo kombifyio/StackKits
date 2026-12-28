@@ -13,8 +13,39 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
-    "optionalAppsetupRef": "setup/jellyfin-owner-bootstrap"
+    "optionalAppsetupRef": "setup/jellyfin-owner-bootstrap",
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "jellyfin-owner-bootstrap"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Jellyfin",
+    "bundleKind": "JellyfinWorkloadBundle",
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "allowAnyResources": true,
+    "forbidAccelerator": true
   },
   "route": {
     "serviceRef": "media",
@@ -101,6 +132,7 @@
       "traits": {
         "bundledPlugin": {
           "kind": "jellyfin-sso",
+          "sourceUrl": "https://github.com/K0lin/jellyfin-plugin-sso/releases/download/v5.1.1/sso-authentication_5.1.1.zip",
           "version": "5.1.1",
           "sha256": "sha256:db126b4763bda3a3754fa2103232fc03ef1bf929cfeda35f2e9af39c875233b1"
         },
@@ -122,5 +154,21 @@
         }
       }
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

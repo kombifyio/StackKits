@@ -13,7 +13,39 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "allowAnyResources": true,
+    "bundleKind": "N8nWorkloadBundle",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "n8n workflows",
+    "originOptional": true,
+    "routeNativeOnly": true,
+    "routePrivateOnly": true,
+    "routeProtocols": [
+      "https"
+    ],
+    "templateRef": "builtin://workloads/n8n/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "unitRef": "n8n"
   },
   "route": {
     "serviceRef": "automation-workflows",
@@ -65,6 +97,7 @@
         "ref": "ghcr.io/n8n-io/n8n:3.7.5",
         "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [
         "n8n-postgres"
       ],
@@ -127,6 +160,7 @@
         "ref": "docker.io/library/postgres:18",
         "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "n8n",
@@ -170,5 +204,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

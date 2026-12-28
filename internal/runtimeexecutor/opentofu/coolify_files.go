@@ -23,7 +23,7 @@ func admitCoolifyFilesDeployment(d nativehost.SelectedPaaSWorkloadDeployment) er
 		d.RuntimeAdapter.ID != "coolify" || d.RuntimeAdapter.ProviderRef != "stackkits-coolify" || d.RuntimeAdapter.ModuleRef != "stackkits-coolify-runtime" {
 		return errors.New("Coolify provider requires the exact authenticated node Files artifact and adapter")
 	}
-	files, err := architecturev2renderer.ParseCloudreveWorkloadBundle(d.Bundle)
+	files, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-cloudreve-runtime", d.Bundle)
 	if err != nil {
 		return err
 	}

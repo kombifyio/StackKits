@@ -28,6 +28,7 @@ const (
 // NodeInventoryFacts are the attested host facts written onto one Inventory
 // node. They are compiler input, not a HostConformanceReceipt.
 type NodeInventoryFacts struct {
+	OS                          *OSFacts
 	SiteAddress                 string
 	Architecture                string
 	AMD64MicroarchitectureLevel int
@@ -160,7 +161,16 @@ func ObserveNodeInventory(ctx context.Context, probe LocalProbe) (NodeInventoryF
 			address = siteIP.String()
 		}
 	}
+	// A local measurement can identify the target OS without an external
+	// binding. A missing os-release is an evidence gap, not an invented OS.
+	var system *OSFacts
+	if raw, readErr := source.ReadFile("/etc/os-release"); readErr == nil {
+		if observed, parseErr := parseOSRelease(raw); parseErr == nil {
+			system = &observed
+		}
+	}
 	return NodeInventoryFacts{
+		OS:                          system,
 		SiteAddress:                 address,
 		Architecture:                architecture,
 		AMD64MicroarchitectureLevel: observeAMD64MicroarchitectureLevel(source, architecture),
@@ -212,6 +222,10 @@ func MergeNodeInventoryFacts(inventory resolvedplan.InventoryFacts, nodeRef stri
 		node["siteAddress"] = facts.SiteAddress
 	}
 	node["arch"] = facts.Architecture
+	delete(node, "observedOS")
+	if system := facts.OS; system != nil {
+		node["observedOS"] = map[string]any{"family": system.Family, "distribution": system.Distribution, "version": system.Version}
+	}
 	delete(node, "amd64MicroarchitectureLevel")
 	if facts.AMD64MicroarchitectureLevel > 0 {
 		node["amd64MicroarchitectureLevel"] = facts.AMD64MicroarchitectureLevel
@@ -273,7 +287,7 @@ func MergeNodeInventoryFacts(inventory resolvedplan.InventoryFacts, nodeRef stri
 
 var measuredNodeFacts = []string{
 	"accelerators", "amd64MicroarchitectureLevel", "arch", "containerRuntimes", "cpuCores",
-	"hostKernelCapabilities", "observedSiteKind", "ramGB", "siteAddress", "storageGB", "virtualization",
+	"hostKernelCapabilities", "observedOS", "observedSiteKind", "ramGB", "siteAddress", "storageGB", "virtualization",
 }
 
 var measuredStorageFacts = []string{

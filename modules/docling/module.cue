@@ -87,10 +87,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-docling-runtime"
 	workloadRef:    "ai-documents"
 	alternativeRef: "docling"
-	release:        "v1.35.0"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "docling"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode: "manual"
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog"]
+		provided: []
+		requiresWorkloads: [{
+			workloadRef: "ai"
+		}]
+	}
+	catalog: {
+		displayName:      "Docling"
+		bundleKind:       "DoclingWorkloadBundle"
+		routeProtocols:   ["https"]
+		dataBinding:      "none"
+		routePrivateOnly: true
+	}
 	route: {
 		serviceRef:        "ai-documents"
 		targetPort:        5001

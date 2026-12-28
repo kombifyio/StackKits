@@ -23,10 +23,6 @@ package foundation
 
 import "list"
 
-// #AppModuleV3Slug is a DNS-safe identifier for components, networks,
-// volumes and workload references.
-#AppModuleV3Slug: =~"^[a-z0-9][a-z0-9-]{0,62}$"
-
 // #AppModuleV3EnvName is a container environment variable name.
 #AppModuleV3EnvName: =~"^[A-Za-z_][A-Za-z0-9_]*$"
 
@@ -73,15 +69,98 @@ import "list"
 // engine's closed ConfigRenderer registry.
 #AppModuleV3ConfigRendererRef: =~"^config/[a-z0-9][a-z0-9-]*$"
 
+// #AppModuleV3BootstrapLevel is the cumulative setup depth (ADR-0055 / D-2026-12-02-07).
+#AppModuleV3BootstrapLevel: "clean" | "identity" | "tailored"
+
+// #AppModuleV3WorkloadRequirement declares a dependency on another workload
+// and the minimum functional setup depth that dependency must reach.
+#AppModuleV3WorkloadRequirement: {
+	workloadRef:         #AppModuleV3Slug
+	alternativeRef?:     #AppModuleV3Slug
+	minFunctionalLevel?: #AppModuleV3BootstrapLevel
+}
+
+// #AppModuleV3Capabilities declares required/provided capabilities, explicit
+// conflicts, and workload prerequisites once at the module boundary.
+#AppModuleV3Capabilities: {
+	required: [...#AppModuleV3Slug] | *[]
+	provided: [...#AppModuleV3Slug] | *[]
+	conflicts: [...#AppModuleV3Slug] | *[]
+	requiresWorkloads: [...#AppModuleV3WorkloadRequirement] | *[]
+}
+
+// #AppModuleV3Effects is the module's derived host, network, exposure and
+// data-handling footprint, computed directly from its components, route and
+// backup declaration so catalog facts and renderers can never drift.
+#AppModuleV3Effects: {
+	egress:                 bool
+	hostNetwork:            bool
+	lanListeners:           bool
+	publishedPorts:         bool
+	devicePassthrough:      bool
+	accelerator:            bool
+	sandboxRuntime:         bool
+	hostKernelCapabilities: bool
+	peerNetworks:           [...string]
+	persistentBackup:       bool
+	maxExposure:            "none" | "local" | "remote-private" | "public"
+	dataClasses:            [...("personal" | "secret" | "system")]
+}
+
+// #AppModuleV3HealthPin pins the entry HTTP probe for runtime observation.
+#AppModuleV3HealthPin: {
+	port:     int & >0 & <65536
+	path:     =~"^/"
+	blocking: bool | *false
+}
+
+// #AppModuleV3CatalogMeta carries optional delivery and catalog presentation
+// metadata so standard modules need no per-app Go deployment graph.
+#AppModuleV3CatalogMeta: {
+	displayName?:              string & !=""
+	description?:              string & !=""
+	bundleKind?:               string & !=""
+	unitRef?:                  #AppModuleV3Slug
+	artifactRef?:              #AppModuleV3Slug
+	templateRef?:              string & !=""
+	templateVersion?:          string & !=""
+	_templatePair:             ((templateRef != _|_) == (templateVersion != _|_)) & true
+	expectedStatuses?:         [...(int & >=100 & <=599)]
+	admitsEarlierContract?:    bool
+	healthPin?:                #AppModuleV3HealthPin
+	maxBundleBytes?:           int & >0
+	routeProtocols?:           [...("http" | "https")]
+	originSelector?:           "control-authority-site" | "single-site"
+	dataBinding?:              "workload" | "none"
+	dataClasses?:              [...("personal" | "secret" | "system")]
+	routeRequired?:            bool
+	routePrivateOnly?:         bool
+	routeNativeOnly?:          bool
+	routeAuthRequired?:        bool
+	routeRequiredOnOIDC?:      bool
+	originOptional?:           bool
+	originUnsetAdmitted?:      bool
+	schemaBoundary?:           string
+	supportedSiteKinds?:       [...("home" | "cloud")]
+	allowAnyResources?:        bool
+	forbidAccelerator?:        bool
+	unorderedDependsOn?:       bool
+	secretRefPins?:            [#AppModuleV3Slug]: string
+	omitDescriptorComponents?: bool
+}
+
 // #AppModuleV3Lifecycle is the three-tier lifecycle. requiredSafetyInit names
 // the one-shot components every apply must complete before the entry starts
 // (schema or database creation); optionalAppsetupRef is the owner-triggered
 // application setup that never blocks an apply. Tier-2b optionalPersonalizationRef
 // is non-blocking and idempotent and runs only under tailored.
 #AppModuleV3Lifecycle: {
-	requiredSafetyInit: [...#AppModuleV3Slug] | *[]
+	minFunctionalLevel:          #AppModuleV3BootstrapLevel | *"clean"
+	requiredSafetyInit:          [...#AppModuleV3Slug] | *[]
 	optionalAppsetupRef?:        #AppModuleV3SetupRef
 	optionalPersonalizationRef?: #AppModuleV3PersonalizationRef
+	setupMode?:                  "manual" | "automatic" | "on-demand"
+	setupActionRefs?:            [...#AppModuleV3Slug]
 }
 
 // #AppModuleV3Route is the governed service endpoint of the entry component.
@@ -97,8 +176,8 @@ import "list"
 	companionSubdomains?: [...#AppModuleV3Slug]
 }
 
-// #AppModuleV3Backup declares which volumes a backup covers and the hooks
-// and probes the backup owner runs around a snapshot.
+// #AppModuleV3Backup exports the owning mounts selected by the components.
+// The module names only the hook and probe around a snapshot.
 #AppModuleV3Backup: {
 	volumes: [...{componentRef: #AppModuleV3Slug, volumeRef: #AppModuleV3Slug}]
 	hookRef?:  #AppModuleV3HookRef
@@ -122,7 +201,8 @@ import "list"
 // #AppModuleV3Volume is one container mount.
 #AppModuleV3Volume: {
 	id:       #AppModuleV3Slug
-	target:   #AppModuleV3AbsolutePath
+	// Mount targets are literal, canonical container paths in Compose.
+	target:   #AppModuleV3AbsolutePath & !~"[:$\\r\\n]|//|^/.+/$|(^|/)\\.{1,2}(/|$)"
 	class:    "persistent" | "cache" | "ephemeral"
 	backup:   bool | *false
 	readOnly: bool | *false
@@ -308,6 +388,9 @@ import "list"
 		kind:    "hass-oidc" | "jellyfin-sso"
 		version: string & !=""
 		sha256:  =~"^sha256:[a-f0-9]{64}$"
+		if kind == "jellyfin-sso" {
+			sourceUrl: =~"^https://"
+		}
 		// Extra pinned artifacts (patch, vendored dependencies) by name.
 		artifacts?: [string]: =~"^(sha256:[a-f0-9]{64}|[a-z0-9.-]+)$"
 	}
@@ -375,7 +458,10 @@ import "list"
 	healthFailure:     *"blocking" | "degraded"
 	enabledBySetting?: #AppModuleV3Slug
 	image:             #AppModuleV3Image
-	pullPolicy?:       "always" | "missing" | "never"
+	// Recheck this image capability on each pin change. A release module
+	// may choose a built-in reader, never a path, secret value or script.
+	nativeSecretReader?: "file-suffix" | "env-file"
+	pullPolicy?:         "always" | "missing" | "never"
 	// restart overrides the lifecycle-derived restart policy.
 	restart?: "no" | "always" | "on-failure" | "unless-stopped"
 	runtime?: string & !=""
@@ -456,17 +542,98 @@ import "list"
 	entryComponent: #AppModuleV3Slug
 	delivery:       #AppModuleV3Delivery
 	lifecycle:      #AppModuleV3Lifecycle
+	settings:       [...#AppModuleV3Setting] | *[]
+	capabilities:   #AppModuleV3Capabilities | *{}
+	catalog?:       #AppModuleV3CatalogMeta
 	route?:         #AppModuleV3Route
 	// servicePort is the TCP port of an entry a health command observes. No HTTP
 	// route delivers it; the node binds it on loopback only.
 	servicePort?: int & >0 & <65536
 	secrets: [#AppModuleV3Slug]: #AppModuleV3SecretSlot
 	configFiles: [...#AppModuleV3ConfigFile] | *[]
-	backup?: #AppModuleV3Backup
+	// Name each backed volume once, even when a helper mounts it too.
+	_backupVolumes: [
+		for c in components for v in c.volumes if v.backup if v.sharedFrom == _|_ {
+			componentRef: c.id
+			volumeRef:    v.id
+		},
+	]
+	backup?: #AppModuleV3Backup & {volumes: _backupVolumes}
+	if len(_backupVolumes) > 0 {
+		backup: {
+			hookRef:  #AppModuleV3HookRef
+			probeRef: #AppModuleV3ProbeRef
+		}
+	}
+	// A shared mount follows its owner's policy. The engine also checks
+	// that the owner exists, including opt-in sockets added at render time.
+	_sharedVolumePolicies: [
+		for c in components for v in c.volumes if v.sharedFrom != _|_
+		for owner in components if owner.id == v.sharedFrom.componentRef
+		for source in owner.volumes if source.id == v.sharedFrom.volumeRef {
+			class:  v.class & source.class
+			backup: v.backup & source.backup
+		},
+	]
 	networks: [#AppModuleV3Slug]: #AppModuleV3Network
 	components: [#AppModuleV3Component, ...#AppModuleV3Component]
 
+	_allPeerNetworks: [for c in components if c.traits.peerNetworks != _|_ for p in c.traits.peerNetworks {"\(p.workloadRef)/\(p.networkRef)"}]
+	_hasPersistentVolumes: len([for c in components for v in c.volumes if v.class == "persistent" {v.id}]) > 0
+	_accelComponents: [for c in components if c.traits.accelerator != _|_ {c.id}]
+	_accelProfileComponents: [for c in components if c.traits.acceleratorProfiles != _|_ if len(c.traits.acceleratorProfiles) > 0 {c.id}]
+	_hasCatalogDataClasses: [if catalog != _|_ if catalog.dataClasses != _|_ {true}]
+	_hasCatalogDataBindingNone: [if catalog != _|_ if catalog.dataBinding != _|_ if catalog.dataBinding == "none" {true}]
+	_isVaultRoute: [if route != _|_ if route.requiredPrivilege == "vault" {true}]
+	effects: #AppModuleV3Effects & {
+		egress:                 len([for c in components if c.egress {c.id}]) > 0
+		hostNetwork:            len([for c in components if c.traits.hostNetwork != _|_ if c.traits.hostNetwork {c.id}]) > 0
+		lanListeners:           len([for c in components if c.traits.lanListeners != _|_ if len(c.traits.lanListeners) > 0 {c.id}]) > 0
+		publishedPorts:         len([for c in components if c.traits.publishedPorts != _|_ if len(c.traits.publishedPorts) > 0 {c.id}]) > 0
+		devicePassthrough:      len([for c in components if c.traits.devicePassthrough != _|_ if len(c.traits.devicePassthrough) > 0 {c.id}]) > 0
+		accelerator:            len(_accelComponents) > 0 || len(_accelProfileComponents) > 0
+		sandboxRuntime:         len([for c in components if c.traits.sandboxRuntime != _|_ {c.id}]) > 0
+		hostKernelCapabilities: len([for c in components if c.traits.hostKernelCapabilities != _|_ if len(c.traits.hostKernelCapabilities) > 0 {c.id}]) > 0
+		peerNetworks:           list.SortStrings(_allPeerNetworks)
+		persistentBackup: len(_backupVolumes) > 0
+		if route == _|_ {
+			maxExposure: "none"
+		}
+		if route != _|_ {
+			maxExposure: [
+				if list.Contains(route.allowedExposures, "public") {"public"},
+				if list.Contains(route.allowedExposures, "remote-private") {"remote-private"},
+				if list.Contains(route.allowedExposures, "local") {"local"},
+				"none",
+			][0]
+		}
+		if len(_hasCatalogDataClasses) > 0 {
+			dataClasses: catalog.dataClasses
+		}
+		if len(_hasCatalogDataClasses) == 0 {
+			if len(_hasCatalogDataBindingNone) > 0 {
+				dataClasses: []
+			}
+			if len(_hasCatalogDataBindingNone) == 0 {
+				if len(_isVaultRoute) > 0 {
+					dataClasses: ["secret"]
+				}
+				if len(_isVaultRoute) == 0 {
+					if _hasPersistentVolumes {
+						dataClasses: ["personal"]
+					}
+					if !_hasPersistentVolumes {
+						dataClasses: []
+					}
+				}
+			}
+		}
+	}
+
 	delivery: noWait: len([for c in components if c.healthFailure == "degraded" {c.id}]) > 0
+
+	_settingIDs: [for s in settings {s.id}]
+	_settingIDsUnique: list.UniqueItems(_settingIDs) & true
 
 	_componentIDs: [for c in components {c.id}]
 	_componentIDsUnique: list.UniqueItems(_componentIDs) & true
@@ -487,6 +654,23 @@ AppModuleV3CatalogImages: {
 		(module.metadata.id): {
 			for component in module.runtime.components if component.image.digest != _|_ {
 				(component.id): #AppModuleV3Image & {ref: component.image.ref, digest: component.image.digest}
+			}
+		}
+	}
+}
+
+// AppModuleV3CatalogTemplates binds a workload to the exact render unit
+// that supplies its template. A bundle format and the application's release
+// have independent versions.
+AppModuleV3CatalogTemplates: {
+	for module in ArchitectureV2Catalog.modules if module.renderUnits != _|_ {
+		(module.metadata.id): {
+			for unit in module.renderUnits if unit.kind == "native-config" && unit.rendererRef == "stackkit" {
+				(unit.id): {
+					unitRef:         unit.id
+					templateRef:     unit.templateRef
+					templateVersion: unit.version
+				}
 			}
 		}
 	}

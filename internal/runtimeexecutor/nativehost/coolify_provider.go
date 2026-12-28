@@ -66,7 +66,7 @@ func PrepareCoolifyProviderWorkload(ctx context.Context, workspace string, deplo
 	}
 	// Render from retained identity without changing runtime files or IdP
 	// custody. Pending admission must precede everything an async job reads.
-	project, err := o.prepared.prepareWithIdentityMutation(ctx, deployment, false)
+	project, err := o.prepared.prepareWithOptions(ctx, deployment, composePreparation{activateIssued: true})
 	if err != nil {
 		return nil, err
 	}

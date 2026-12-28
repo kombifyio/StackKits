@@ -1,10 +1,17 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-private-ai-runtime",
-  "workloadRef": "ai",
   "alternativeRef": "private-ai",
-  "release": "v0.14.3",
-  "entryComponent": "open-webui",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,13 +19,59 @@
     "noWait": true,
     "adoptNoRecreate": false
   },
+  "entryComponent": "open-webui",
   "lifecycle": {
+    "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
       "ollama-model-general",
       "ollama-model-coding",
       "ollama-model-vision"
+    ],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "ollama-models"
     ]
   },
+  "moduleRef": "stackkits-private-ai-runtime",
+  "release": "v0.14.3",
+  "settings": [
+    {
+      "id": "kombify-connector",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "model-pack-general",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "model-pack-coding",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "model-pack-vision",
+      "type": "boolean",
+      "required": false
+    },
+    {
+      "id": "model-size",
+      "type": "enum",
+      "required": false,
+      "enumValues": [
+        "small",
+        "medium",
+        "large"
+      ]
+    },
+    {
+      "id": "external-provider",
+      "type": "url",
+      "required": false
+    }
+  ],
+  "workloadRef": "ai",
   "route": {
     "serviceRef": "ai",
     "targetPort": 8080,
@@ -561,5 +614,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": true,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

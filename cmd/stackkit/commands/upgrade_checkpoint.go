@@ -267,14 +267,7 @@ func createPublicUpgradeSnapshot(
 			"bind the pre-upgrade Kopia repository to the current authority: %w", err,
 		)
 	}
-	statusContext, cancelStatus := nativeV2BackupOperationContext(
-		ctx, backupQuickOperationTimeout,
-	)
-	status, err := service.Status(statusContext, backuplifecycle.StatusInput{
-		OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
-		Lineage: authority.Lineage, PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
-	})
-	cancelStatus()
+	status, err := nativeV2BackupStatusRead(ctx, service, authority)
 	if err != nil {
 		return backuplifecycle.SnapshotAnchor{}, fmt.Errorf(
 			"verify configured pre-upgrade Kopia repository (run stackkit backup ensure first): %w",

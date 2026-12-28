@@ -13,7 +13,45 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "paperless-owner-login"
+    ]
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "allowAnyResources": true,
+    "artifactRef": "paperless-workload-bundle",
+    "bundleKind": "PaperlessWorkloadBundle",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "Paperless-ngx",
+    "expectedStatuses": [
+      200,
+      302
+    ],
+    "routeProtocols": [
+      "https"
+    ],
+    "routeRequired": true,
+    "templateRef": "builtin://workloads/paperless-ngx/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "unitRef": "paperless"
   },
   "route": {
     "serviceRef": "documents",
@@ -77,6 +115,7 @@
         "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.1.3",
         "digest": "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [
         "paperless-postgres",
         "paperless-valkey"
@@ -175,6 +214,7 @@
         "ref": "docker.io/library/postgres:18",
         "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
       },
+      "nativeSecretReader": "file-suffix",
       "dependsOn": [],
       "environment": {
         "POSTGRES_DB": "paperless",
@@ -265,5 +305,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": false,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "public",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

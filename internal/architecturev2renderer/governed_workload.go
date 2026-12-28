@@ -113,8 +113,7 @@ type governedWorkloadInputs struct {
 func (w governedWorkload) closed() governedWorkload {
 	for field, value := range map[*string]string{
 		&w.moduleID: "stackkits-" + w.slug + "-runtime", &w.unitID: w.slug, &w.alternativeRef: w.slug,
-		&w.apiVersion: "stackkit.workload-bundle/v2", &w.version: "2.0.0",
-		&w.templateRef: "builtin://workloads/" + w.slug + "/bundle/v2.json", &w.outputRef: "workloads/" + w.slug + "/bundle.json",
+		&w.apiVersion: "stackkit.workload-bundle/v2", &w.outputRef: "workloads/" + w.slug + "/bundle.json",
 		&w.endpoint.healthRef: w.slug + "-http", &w.endpoint.privilege: "user",
 		&w.endpoint.originSelector: "control-authority-site", &w.endpoint.upstreamProtocol: "http",
 	} {
@@ -139,6 +138,9 @@ func (w governedWorkload) closed() governedWorkload {
 }
 
 func (w governedWorkload) contract() RendererContract {
+	if w.templateRef == "" && w.version == "" {
+		return embeddedWorkloadContract(w.moduleID, w.unitID, w.schema)
+	}
 	return workloadBundleContract(w.templateRef, w.version, w.schema)
 }
 

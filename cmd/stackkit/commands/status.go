@@ -82,6 +82,10 @@ type architectureV2StatusResult struct {
 	// actually running.
 	Outcomes  *applyledger.Ledger                   `json:"outcomes,omitempty"`
 	Bootstrap *applicationlifecycle.BootstrapRecord `json:"bootstrap,omitempty"`
+	// Setup can finish before the next authorized deployment delivers an
+	// issued credential. Only the affected local workload names are public.
+	PendingCredentialActivations    []string `json:"pendingCredentialActivations,omitempty"`
+	UnverifiedCredentialActivations []string `json:"unverifiedCredentialActivations,omitempty"`
 	// Backup reports whether the local backup configuration and the
 	// Owner-approved schedule still bind the current Apply; a re-apply or CLI
 	// upgrade re-signs the Apply and would otherwise pause scheduled
@@ -97,7 +101,27 @@ type architectureV2StatusResult struct {
 	// StalePlan is set when the saved ResolvedPlan was compiled by another
 	// release than this CLI. Status stays read-only and reports it; Apply and
 	// upgrade keep refusing such a plan.
-	StalePlan *architectureV2StalePlan `json:"stalePlan,omitempty"`
+	StalePlan             *architectureV2StalePlan `json:"stalePlan,omitempty"`
+	SetupRetryUnavailable string                   `json:"setupRetryUnavailable,omitempty"`
+}
+
+// Status can show a historical ledger next to a different plan. Offer a
+// setup retry only for the current plan and verified Apply result.
+func (s *architectureV2StatusResult) projectPendingSetupRetry() bool {
+	l := s.Outcomes
+	if l == nil || l.Overall != applyledger.OverallPendingPostApply || l.Next == nil || l.Next.Command != retrySetupCommand {
+		return false
+	}
+	if !l.Next.Resumable || s.Apply == nil || s.PlanHash == "" || s.PlanHash != s.Apply.PlanHash ||
+		l.PlanHash != s.PlanHash || l.ApplyResultHash == "" || l.ApplyResultHash != s.Apply.ResultHash {
+		// Filter only the displayed copy. Keep the recorded ledger intact.
+		history := *l
+		history.Next = nil
+		s.Outcomes = &history
+		s.SetupRetryUnavailable = "Setup retry requires a resumable run matching the current plan and verified Apply result."
+		return false
+	}
+	return true
 }
 
 func runStatus(cmd *cobra.Command, args []string) (retErr error) {
@@ -263,6 +287,7 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		)
 		output.ActionableError = &action
 	}
+	retrySetup := output.projectPendingSetupRetry()
 	if statusJSON {
 		encoder := json.NewEncoder(cmd.OutOrStdout())
 		encoder.SetIndent("", "  ")
@@ -280,11 +305,22 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 	}
 	if output.Outcomes != nil {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Apply outcome: %s\n", output.Outcomes.Overall)
+		if retrySetup {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Finish application setup with %s. The runtime has already been applied.\n", retrySetupCommand)
+		} else if output.SetupRetryUnavailable != "" {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), output.SetupRetryUnavailable)
+		}
 		for _, global := range output.Outcomes.GlobalOutcomes {
 			if global.Failure != nil {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - %s: %s\n", global.Scope, global.Failure.Message)
 			}
 		}
+	}
+	for _, workload := range output.PendingCredentialActivations {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s is waiting for the next Apply to activate its issued credential.\n", workload)
+	}
+	for _, workload := range output.UnverifiedCredentialActivations {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Could not verify credential activation for %s. Check local custody and the selected workload manager.\n", workload)
 	}
 	if backup := output.Backup; backup != nil {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Backup: configuration %s, schedule %s\n", backup.Configuration, backup.Schedule)
@@ -411,6 +447,7 @@ func populateArchitectureV2StatusRuntime(
 	}
 	output.applicationAccess = access
 	summary := result.Summary()
+	output.projectCredentialActivations(nativeV2AppliedAuthority{WorkspaceRoot: wd, Owner: custody, Plan: plan, Manifest: manifest, AppliedWorkloads: summary.AppliedWorkloads})
 	observedAt, observationRunID := historicalRuntimeObservationIdentity(summary.AppliedAt)
 	observations, err := buildArchitectureV2RuntimeObservations(architectureV2RuntimeObservationInput{
 		Plan: plan, Access: access, Phase: runtimeobservation.PhaseStatus,

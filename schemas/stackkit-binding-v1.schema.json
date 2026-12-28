@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BindingID": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,95}$"
+    },
+    "BindingPath": {
+      "type": "string",
+      "pattern": "^/[^[:cntrl:]]{1,255}$"
+    },
+    "BindingRole": {
+      "enum": [
+        "controller",
+        "worker",
+        "storage",
+        "edge"
+      ]
+    },
+    "BindingRoles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BindingRole"
+      },
+      "maxItems": 4,
+      "minItems": 1
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "stackkit.binding/v1"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BindingID"
+      },
+      "maxItems": 64
+    },
+    "coLocations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "node": {
+            "$ref": "#/$defs/BindingID"
+          },
+          "roles": {
+            "$ref": "#/$defs/BindingRoles"
+          }
+        },
+        "required": [
+          "confirmed",
+          "node",
+          "roles"
+        ]
+      },
+      "maxItems": 32
+    },
+    "consents": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][^[:cntrl:][:space:]]{0,255}$"
+      },
+      "maxItems": 512
+    },
+    "credentialSlots": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,95}$": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "type": "string",
+              "pattern": "^secret://[^[:space:]]{1,240}$"
+            }
+          }
+        }
+      }
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+    },
+    "kind": {
+      "const": "DeploymentBinding"
+    },
+    "kit": {
+      "enum": [
+        "basement-kit",
+        "cloud-kit",
+        "modern-homelab"
+      ]
+    },
+    "locale": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.@-]{1,32}$"
+    },
+    "name": {
+      "$ref": "#/$defs/BindingID"
+    },
+    "nodes": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,95}$": {
+          "type": "object",
+          "properties": {
+            "roles": {
+              "$ref": "#/$defs/BindingRoles"
+            },
+            "site": {
+              "$ref": "#/$defs/BindingID"
+            }
+          },
+          "required": [
+            "roles"
+          ]
+        }
+      }
+    },
+    "omit": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BindingID"
+          },
+          "maxItems": 128
+        },
+        "preferences": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,95}/[a-z][a-z0-9-]{0,95}$"
+          },
+          "maxItems": 256
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BindingRole"
+          },
+          "maxItems": 4
+        },
+        "workloads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BindingID"
+          },
+          "maxItems": 128
+        }
+      }
+    },
+    "placements": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,95}$": {
+          "$ref": "#/$defs/BindingID"
+        }
+      }
+    },
+    "setupLevel": {
+      "enum": [
+        "clean",
+        "identity",
+        "tailored"
+      ]
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "backupRoot": {
+          "$ref": "#/$defs/BindingPath"
+        },
+        "dataRoot": {
+          "$ref": "#/$defs/BindingPath"
+        },
+        "stacksRoot": {
+          "$ref": "#/$defs/BindingPath"
+        }
+      }
+    },
+    "timezone": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_+/-]{1,64}$"
+    },
+    "workloadSetupLevels": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,95}$": {
+          "enum": [
+            "clean",
+            "identity",
+            "tailored"
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "kit"
+  ]
+}

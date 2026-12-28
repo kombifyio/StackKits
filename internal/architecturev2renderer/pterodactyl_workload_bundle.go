@@ -37,7 +37,7 @@ type PterodactylWorkloadBundleDescriptor = WorkloadBundleDescriptor
 var pterodactylPlatform = gamePlatform{
 	name: "Pterodactyl", alternative: "pterodactyl", moduleID: pterodactylWorkloadModuleID, unitID: "pterodactyl",
 	providerRef: "stackkits-pterodactyl", kind: "PterodactylWorkloadBundle",
-	templateRef: "builtin://workloads/pterodactyl/bundle/v1.json", outputRef: "workloads/pterodactyl/bundle.json",
+	outputRef: "workloads/pterodactyl/bundle.json",
 	healthRef: "pterodactyl-panel-http", approvalID: "approve-pterodactyl-wings-lifecycle-owner",
 	approvalEvidence: "pterodactyl-wings-lifecycle-owner-governance",
 	release:          pterodactylPanelRelease, schema: pterodactylWorkloadRendererSchema, routePort: pterodactylPanelPort,

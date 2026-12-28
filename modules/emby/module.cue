@@ -34,15 +34,10 @@ Contract: foundation.#ModuleContract & {
 
 	presentation: {
 		guideUrl: "https://docs.kombify.io/guides/stackkits/use-cases/media"
-		clients: [{
-			platform: "android"
-			kind:     "store"
-			url:      "https://play.google.com/store/apps/details?id=com.mb.android"
-		}, {
-			platform: "ios"
-			kind:     "store"
-			url:      "https://apps.apple.com/us/app/emby/id992180193"
-		}]
+		clients: [
+			{platform: "android", kind: "store", url: "https://play.google.com/store/apps/details?id=com.mb.android"},
+			{platform: "ios", kind: "store", url: "https://apps.apple.com/us/app/emby/id992180193"},
+		]
 		vendor: {
 			name:    "Emby"
 			website: "https://emby.media"
@@ -73,7 +68,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "MediaBrowser/Emby.Releases"
+			github: repo: "MediaBrowser/Emby.Releases"
 			registry: image: "emby/embyserver"
 			track: "minor"
 		}
@@ -120,10 +115,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-emby-runtime"
 	workloadRef:    "media"
 	alternativeRef: "emby"
-	release:        "4.10.0.40"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "emby"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["emby-owner-bootstrap"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: {
+		displayName:       "Emby"
+		bundleKind:        "EmbyWorkloadBundle"
+		routeProtocols:    ["http", "https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		allowAnyResources: true
+		forbidAccelerator: true
+	}
 	route: {
 		serviceRef:        "media"
 		targetPort:        8096
@@ -135,9 +147,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {}
 	backup: {
-		volumes: [
-			{componentRef: "emby", volumeRef: "config"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

@@ -13,6 +13,7 @@ var contractFixture = []string{
 	"foundation/architecture_v2_backup.cue",
 	"foundation/application_lifecycle.cue",
 	"foundation/architecture_v2_definition_binding.cue",
+	"foundation/app_module_v3_settings.cue",
 	"foundation/architecture_v2_catalog.cue",
 	"foundation/architecture_v2_marketplace.cue",
 	"foundation/architecture_v2_marketplace_backup.cue",

@@ -1,10 +1,17 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-woodpecker-runtime",
-  "workloadRef": "dev-ci",
   "alternativeRef": "woodpecker",
-  "release": "v3.21.0",
-  "entryComponent": "woodpecker-server",
+  "apiVersion": "stackkit.app-module/v3",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,9 +19,31 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "woodpecker-server",
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
   },
+  "moduleRef": "stackkits-woodpecker-runtime",
+  "release": "v3.21.0",
+  "settings": [
+    {
+      "id": "forge-type",
+      "type": "enum",
+      "required": false,
+      "enumValues": [
+        "gitea",
+        "forgejo"
+      ]
+    },
+    {
+      "id": "forge-url",
+      "type": "url",
+      "required": false
+    }
+  ],
+  "workloadRef": "dev-ci",
   "route": {
     "serviceRef": "dev-ci",
     "targetPort": 8000,
@@ -191,5 +220,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": true,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

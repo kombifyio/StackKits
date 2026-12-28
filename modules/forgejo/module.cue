@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "forgejo"
 		type:     "application"
 		image:    "codeberg.org/forgejo/forgejo"
-		tag:      "16.0.5"
+		tag:      "16.0.5-rootless@sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"
 		required: false
 		status:   "implemented"
 
@@ -66,7 +66,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "forgejo/forgejo"
+			github: repo: "forgejo/forgejo"
 			registry: image: "codeberg.org/forgejo/forgejo"
 			track: "minor"
 		}
@@ -121,10 +121,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-forgejo-runtime"
 	workloadRef:    "dev"
 	alternativeRef: "forgejo"
-	release:        "16.0.5-rootless"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "forgejo"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "on-demand"
+		setupActionRefs: ["forgejo-owner-login"]
+	}
 	route: {
 		serviceRef:        "dev"
 		targetPort:        3000
@@ -138,9 +142,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"owner-password": purpose: "Custody secret slot owner-password for forgejo"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "forgejo", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

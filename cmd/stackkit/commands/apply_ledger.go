@@ -12,6 +12,21 @@ import (
 
 const applyLedgerRuns = ".stackkit/runs"
 
+const retrySetupCommand = "stackkit retry-appsetup"
+
+// Once the runtime result is persisted, retrying setup verifies that exact
+// result and resumes its hooks without another runtime convergence. Release
+// and lifecycle callers retain their own continuation protocol.
+func pendingPostApply(ledger applyledger.Ledger, managed bool) applyledger.Ledger {
+	command := retrySetupCommand
+	if managed {
+		command = "stackkit apply"
+	}
+	ledger.Overall = applyledger.OverallPendingPostApply
+	ledger.Next = &applyledger.Next{Resumable: true, Command: command}
+	return ledger
+}
+
 // withApplyLedgerLock serializes publication across commands and processes.
 // Mutating post-apply hooks run outside it, then publish only to their own run.
 func withApplyLedgerLock(workspace string, publish func(*confinedfs.Transaction) error) error {
@@ -118,8 +133,7 @@ func currentConvergedLedger(workspace string, authority nativeV2AppliedAuthority
 			return runtimes[subject.RequirementID]
 		})
 		ledger.ApplyResultHash = authority.Lineage.ApplyResultHash
-		ledger.Overall = applyledger.OverallPendingPostApply
-		ledger.Next = &applyledger.Next{Resumable: true, Command: "stackkit retry-appsetup"}
+		ledger = pendingPostApply(ledger, false)
 		if err := writeNewApplyLedger(workspace, tx, &ledger); err != nil {
 			return err
 		}

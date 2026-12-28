@@ -28,11 +28,12 @@ type webMCPProjectionDocument struct {
 }
 
 type computeTierFitsDocument struct {
-	PlatformCatalog usecasecatalog.PlatformCatalog `json:"platformCatalog"`
-	SchemaVersion   string                         `json:"schemaVersion"`
-	SourceSchema    string                         `json:"sourceSchema"`
-	UseCases        []usecasecatalog.UseCase       `json:"useCases"`
-	ContentDigest   string                         `json:"contentDigest"`
+	BlueprintProfiles []usecasecatalog.BlueprintProfile `json:"blueprintProfiles"`
+	PlatformCatalog   usecasecatalog.PlatformCatalog    `json:"platformCatalog"`
+	SchemaVersion     string                            `json:"schemaVersion"`
+	SourceSchema      string                            `json:"sourceSchema"`
+	UseCases          []usecasecatalog.UseCase          `json:"useCases"`
+	ContentDigest     string                            `json:"contentDigest"`
 }
 
 type operationsDocument struct {
@@ -45,7 +46,7 @@ type operationsDocument struct {
 // and returns deterministic, redacted JSON documents. No generated bundle
 // bytes or browser code are involved in this projection.
 func generateWebMCPProjectionDocuments(repoRoot string) ([]webMCPProjectionDocument, error) {
-	useCases, platform, err := usecasecatalog.LoadPickerCatalogs(repoRoot)
+	useCases, platform, profiles, err := usecasecatalog.LoadPickerCatalogs(repoRoot)
 	if err != nil {
 		return nil, fmt.Errorf("load use-case compute-tier authority: %w", err)
 	}
@@ -54,15 +55,17 @@ func generateWebMCPProjectionDocuments(repoRoot string) ([]webMCPProjectionDocum
 		if strings.TrimSpace(useCase.ID) == "" || strings.TrimSpace(useCase.Title) == "" || strings.TrimSpace(useCase.Description) == "" {
 			return nil, fmt.Errorf("use-case compute-tier authority contains an incomplete entry")
 		}
-		if len(useCase.ComputeTiers) == 0 {
+		// A planned use case installs nothing and so has no compute fit.
+		if len(useCase.ComputeTiers) == 0 && useCase.Planned == nil {
 			return nil, fmt.Errorf("use-case %s has no compute-tier authority", useCase.ID)
 		}
 	}
 	compute := computeTierFitsDocument{
-		PlatformCatalog: platform,
-		SchemaVersion:   computeTierFitsSchema,
-		SourceSchema:    usecasecatalog.UseCaseSchema,
-		UseCases:        useCases,
+		BlueprintProfiles: profiles,
+		PlatformCatalog:   platform,
+		SchemaVersion:     computeTierFitsSchema,
+		SourceSchema:      usecasecatalog.UseCaseSchema,
+		UseCases:          useCases,
 	}
 	if err := validatePublicProjectionValue(compute); err != nil {
 		return nil, fmt.Errorf("validate compute-tier projection: %w", err)

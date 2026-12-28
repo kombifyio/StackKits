@@ -21,7 +21,7 @@ SingleServiceModules: {
 					name:     slug
 					type:     "application"
 					image:    app.repository
-					tag:      app.tag
+					tag:      "\(app.tag)@\(app.digest)"
 					upstream: {github: repo: app.upstream, registry: image: app.repository, track: "minor"}
 					required: false
 					status:   "implemented"
@@ -46,7 +46,40 @@ SingleServiceModules: {
 				release:        app.tag
 				entryComponent: slug
 				delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
-				lifecycle:      {}
+				lifecycle: {
+					minFunctionalLevel: "clean"
+					setupMode:          app.setupSpec.mode
+					if len(app.setupSpec.actionRefs) > 0 {
+						setupActionRefs: app.setupSpec.actionRefs
+					}
+				}
+				settings: [for settingID in app.settings {
+					id:          settingID
+					type:        "boolean"
+					required:    false
+					default:     false
+					description: "Opt-in LAN listener setting for \(app.title)"
+				}]
+				capabilities: {
+					required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+					provided: []
+				}
+				catalog: {
+					displayName:       app.title
+					description:       app.description
+					bundleKind:        "PrivateServiceWorkloadBundle"
+					routeProtocols:    ["https"]
+					originSelector:    [if app.cloudSite {"single-site"}, "control-authority-site"][0]
+					dataBinding:       "workload"
+					dataClasses:       ["personal"]
+					routePrivateOnly:  !app.cloudSite
+					routeAuthRequired: true
+					originOptional:    true
+					supportedSiteKinds: app.sites
+					if app.cloudSite {
+						schemaBoundary: "cloud-site"
+					}
+				}
 				route:          app.endpoint
 				secrets: {
 					for slot in app.slots {
@@ -59,7 +92,6 @@ SingleServiceModules: {
 					}
 				}
 				backup: {
-					volumes:  [for volume in app.volumes {componentRef: slug, volumeRef: volume.id}]
 					hookRef:  "hook/quiesce-stop"
 					probeRef: "probe/http-status"
 				}

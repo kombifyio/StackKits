@@ -108,7 +108,6 @@ func stalwartWorkload() governedWorkload {
 	return governedWorkload{
 		kind: "StalwartWorkloadBundle", name: "Stalwart", slug: "stalwart", workloadRef: "mail-server",
 		release: stalwartRelease, imageRef: stalwartImageRef, imageDigest: stalwartImageDigest, schema: stalwartWorkloadRendererSchema,
-		templateRef: "builtin://workloads/stalwart/bundle/v1.json", version: "1.0.0",
 		endpoint:    governedWorkloadEndpoint{port: 8080, dataClasses: []string{"personal"}, protocols: []string{"https"}, exposures: []string{"public"}},
 		secretSlots: []string{"admin-password"},
 		inputs: func(w governedWorkload, unit RenderUnit, path string) (governedWorkloadInputs, error) {

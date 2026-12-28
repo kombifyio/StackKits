@@ -13,7 +13,39 @@
     "adoptNoRecreate": false
   },
   "lifecycle": {
-    "requiredSafetyInit": []
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "manual"
+  },
+  "settings": [],
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "allowAnyResources": true,
+    "bundleKind": "ActivepiecesWorkloadBundle",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "Activepieces workflows",
+    "originOptional": true,
+    "routeNativeOnly": true,
+    "routePrivateOnly": true,
+    "routeProtocols": [
+      "https"
+    ],
+    "templateRef": "builtin://workloads/activepieces/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "unitRef": "activepieces"
   },
   "route": {
     "serviceRef": "automation-workflows",
@@ -254,5 +286,21 @@
       "labels": {},
       "traits": {}
     }
-  ]
+  ],
+  "effects": {
+    "egress": true,
+    "hostNetwork": false,
+    "lanListeners": false,
+    "publishedPorts": false,
+    "devicePassthrough": false,
+    "accelerator": false,
+    "sandboxRuntime": false,
+    "hostKernelCapabilities": false,
+    "peerNetworks": [],
+    "persistentBackup": true,
+    "maxExposure": "remote-private",
+    "dataClasses": [
+      "personal"
+    ]
+  }
 }

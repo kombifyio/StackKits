@@ -12,11 +12,13 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/kombifynotify"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
 // standaloneComposeHostFacts are the node facts a render needs beyond the
 // bundle. They are observed or read by prepare, never carried in a plan.
 type standaloneComposeHostFacts struct {
+	activation *localevidence.IssuedSecretSlot
 	dockerRoot string
 	notify     *homeAssistantNotifyFacts
 	// applicationPassword is the password the Access Gate presents to this

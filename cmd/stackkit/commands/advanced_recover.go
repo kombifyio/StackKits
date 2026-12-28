@@ -158,7 +158,7 @@ func workspaceEqualsAdvancedCheckpoint(
 	record lifecyclemutation.Record,
 	snapshot upgradelifecycle.ExecutorStateSnapshot,
 ) (bool, error) {
-	store := upgradelifecycle.ExecutorStateStore{}
+	store := upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}
 	changed, err := store.ChangedWorkspaceInputs(workspace, snapshot.ID)
 	if err != nil || len(changed) != 0 {
 		return false, err
@@ -251,7 +251,8 @@ func takeBackAdvancedStacks(
 	if err != nil {
 		return fmt.Errorf("verify local Owner custody: %w", err)
 	}
-	custody, err := (upgradelifecycle.ExecutorStateStore{}).LoadRollbackCustody(workspace, snapshot.ID)
+	custodyStore := upgradelifecycle.ExecutorStateStore{Attestations: newPublicAttestationVerifier()}
+	custody, err := custodyStore.LoadRollbackCustody(workspace, snapshot.ID)
 	if err != nil {
 		return err
 	}
@@ -278,6 +279,18 @@ func takeBackAdvancedStacks(
 			return err
 		}
 		rollback.current = &current
+	}
+	preflightReq := advancedrollback.Request{
+		WorkspaceRoot: workspace, TargetSnapshotID: snapshot.ID,
+		LifecycleOperationID: record.OperationID,
+		Target:               advancedRollbackStacks(target),
+		TargetRoots:          advancedRollbackTargetRoots(custody),
+	}
+	if rollback.current != nil {
+		preflightReq.Current = advancedRollbackStacks(*rollback.current)
+	}
+	if err := preflightCoordinatedRollback(ctx, custodyStore, preflightReq); err != nil {
+		return err
 	}
 	rollback.report = newAdvancedRollbackReport(snapshot.ID, rollback.changeSetID)
 	if err := removePublicUpgradeCommittedSuccess(control, record.OperationID); err != nil {

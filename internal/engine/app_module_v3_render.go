@@ -170,7 +170,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	}
 	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings, HomeKitBridgeIP: homeKitBridgeIP, LANDiscoveryHelper: homeAssistantLANHelper}
 	profileApplied := ctx.AcceleratorProfile == ""
-	companionsApplied := 0
+	companionsApplied, memoryRaised := 0, 0
 	for componentID := range ctx.OfflineModels {
 		if !slices.ContainsFunc(activeComponents, func(active AppModuleV3Component) bool { return active.ID == componentID && active.OfflineModel != nil }) {
 			return AppModuleRender{}, fail(ErrRendererFailure, path+".components."+componentID+".offlineModel", "component imports no offline model")
@@ -248,6 +248,15 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".resources", "module takes no resources from a compute profile")
 			}
 			component.Resources = &selected
+		}
+		if limit, raised := ctx.MemoryLimits[component.ID]; raised {
+			if !module.AdmitsMemoryRaise(component.ID, limit) {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".resources", "memory limit %q is no admitted raise", limit)
+			}
+			resources := *component.Resources
+			resources.MemoryLimit = limit
+			component.Resources = &resources
+			memoryRaised++
 		}
 		service.Deploy = appModuleDeploy(component.Resources)
 		if component.Egress {
@@ -363,13 +372,10 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				})
 				continue
 			}
-			ref := component.ID + "-" + volume.ID
-			if volume.SharedFrom != nil {
-				if !governedAppModuleV3SharedVolume(module.ModuleRef, component.ID, volume) {
-					return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".volumes", "shared volume %q is not admitted", volume.ID)
-				}
-				ref = volume.SharedFrom.ComponentRef + "-" + volume.SharedFrom.VolumeRef
+			if volume.SharedFrom != nil && !governedAppModuleV3SharedVolume(module.ModuleRef, component.ID, volume) {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".volumes", "shared volume %q is not admitted", volume.ID)
 			}
+			ref := volume.source(component.ID).composeName()
 			document.Volumes[ref] = map[string]any{}
 			mount := ref + ":" + volume.Target
 			if volume.ReadOnly {
@@ -562,6 +568,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	}
 	if !profileApplied {
 		return AppModuleRender{}, fail(ErrRendererFailure, path+".acceleratorProfile", "module declares no accelerator profile %q", ctx.AcceleratorProfile)
+	}
+	if memoryRaised != len(ctx.MemoryLimits) {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".components", "a memory limit names a component the workload does not run")
 	}
 	if companionsApplied != len(ctx.CompanionImages) {
 		return AppModuleRender{}, fail(ErrRendererFailure, path+".components", "a companion release names a component the workload does not run")

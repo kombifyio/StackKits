@@ -51,7 +51,16 @@ func (o *osStandaloneComposeWorkloadOperations) CompleteWorkloadCompose(ctx cont
 	}
 	ctx, cancel := context.WithTimeout(ctx, standaloneComposeApplyBudget)
 	defer cancel()
-	return o.completeWorkloadCompose(ctx, prepared.project)
+	if err := o.completeWorkloadCompose(ctx, prepared.project); err != nil {
+		return err
+	}
+	if slot := prepared.project.activation; slot != nil {
+		if err := o.verifyPersisted(prepared.project); err != nil {
+			return err
+		}
+		return slot.Activate(o.workspaceRoot)
+	}
+	return nil
 }
 
 func (o *osStandaloneComposeWorkloadOperations) completeWorkloadCompose(ctx context.Context, project standaloneComposeProject) error {

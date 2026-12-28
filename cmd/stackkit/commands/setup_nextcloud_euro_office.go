@@ -27,7 +27,7 @@ type nextcloudEuroOfficeSetup struct {
 // `files=nextcloud` and `files-office=euro-office` deployments from the exact
 // same signed Plan and Apply receipt.
 func nextcloudAppliedEuroOffice(authority nativeV2AppliedAuthority, office nativehost.SelectedPaaSWorkloadDeployment) (*nextcloudEuroOfficeSetup, error) {
-	officeDesc, err := architecturev2renderer.ParseEuroofficeWorkloadBundle(office.Bundle)
+	officeDesc, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-euro-office-runtime", office.Bundle)
 	if err != nil {
 		return nil, err
 	}

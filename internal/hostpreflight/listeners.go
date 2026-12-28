@@ -145,29 +145,39 @@ func observeListenersWithPriorCompose(ctx context.Context, workspace string, lis
 				matching++
 				matchedContainer = container
 				fact.InUse = true
-				fact.Detail = "Existing container binding or stopped-container intent: " + container.ID
+				fact.Detail = "Existing container binding or stopped-container intent"
 			}
 		}
 		// Docker can publish through NAT without any userspace listening socket.
 		// Missing daemon access therefore cannot prove a binding is free.
-		if !containersObserved {
+		switch {
+		case !containersObserved:
 			fact.Observed = false
 			fact.Detail = "Container binding inventory is unavailable or incomplete"
-		}
-		if fact.InUse && containersObserved && matching == 1 {
-			// A stopped own container retains a publication intent, not a live
-			// socket. Admit that exact intent only when the bind probe is free;
-			// it cannot authorize replacing a process that now owns the port.
-			fact.OwnedByCurrentRuntime = currentWorkspaceOwnsContainerListener(ctx, workspace, listener, matchedContainer, priorCompose, !socketInUse, hashCache)
+			fact.RefusalReason = containerInventoryMissing
+		case !fact.Observed:
+			fact.RefusalReason = bindUnknown
+		case matching > 1:
+			fact.RefusalReason = multipleContainers
+		case matching == 1:
+			// A stopped container's publication intent cannot authorize replacing
+			// another process that now owns its socket.
+			fact.OwnedByCurrentRuntime, fact.RefusalReason = verifyContainerListener(ctx, workspace, listener, matchedContainer, priorCompose, !socketInUse, hashCache)
+		case socketInUse:
+			fact.RefusalReason = processBound
 		}
 		for _, intent := range intents {
 			if socketIntentOverlaps(intent, listener) {
 				fact.InUse, fact.OwnedByCurrentRuntime = true, false
-				fact.Detail = "Existing systemd socket intent: " + intent.Unit
+				if fact.Observed {
+					fact.RefusalReason = systemSocket
+				}
+				fact.Detail = "Existing systemd socket intent"
 			}
 		}
 		if !intentsObserved {
-			fact.Observed = false
+			fact.Observed, fact.OwnedByCurrentRuntime = false, false
+			fact.RefusalReason = socketInventoryMissing
 			fact.Detail = "System socket intent inventory is unavailable or incomplete"
 		}
 		facts = append(facts, fact)

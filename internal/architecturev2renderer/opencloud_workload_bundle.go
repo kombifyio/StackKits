@@ -2,58 +2,51 @@ package architecturev2renderer
 
 import (
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
-	"reflect"
+	"slices"
+
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
-//go:embed assets/opencloud/start.sh
-var opencloudStartupScript string
-
-func opencloudWorkloadRendererSchema() string {
-	sum := sha256.Sum256([]byte(opencloudStartupScript))
+// Retain the v1 template's exact schema identity, including its startup bytes.
+func opencloudWorkloadRendererSchema(script string) string {
+	sum := sha256.Sum256([]byte(script))
 	return "stackkit.workload-bundle/v2|OpencloudWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:opencloud|bootstrap:node-owned-private-env|startup:sha256:" + hex.EncodeToString(sum[:]) + "|secret-material:not-included"
 }
 
 const opencloudWorkloadModuleID = "stackkits-opencloud-runtime"
 
-func validateOpencloudRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	return governedComponentGraph{
-		moduleID: opencloudWorkloadModuleID, name: "OpenCloud", release: "8.1.0",
-		forbidAccelerator: true,
-		components: []selectedPaaSRuntimeComponent{{
-			ID: "opencloud", Role: "application", Lifecycle: "daemon",
-			Image:       selectedPaaSRuntimeImage{Ref: opencloudImageRef, Digest: opencloudImageDigest},
-			NetworkRefs: []string{"opencloud-internal"},
-			Environment: map[string]string{
-				"OC_CONFIG_DIR": "/etc/opencloud", "OC_BASE_DATA_PATH": "/var/lib/opencloud",
-				"OC_INSECURE": "false", "PROXY_TLS": "false",
-				"IDM_CREATE_DEMO_USERS": "false", "PROXY_ENABLE_BASIC_AUTH": "false",
-			},
-			SecretEnvironment: map[string]string{"IDM_ADMIN_PASSWORD": "owner-password"},
-			Volumes: []selectedPaaSRuntimeVolume{
-				governedVolume("config", "/etc/opencloud", true),
-				governedVolume("data", "/var/lib/opencloud", true),
-			},
-			Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 9200},
-			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "2g", MemoryReservation: "1g", CPUs: 1},
-		}},
-	}.validate(components, path)
-}
-
+// The released plan omits the startup command. Only the renderer may add
+// that command, and only from the registered application declaration.
 func opencloudWorkload() governedWorkload {
-	startup := []string{"/bin/sh", "-ec", opencloudStartupScript}
+	module := registeredAppModule(opencloudWorkloadModuleID)
+	expected, media, listeners := appModuleV3ExpectedComponents(module)
+	if len(expected) != 1 || expected[0].ID != module.EntryComponent || module.Route == nil || media || len(listeners) != 0 {
+		panic("architecturev2renderer: incompatible OpenCloud application declaration")
+	}
+	entry := &expected[0]
+	startup := entry.Entrypoint
+	if len(startup) != 3 || startup[0] != "/bin/sh" || startup[1] != "-ec" || startup[2] == "" {
+		panic("architecturev2renderer: missing governed OpenCloud startup")
+	}
+	entry.Entrypoint = nil
+	graph := governedComponentGraph{
+		moduleID: module.ModuleRef, name: "OpenCloud", release: module.Release,
+		forbidAccelerator: true, components: expected,
+	}
 	return governedWorkload{
-		kind: "OpencloudWorkloadBundle", name: "Opencloud", slug: "opencloud", workloadRef: "files",
-		release: "8.1.0", imageRef: opencloudImageRef, imageDigest: opencloudImageDigest, schema: opencloudWorkloadRendererSchema(),
-		templateRef: "builtin://workloads/opencloud/bundle/v1.json", version: "1.0.0",
-		endpoint: governedWorkloadEndpoint{port: 9200, dataClasses: []string{"personal"}, protocols: []string{"https"},
-			exposures: []string{"local", "remote-private"}},
+		kind: "OpencloudWorkloadBundle", name: "Opencloud", slug: module.AlternativeRef,
+		moduleID: module.ModuleRef, workloadRef: module.WorkloadRef, entry: module.EntryComponent,
+		release: module.Release, imageRef: entry.Image.Ref, imageDigest: entry.Image.Digest, schema: opencloudWorkloadRendererSchema(startup[2]),
+		endpoint: governedWorkloadEndpoint{
+			port: module.Route.TargetPort, protocols: []string{"https"}, exposures: slices.Clone(module.Route.AllowedExposures),
+			dataClasses: engine.ComputeAppModuleV3Effects(module).DataClasses,
+		},
 		secretSlots: []string{"owner-password"},
 		originEnv:   "OC_URL", originOptional: true,
-		components: validateOpencloudRuntimeComponents,
+		components: graph.validate,
 		materialize: func(_ RenderUnit, _ governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, _ string) error {
-			bundle.Components[0].Entrypoint = startup
+			bundle.Components[0].Entrypoint = slices.Clone(startup)
 			return nil
 		},
 		describe: func(bundle selectedPaaSWorkloadBundle, descriptor *WorkloadBundleDescriptor) {
@@ -61,7 +54,7 @@ func opencloudWorkload() governedWorkload {
 		},
 		rendered: func(_ *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
 			for index := range components {
-				if !reflect.DeepEqual(components[index].Entrypoint, startup) {
+				if !slices.Equal(components[index].Entrypoint, startup) {
 					return fail(ErrInvalidPlan, path, "startup differs from the governed bootstrap")
 				}
 				components[index].Entrypoint = nil

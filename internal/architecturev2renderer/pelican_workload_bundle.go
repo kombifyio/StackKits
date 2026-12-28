@@ -28,7 +28,7 @@ const pelicanWorkloadRendererSchema = `stackkit.workload-bundle/v2|PelicanWorklo
 var pelicanPlatform = gamePlatform{
 	name: "Pelican", alternative: "pelican", moduleID: pelicanWorkloadModuleID, unitID: "pelican",
 	providerRef: "stackkits-pelican", kind: "PelicanWorkloadBundle",
-	templateRef: "builtin://workloads/pelican/bundle/v1.json", outputRef: "workloads/pelican/bundle.json",
+	outputRef: "workloads/pelican/bundle.json",
 	healthRef: "pelican-panel-http", approvalID: "approve-pelican-wings-lifecycle-owner",
 	approvalEvidence: "pelican-wings-lifecycle-owner-governance",
 	release:          pelicanPanelRelease, schema: pelicanWorkloadRendererSchema, routePort: pelicanPanelPort,

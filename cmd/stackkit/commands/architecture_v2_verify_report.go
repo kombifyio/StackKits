@@ -13,18 +13,20 @@ import (
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
+	"github.com/kombifyio/stackkits/internal/stackblueprint"
 )
 
 type architectureV2VerifyReport struct {
-	SchemaVersion string                              `json:"schemaVersion"`
-	Offline       bool                                `json:"offline"`
-	PlanHash      string                              `json:"planHash"`
-	Apply         architecturev2.ApplyResultSummary   `json:"apply"`
-	Owner         architectureV2OwnerVerifySummary    `json:"owner"`
-	Runtime       *architectureV2RuntimeVerifySummary `json:"runtime,omitempty"`
-	OpenTofuState []opentofu.StateInspection          `json:"openTofuState,omitempty"`
-	Observations  []runtimeobservation.Observation    `json:"observations"`
-	Releases      []releaseindex.Receipt              `json:"releases"`
+	BlueprintConfiguration *stackblueprint.Configuration       `json:"blueprintConfiguration,omitempty"`
+	SchemaVersion          string                              `json:"schemaVersion"`
+	Offline                bool                                `json:"offline"`
+	PlanHash               string                              `json:"planHash"`
+	Apply                  architecturev2.ApplyResultSummary   `json:"apply"`
+	Owner                  architectureV2OwnerVerifySummary    `json:"owner"`
+	Runtime                *architectureV2RuntimeVerifySummary `json:"runtime,omitempty"`
+	OpenTofuState          []opentofu.StateInspection          `json:"openTofuState,omitempty"`
+	Observations           []runtimeobservation.Observation    `json:"observations"`
+	Releases               []releaseindex.Receipt              `json:"releases"`
 	// OwnerNotifications is set only by `verify --notify`: the delivery check
 	// of every declared owner channel, or "not-configured".
 	OwnerNotifications *architectureV2OwnerNotificationCheck `json:"ownerNotifications,omitempty"`

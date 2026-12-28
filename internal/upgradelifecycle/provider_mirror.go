@@ -234,6 +234,12 @@ func writeReleaseProviderMirrorFile(dir, mirror string) error {
 	return errors.Join(writeErr, file.Close())
 }
 
+// ReleaseProviderMirrorFor returns the verified provider mirror path recorded
+// beside a staged release executable, if any.
+func ReleaseProviderMirrorFor(binary string) (string, bool, error) {
+	return releaseProviderMirrorFor(binary)
+}
+
 // releaseProviderMirrorFor returns the mirror recorded beside binary, if any.
 func releaseProviderMirrorFor(binary string) (string, bool, error) {
 	if strings.TrimSpace(binary) == "" {
@@ -401,6 +407,11 @@ func writeProviderMirrorFileAtomic(directory, name string, data []byte) error {
 // that manifest, otherwise the kept mirror of an earlier staging of the same
 // release does.
 func recoveredReleaseProviderMirror(workspace string, executable []byte) (string, bool) {
+	mirror, _, ok := recoveredReleaseProviderMirrorManifest(workspace, executable)
+	return mirror, ok
+}
+
+func findVerifiedMirrorOnDisk(workspace string, match func(manifest []byte) bool) (string, []byte, bool) {
 	var candidates []string
 	if installed, ok := installationProviderMirror(); ok {
 		candidates = append(candidates, installed)
@@ -414,12 +425,20 @@ func recoveredReleaseProviderMirror(workspace string, executable []byte) (string
 	}
 	for _, candidate := range candidates {
 		manifest, err := tofu.ReadProviderManifest(candidate)
-		if err != nil || len(manifest) == 0 || !bytes.Contains(executable, manifest) {
+		if err != nil || len(manifest) == 0 || !match(manifest) {
 			continue
 		}
 		if tofu.VerifyReleaseProviderMirror(candidate, manifest) == nil {
-			return candidate, true
+			return candidate, manifest, true
 		}
 	}
-	return "", false
+	return "", nil, false
+}
+
+// recoveredReleaseProviderMirrorManifest is recoveredReleaseProviderMirror
+// returning the verified manifest bytes alongside the mirror directory.
+func recoveredReleaseProviderMirrorManifest(workspace string, executable []byte) (string, []byte, bool) {
+	return findVerifiedMirrorOnDisk(workspace, func(manifest []byte) bool {
+		return bytes.Contains(executable, manifest)
+	})
 }

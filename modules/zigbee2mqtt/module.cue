@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "zigbee2mqtt"
 		type:     "application"
 		image:    "ghcr.io/koenkk/zigbee2mqtt"
-		tag:      "2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
+		tag:      "2.14.1@sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
 		required: false
 		status:   "implemented"
 		needs: ["mosquitto"]
@@ -57,7 +57,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo:    "Koenkk/zigbee2mqtt"
+			github: repo: "Koenkk/zigbee2mqtt"
 			registry: image: "ghcr.io/koenkk/zigbee2mqtt"
 			track: "minor"
 		}
@@ -99,15 +99,19 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of zigbee2mqtt (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.Zigbee2MQTTAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-zigbee2mqtt-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-zigbee2mqtt-runtime"
 	workloadRef:    "smart-home-zigbee"
 	alternativeRef: "zigbee2mqtt"
-	release:        "2.14.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "zigbee2mqtt"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		setupMode: "manual"
+	}
 	route: {
 		serviceRef:        "smart-home-zigbee"
 		targetPort:        8080
@@ -121,9 +125,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"mqtt-password": purpose: "Custody secret slot mqtt-password for zigbee2mqtt"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "zigbee2mqtt", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

@@ -199,7 +199,7 @@ _architectureV2N8nModules: [
 			id: "n8n", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/n8n/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:f4bdb2c1989fcdb7082b36f79c5e7fb610660fddba69babcdc9660117fa5a297"
+			contractHash: "sha256:7eca7e52ac2be519dfb6bad8575bc6f7c0e44de5f8ddcfd49791b548431dadf9"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "encryption-key"]

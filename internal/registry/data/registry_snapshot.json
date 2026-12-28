@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-27T09:32:56Z",
+  "generated_at": "2026-12-28T02:28:59Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -235,7 +235,7 @@
       "category": "auth",
       "layer": "foundation",
       "status": "ga",
-      "homepage": "https://github.com/steveiliop56/tinyauth",
+      "homepage": "https://github.com/tinyauthapp/tinyauth",
       "description": "Lightweight forward authentication proxy with passkey and OAuth support for Traefik.",
       "tags": [
         "auth-proxy",
@@ -848,7 +848,7 @@
     {
       "key": "traefik",
       "display_name": "Traefik",
-      "description": "Reverse proxy configuration — middlewares, security headers, ForwardAuth (shipped by PaaS)",
+      "description": "Reverse proxy configuration for Core ingress, security headers and ForwardAuth",
       "tool_name": "traefik",
       "module_slug": "traefik",
       "local_slug": "traefik",
@@ -1783,10 +1783,10 @@
     {
       "slug": "coolify",
       "display_name": "Coolify",
-      "version": "4.7.5",
+      "version": "5.0.0",
       "layer": "L3-application",
       "description": "Optional Layer-3 Marketplace (359 templates) and Custom-Apps/Git-build extensibility behind Kit-Traefik and zero-custody cookie-scrubber (never manages curated core apps)",
-      "contract_hash": "435e861bc2ea02c4b4cc125d5cf18d42773ac92fd944c5156abf250bca7d8ae6",
+      "contract_hash": "44befae3b2456ea1361d585396f6a58e7e0ae6a5a5317b701e4fec41ecff4c23",
       "supported_contexts": [
         "local",
         "cloud",
@@ -2607,10 +2607,10 @@
     {
       "slug": "traefik",
       "display_name": "Traefik",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "layer": "L2-platform-ingress",
-      "description": "Reverse proxy configuration — middlewares, security headers, ForwardAuth (shipped by PaaS)",
-      "contract_hash": "793a71e80021e2798954d4ac41df4c450bd09908df2421b5dda0c452eebc2662",
+      "description": "Reverse proxy configuration for Core ingress, security headers and ForwardAuth",
+      "contract_hash": "20d24227378bf954e56dd325d0a72c2958b458824e94d24e3b12c3fc82780ca5",
       "supported_contexts": [
         "local",
         "cloud",

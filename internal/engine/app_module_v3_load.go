@@ -139,6 +139,9 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 	if module.Delivery.ManagedBy != module.Delivery.Contract || !composePayloadResourcePattern.MatchString(module.Delivery.ResourcePrefix) {
 		return fail(ErrInvalidModule, path+".delivery", "managedBy must equal the contract and resourcePrefix must be an HCL identifier")
 	}
+	if err := validateAppModuleV3Metadata(module, path); err != nil {
+		return err
+	}
 	if ref := module.Lifecycle.OptionalAppsetupRef; ref != "" {
 		if _, ok := LookupAdapter(AdapterSetup, ref); !ok {
 			return fail(ErrUnknownAdapter, path+".lifecycle.optionalAppsetupRef", "%q is not a registered setup adapter", ref)
@@ -268,5 +271,5 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 			return err
 		}
 	}
-	return nil
+	return validateAppModuleVolumes(module, path)
 }

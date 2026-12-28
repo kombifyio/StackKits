@@ -110,7 +110,7 @@ func containerBindingOverlaps(container inspectedRuntimeContainer, listener List
 }
 
 // coreRuntimeDirectories lists the private per-kit core runtime directories this
-// workspace has rendered — `.stackkit/runtime/cloud-core` for the Cloud kit,
+// workspace has rendered — `.stackkit/runtime/cloud-core-standalone` for a standalone Cloud kit,
 // `.stackkit/runtime/basement-core` for Basement, and whatever a later kit core
 // renders under the same root. The set is read from disk rather than named, so a
 // new kit core is admitted without editing this file; that is deliberate, because
@@ -202,10 +202,13 @@ func currentWorkspaceOwnsListenerWithStoppedIntent(ctx context.Context, workspac
 		}
 		container = containers[0]
 	}
-	return currentWorkspaceOwnsContainerListener(ctx, root, listener, container, priorCompose, allowStopped, nil)
+	owned, _ := verifyContainerListener(ctx, root, listener, container, priorCompose, allowStopped, nil)
+	return owned
 }
 
-func currentWorkspaceOwnsContainerListener(
+// Only an exact publication and a verified current or admitted prior Compose
+// definition authorize reuse. A refusal describes which evidence failed.
+func verifyContainerListener(
 	ctx context.Context,
 	workspace string,
 	listener ListenerRequirement,
@@ -213,28 +216,28 @@ func currentWorkspaceOwnsContainerListener(
 	priorCompose string,
 	allowStopped bool,
 	cache *composeHashCache,
-) bool {
+) (bool, PortRefusalReason) {
 	port := listener.Port
 	root, err := filepath.Abs(strings.TrimSpace(workspace))
 	if err != nil || root == "" || port < 1 || port > 65535 {
-		return false
+		return false, invalidListener
 	}
 	directories := coreRuntimeDirectories(root)
 	if len(directories) == 0 {
-		return false
+		return false, runtimeMissing
 	}
 	if !container.State.Running && !allowStopped {
-		return false
+		return false, stoppedWithSocket
 	}
 	labels := container.Config.Labels
 	project := labels["com.docker.compose.project"]
 	service := labels["com.docker.compose.service"]
 	if !composeProject.MatchString(project) || !composeService.MatchString(service) {
-		return false
+		return false, composeLabelsInvalid
 	}
 	runtimeDir, ok := claimedRuntimeDirectory(labels, directories)
 	if !ok {
-		return false
+		return false, runtimeDiffers
 	}
 	// The labels above are the container's own claim. Recomputing the hash from
 	// this workspace's Compose file for the claimed service is what turns that
@@ -242,20 +245,32 @@ func currentWorkspaceOwnsContainerListener(
 	// cannot reproduce its config hash.
 	compose := filepath.Join(runtimeDir, "compose.yaml")
 	claimed := labels["com.docker.compose.config-hash"]
+	if !isLowerHex64(claimed) {
+		return false, composeHashInvalid
+	}
 	// Only the core's own project, running as root, can be that server.
 	rootServer := service == "stackkit-server" && container.Config.User == rootServerUser &&
 		isKitCoreRuntimeDirectory(root, runtimeDir) && project == "stackkit-"+filepath.Base(runtimeDir)
 	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, compose, project, service, false, cache)
 	if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, compose, project, claimed, false)) {
 		if priorCompose == "" || !isKitCoreRuntimeDirectory(root, runtimeDir) || !filepath.IsAbs(priorCompose) {
-			return false
+			if !ok {
+				return false, composeUnavailable
+			}
+			return false, composeDiffers
 		}
 		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, priorCompose, project, service, true, cache)
 		if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, priorCompose, project, claimed, true)) {
-			return false
+			if !ok {
+				return false, priorComposeUnavailable
+			}
+			return false, priorComposeDiffers
 		}
 	}
-	return publishesHostListener(container, listener)
+	if !publishesHostListener(container, listener) {
+		return false, publicationDiffers
+	}
+	return true, ""
 }
 
 const rootServerUser = "0:0"

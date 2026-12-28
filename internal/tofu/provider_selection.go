@@ -2,12 +2,80 @@ package tofu
 
 import (
 	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 )
+
+// ManifestSatisfiesRoot verifies that an authenticated release provider
+// manifest supplies every provider declared in config (main.tf) and matches
+// every provider version and current-platform hash locked in lock
+// (.terraform.lock.hcl, when non-empty).
+func ManifestSatisfiesRoot(config, lock, manifestBytes []byte) error {
+	manifest, err := decodeProviderManifestStructure(manifestBytes)
+	if err != nil {
+		return err
+	}
+	if _, err := providerLockForConfiguration(config, manifest); err != nil {
+		return err
+	}
+	if len(lock) == 0 {
+		return nil
+	}
+	file, diagnostics := hclsyntax.ParseConfig(lock, ".terraform.lock.hcl", hcl.InitialPos)
+	if diagnostics.HasErrors() {
+		return fmt.Errorf("%w: root lock file is invalid HCL", ErrProviderClosureInvalid)
+	}
+	body, ok := file.Body.(*hclsyntax.Body)
+	if !ok {
+		return fmt.Errorf("%w: root lock file has no HCL body", ErrProviderClosureInvalid)
+	}
+	bySource := make(map[string]providerManifestEntry, len(manifest.Providers))
+	for _, provider := range manifest.Providers {
+		bySource[provider.Source] = provider
+	}
+	for _, block := range body.Blocks {
+		if block.Type != "provider" || len(block.Labels) != 1 {
+			continue
+		}
+		provider, known := bySource[block.Labels[0]]
+		if !known {
+			return fmt.Errorf("%w: locked provider %s is absent from manifest", ErrProviderClosureInvalid, block.Labels[0])
+		}
+		versionAttr, hasVersion := block.Body.Attributes["version"]
+		if !hasVersion {
+			return fmt.Errorf("%w: locked provider %s has no version", ErrProviderClosureInvalid, provider.Source)
+		}
+		versionVal, diags := versionAttr.Expr.Value(nil)
+		if diags.HasErrors() || !versionVal.IsKnown() || versionVal.IsNull() || versionVal.Type() != cty.String || versionVal.AsString() != provider.Version {
+			return fmt.Errorf("%w: locked provider %s version differs from manifest %s", ErrProviderClosureInvalid, provider.Source, provider.Version)
+		}
+		if hashesAttr, hasHashes := block.Body.Attributes["hashes"]; hasHashes {
+			hashesVal, hDiags := hashesAttr.Expr.Value(nil)
+			if hDiags.HasErrors() || !hashesVal.IsKnown() || hashesVal.IsNull() || !hashesVal.CanIterateElements() {
+				return fmt.Errorf("%w: locked provider %s hashes are invalid", ErrProviderClosureInvalid, provider.Source)
+			}
+			var lockedHashes []string
+			for it := hashesVal.ElementIterator(); it.Next(); {
+				_, elem := it.Element()
+				if elem.IsKnown() && !elem.IsNull() && elem.Type() == cty.String {
+					lockedHashes = append(lockedHashes, elem.AsString())
+				}
+			}
+			if len(lockedHashes) > 0 {
+				platform, ok := providerPlatform(manifest, provider.Source, runtime.GOOS, runtime.GOARCH)
+				if !ok || (!slices.Contains(lockedHashes, platform.H1) && !slices.Contains(lockedHashes, platform.ZH)) {
+					return fmt.Errorf("%w: locked provider %s hashes do not match %s_%s package in manifest", ErrProviderClosureInvalid, provider.Source, runtime.GOOS, runtime.GOARCH)
+				}
+			}
+		}
+	}
+	return nil
+}
 
 // providerLockForConfiguration uses HCL provider declarations, not text
 // matches: comments and resource values cannot add a provider to a root lock.

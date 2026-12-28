@@ -54,7 +54,7 @@ _architectureV2NtfyLiveModules: [{
 		health: {kind: "http", path: "/v1/health", port: 80}, resources: {memoryLimit: "256m", memoryReservation: "64m"}
 	}]}
 	renderUnits: [{
-		id: "ntfy-live", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/ntfy-live/bundle/v2.json", version: "2.0.0", contractHash: "sha256:6fc300a89932443df39baf7a1c8a39e7120013516aec75aede10430475211fbc"
+		id: "ntfy-live", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/ntfy-live/bundle/v2.json", version: "2.0.0", contractHash: "sha256:a933cdf3907502a892292ed71577d62032d970a695ae5b5fd713eb9a599ceec2"
 		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: [], outputs: ["workloads/ntfy-live/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
 		serviceEndpoints: [{serviceRef: "automation-notifications", upstreamProtocol: "http", targetPort: 80, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "ntfy-live-http"}]
 	}, _architectureV2NtfyLiveStack.unit]

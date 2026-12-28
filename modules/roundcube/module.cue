@@ -138,10 +138,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-roundcube-runtime"
 	workloadRef:    "mail"
 	alternativeRef: "roundcube"
-	release:        "1.6.19-apache"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "roundcube"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["roundcube-mailbox-login"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["roundcube"] & {
+		displayName:              "Roundcube"
+		bundleKind:               "RoundcubeWorkloadBundle"
+		routeProtocols:           ["https"]
+		dataBinding:              "workload"
+		dataClasses:              ["personal"]
+		routeRequired:            true
+		allowAnyResources:        true
+		omitDescriptorComponents: true
+	}
 	route: {
 		serviceRef:        "mail"
 		targetPort:        80
@@ -162,10 +180,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/devices.conf", configRendererRef: "config/roundcube-devices-conf"},
 	]
 	backup: {
-		volumes: [
-			{componentRef: "roundcube", volumeRef: "database"},
-			{componentRef: "roundcube", volumeRef: "mailbox"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

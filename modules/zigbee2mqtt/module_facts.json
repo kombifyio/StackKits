@@ -17,8 +17,10 @@
       "type": "application",
       "required": false,
       "name": "zigbee2mqtt",
-      "image": "ghcr.io/koenkk/zigbee2mqtt",
-      "tag": "2.14.1",
+      "imageSource": {
+        "moduleRef": "stackkits-zigbee2mqtt-runtime",
+        "componentRef": "zigbee2mqtt"
+      },
       "networks": [
         "smart-home-internal"
       ],

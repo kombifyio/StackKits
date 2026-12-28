@@ -145,7 +145,7 @@ func NewModuleReader() *ModuleReader {
 
 // ReadModule reads a single module from the given directory (must contain module.cue).
 func (r *ModuleReader) ReadModule(modulePath string) (ModuleContract, error) {
-	return r.readModule(modulePath)
+	return r.ReadModuleWithOverlay(modulePath, nil)
 }
 
 type moduleFoundationCacheEntry struct {
@@ -419,9 +419,11 @@ func (r *ModuleReader) ReadAllModules(modulesDir string) ([]ModuleContract, erro
 	return contracts, nil
 }
 
-// readModule loads a single module's CUE and extracts its Contract.
-func (r *ModuleReader) readModule(modulePath string) (ModuleContract, error) {
+// ReadModuleWithOverlay resolves the same contract with proposed CUE sources
+// in memory. The compiled Foundation cache is keyed by files on disk only.
+func (r *ModuleReader) ReadModuleWithOverlay(modulePath string, overlay map[string]load.Source) (ModuleContract, error) {
 	cfg := cueLoadConfig(modulePath, modulePath)
+	cfg.Overlay = overlay
 
 	instances := load.Instances([]string{"."}, cfg)
 	if len(instances) == 0 {
@@ -433,7 +435,7 @@ func (r *ModuleReader) readModule(modulePath string) (ModuleContract, error) {
 		return ModuleContract{}, fmt.Errorf("failed to load CUE instance: %w", inst.Err)
 	}
 
-	if idx, foundationImp := findDirectModuleFoundationImport(cfg.ModuleRoot, inst); idx >= 0 {
+	if idx, foundationImp := findDirectModuleFoundationImport(cfg.ModuleRoot, inst); len(overlay) == 0 && idx >= 0 {
 		if fp, ok := moduleFoundationFingerprint(foundationImp, cfg.ModuleRoot); ok {
 			moduleFoundationMu.Lock()
 			defer moduleFoundationMu.Unlock()

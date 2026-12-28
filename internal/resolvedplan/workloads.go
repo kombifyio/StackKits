@@ -26,6 +26,9 @@ type resolvedWorkloadSelection struct {
 	nodeRefs                  []string
 	exclusiveNode             bool
 	bootstrapLevel            string
+	// setupLevel is the depth the setup graph resolved, with its provenance.
+	setupLevel       string
+	setupLevelSource string
 }
 
 func resolveWorkloadSelections(profile *profileView, spec *specView, catalog *indexedCatalog) (map[string]*resolvedWorkloadSelection, error) {

@@ -4,7 +4,7 @@ set -eu
 # Bundle the exact providers in internal/tofu/provider_manifest.json as an
 # unpacked filesystem mirror. PrepareProviderClosure authenticates both
 # upstream archives and every unpacked package before writing the release lock.
-LOCAL_PROVIDER_VERSION="2.5.3"
+LOCAL_PROVIDER_VERSION="2.9.1"
 DOCKER_PROVIDER_VERSION="4.6.0"
 COOLIFY_PROVIDER_VERSION="0.1.27"
 OUT_DIR="${OUT_DIR:-.dist-tools/opentofu-providers}"

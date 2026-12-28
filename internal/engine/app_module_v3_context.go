@@ -53,6 +53,8 @@ type AppModuleRenderContext struct {
 	// databases and caches by component. Every other component keeps its
 	// declaration.
 	CompanionImages map[string]AppModuleV3Image
+	// MemoryLimits are the plan's raised memory limits by component.
+	MemoryLimits map[string]string
 	// EnabledSettings are the owner-enabled workload settings (LAN rights,
 	// device passthrough, notify).
 	EnabledSettings map[string]bool

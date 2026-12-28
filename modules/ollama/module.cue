@@ -87,6 +87,7 @@ Contract: foundation.#ModuleContract & {
 
 // AppModuleV3 is the #AppModuleV3 declaration of private AI (Open WebUI and Ollama) (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
+	settings: foundation.OllamaAppSettings.fields
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-private-ai-runtime"]
 	let _pullModel = ["set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"", "ollama-model-pull"]
 	apiVersion:     "stackkit.app-module/v3"
@@ -96,7 +97,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "open-webui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: requiredSafetyInit: ["ollama-model-general", "ollama-model-coding", "ollama-model-vision"]
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		requiredSafetyInit: ["ollama-model-general", "ollama-model-coding", "ollama-model-vision"]
+		setupMode: "on-demand"
+		setupActionRefs: ["ollama-models"]
+	}
 	route: {
 		serviceRef:        "ai"
 		targetPort:        8080
@@ -113,9 +119,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"session-key": purpose:                "Session signing key of Open WebUI"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "open-webui", volumeRef: "data"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}

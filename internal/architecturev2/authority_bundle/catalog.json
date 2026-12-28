@@ -26178,7 +26178,7 @@
           "compatibleTargets": [
             "opentofu"
           ],
-          "contractHash": "sha256:0c5e57cd99c6b32617c4926f6e0a438479fc70ab1fca0b8e050f3e74aa41574f",
+          "contractHash": "sha256:0a8f517039bcfbec8c50982cb30d5250f7cb78f206642b94ec24d318e205804d",
           "id": "opentofu",
           "inputBindings": [
             {
@@ -26356,7 +26356,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:b3fded67526e3a1c31e7a8918a753cb4cce75b85d632a37411724f55ef96e4d1",
+          "contractHash": "sha256:56458478b10012339de86dadd4e03c26b7fdb5eae857cbd41ed8f88a411bcbef",
           "id": "terramate",
           "inputBindings": [
             {
@@ -27271,7 +27271,7 @@
           "compatibleTargets": [
             "opentofu"
           ],
-          "contractHash": "sha256:4d462b443a7007b96e78f11751ce0c44d963c5d13e3225be14fe71dd26f643ac",
+          "contractHash": "sha256:3669fa64d3e46736841c0672745db15bda55b27a223673983087a88c123764a8",
           "id": "opentofu",
           "inputBindings": [
             {
@@ -27380,7 +27380,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:fba48c5534e6727199ad7a82b3c9d93fb6de23d062ccc40276837f40ec412bee",
+          "contractHash": "sha256:8101710e0a6f0bcd304ee1abe8fe37bc9e1bc4faa45d64b5c3e6100399996603",
           "id": "terramate",
           "inputBindings": [
             {
@@ -28343,7 +28343,7 @@
           "compatibleTargets": [
             "opentofu"
           ],
-          "contractHash": "sha256:cd4b37d41842db0c3d00c054539cbf5e1ae000927b70fb84884b8af8a541ef1a",
+          "contractHash": "sha256:47df6028720984a38cf48fd40ec970ba0f46ad45dec0f9c226aae9e4bfad2f00",
           "id": "opentofu",
           "inputBindings": [
             {
@@ -28560,7 +28560,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:2b27f12fe4224afd48e0cf1d3d556ab476cc203158bb5df7f9160a14efa697e6",
+          "contractHash": "sha256:49ce29b7e861a862d7416cbadf0e80312dcc85eb4a81163e3e419d884c0fecfc",
           "id": "terramate",
           "inputBindings": [
             {
@@ -29494,7 +29494,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6de75290d792ae20da6d71b37bc5c3fa323e9904706aedd6862c0bd75f2459e9",
+          "contractHash": "sha256:659015eb392f45c78769857f9141048be619651c3c8bda2eeb41641fcb0e9482",
           "id": "immich-server",
           "inputBindings": [
             {
@@ -29561,7 +29561,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -29629,7 +29629,7 @@
             "immich-workload-bundle",
             "immich-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -30124,7 +30124,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f",
+          "contractHash": "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0",
           "id": "immich-server",
           "inputBindings": [
             {
@@ -30191,7 +30191,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -30220,7 +30220,7 @@
           "artifactRefs": [
             "immich-lite-workload-bundle"
           ],
-          "contractHash": "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f",
+          "contractHash": "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -30239,7 +30239,7 @@
           "artifactRefs": [
             "immich-lite-workload-bundle"
           ],
-          "contractHash": "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f",
+          "contractHash": "sha256:98ca2644607d9e2797f3262565c83082fad666ca3f606f5f4375cc47be757cc0",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -30259,7 +30259,7 @@
             "immich-lite-workload-bundle",
             "immich-lite-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -30770,7 +30770,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -30850,7 +30850,7 @@
             "ente-photos-workload-bundle",
             "ente-photos-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -31391,7 +31391,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -31463,7 +31463,7 @@
             "nextcloud-workload-bundle",
             "nextcloud-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -31872,7 +31872,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:a22c92debb423939bf42505b8834699b229391a0cadb8c3a1bc4482a961b2c93",
+          "contractHash": "sha256:360fbce4a24f1045598ea309309098dbe8c52d73afc3a9d1f51d9ea60aaa612f",
           "id": "cloudreve",
           "inputBindings": [
             {
@@ -31937,7 +31937,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -32001,7 +32001,7 @@
             "cloudreve-workload-bundle",
             "cloudreve-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -32296,7 +32296,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -32364,7 +32364,7 @@
             "opencloud-workload-bundle",
             "opencloud-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -32683,7 +32683,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -32753,7 +32753,7 @@
             "passbolt-workload-bundle",
             "passbolt-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -33106,7 +33106,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:1a3efad691130126e4bbb08adbff1fbaa1f693ab1181ab08d5b468aff1bd9aff",
+          "contractHash": "sha256:80367cf0fac5e7565fb17aecf26bdd35ead862f7fb7f699b5050adc11b903bf6",
           "id": "vaultwarden",
           "inputBindings": [
             {
@@ -33173,7 +33173,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -33241,7 +33241,7 @@
             "vaultwarden-workload-bundle",
             "vaultwarden-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -33669,7 +33669,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -33753,7 +33753,7 @@
             "private-ai-workload-bundle",
             "private-ai-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -34451,7 +34451,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -34523,7 +34523,7 @@
             "anythingllm-workload-bundle",
             "anythingllm-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -34997,7 +34997,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -35063,7 +35063,7 @@
             "comfyui-workload-bundle",
             "comfyui-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -35330,7 +35330,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:2642ab792a7504a2a723185d2b15d3ef552ec598e1a7c9ca322db8fd39f9c99e",
+          "contractHash": "sha256:31a99708650fcbe73ce611b4ad1c2f57453713c668c2986bbcac38a4235ded12",
           "id": "hermes",
           "inputBindings": [
             {
@@ -35396,7 +35396,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -35466,7 +35466,7 @@
             "hermes-workload-bundle",
             "hermes-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -35824,7 +35824,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -35888,7 +35888,7 @@
             "openhands-workload-bundle",
             "openhands-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -36229,7 +36229,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -36299,7 +36299,7 @@
             "paperclip-workload-bundle",
             "paperclip-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -36690,7 +36690,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -36758,7 +36758,7 @@
             "speechkit-workload-bundle",
             "speechkit-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -37110,7 +37110,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:01fa446a7349ea63d30c58a765c9a94e913a55d0e04a13d52ee8f5fb6e01b89d",
+          "contractHash": "sha256:6d51aa2f4be339ae77ef0c646c604a476bdd5f7a7acdd26377f671da993ee6bb",
           "id": "searxng",
           "inputBindings": [
             {
@@ -37168,7 +37168,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -37236,7 +37236,7 @@
             "searxng-workload-bundle",
             "searxng-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -37476,7 +37476,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f38ee59d1693016608198af8534946b241887ec1c8cef19ca6faed7ecf291260",
+          "contractHash": "sha256:ad3fb54dfe6b0821fa1d33c7c59e9e4a4ecdd0fa176a345364d49201c1656b52",
           "id": "tika",
           "inputBindings": [
             {
@@ -37532,7 +37532,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -37596,7 +37596,7 @@
             "tika-workload-bundle",
             "tika-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -37821,7 +37821,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:e1a5d72a2922ab1273d33bef31195721a2bd2c5e1311f376496ee4dd6d1c9d7f",
+          "contractHash": "sha256:8b45c91a930ed521d9188636a94a51e42a604c9314a0a66492c1bdba6e4193a6",
           "id": "docling",
           "inputBindings": [
             {
@@ -37877,7 +37877,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -37941,7 +37941,7 @@
             "docling-workload-bundle",
             "docling-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -38173,7 +38173,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:eb6836fd4d3b13b1816f1a681adbf61640008448be24244400a377f853133d95",
+          "contractHash": "sha256:04df38276cb3c5557e2ac72cfd2e2c4e78da56c7cc178c0131730327517eac44",
           "id": "litellm",
           "inputBindings": [
             {
@@ -38231,7 +38231,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -38299,7 +38299,7 @@
             "litellm-workload-bundle",
             "litellm-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -38541,7 +38541,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:a49014638e4528a7673e0c2268c8653b417ef0af29ecdadba92c9dcd758c5898",
+          "contractHash": "sha256:8d4f7451d997c2a305cc28e8c97a1c59414dc41b71ff91804aaf72f1239aaa54",
           "id": "qdrant",
           "inputBindings": [
             {
@@ -38606,7 +38606,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -38674,7 +38674,7 @@
             "qdrant-workload-bundle",
             "qdrant-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -38917,7 +38917,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:91430de555e07a2df848d5ab81fb85d1af41008f599662c23d68cc837291ddd9",
+          "contractHash": "sha256:e4c63c788e2a5cb0e1ded37e74a0491ebd96dbc552a6e6a9aadbae6ba75bf2bd",
           "id": "gitea",
           "inputBindings": [
             {
@@ -38983,7 +38983,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -39051,7 +39051,7 @@
             "gitea-workload-bundle",
             "gitea-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -39392,7 +39392,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -39462,7 +39462,7 @@
             "forgejo-workload-bundle",
             "forgejo-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -39739,7 +39739,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:338390cbc43830148aedaf85ce6a01c8c113bc2fa8de39c2bb6dbbeec146dd33",
+          "contractHash": "sha256:3903b6e3b3ad81032574846b31768dccacd5a5a7b1396f443464ad374ce8ef4a",
           "id": "paperless",
           "inputBindings": [
             {
@@ -39807,7 +39807,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -39879,7 +39879,7 @@
             "paperless-workload-bundle",
             "paperless-ngx-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -40250,7 +40250,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:e52e29d64a9efc3e642876514650437c0da694fad56d2934fd12569d55039177",
+          "contractHash": "sha256:b7a4823b4925a8c98720f644ace3031d71b87e1afc0429825d29c6e94c70f259",
           "id": "roundcube",
           "inputBindings": [
             {
@@ -41078,7 +41078,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -41159,7 +41159,7 @@
             "pterodactyl-workload-bundle",
             "pterodactyl-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -41804,7 +41804,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -41881,7 +41881,7 @@
             "calagopus-workload-bundle",
             "calagopus-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -42584,7 +42584,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -42659,7 +42659,7 @@
             "pelican-workload-bundle",
             "pelican-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -43090,7 +43090,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f73295025c0f1c638eedea36c02247f3663e506e0de3a73d120e7f8fe93e417c",
+          "contractHash": "sha256:4e5b55676325caf19b9d02296dfb866961d92206ab85c6ac7d007ffbb117785c",
           "id": "emby",
           "inputBindings": [
             {
@@ -43163,7 +43163,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -43229,7 +43229,7 @@
             "emby-workload-bundle",
             "emby-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -43466,7 +43466,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:1822b405ae7068bf29ba9d5c62bd7b75cc6eef4065610b11f95d911eafba7150",
+          "contractHash": "sha256:3692e0b3ca392cb7f3fdad2bec992b6dae6f735d317084b8c9d7b1d5c1da2e0e",
           "id": "navidrome",
           "inputBindings": [
             {
@@ -43539,7 +43539,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -43605,7 +43605,7 @@
             "navidrome-workload-bundle",
             "navidrome-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -43846,7 +43846,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:c9dede4af9fcd261018e2df176e7f3e586e8a6e6acc7076144a46d23fa63e2a4",
+          "contractHash": "sha256:0947b1e9f6ad457f335c1d069ca2b082682709f71c1938f9cc4f29bf543b088c",
           "id": "audiobookshelf",
           "inputBindings": [
             {
@@ -43919,7 +43919,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -43985,7 +43985,7 @@
             "audiobookshelf-workload-bundle",
             "audiobookshelf-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -44241,7 +44241,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:084ad6fb66a661f15acb9dc92a90007984897de0b55666692f68f2c58f58d81b",
+          "contractHash": "sha256:180306293add170258fe63f087ed33b12f4de34e9bc2336a9b876ebdfff8a5e7",
           "id": "esphome",
           "inputBindings": [
             {
@@ -44305,7 +44305,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -44369,7 +44369,7 @@
             "esphome-workload-bundle",
             "esphome-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -44598,7 +44598,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:bd9ae2ef7a2afddd43ee5a76bf12f6242c457fe77ab07a1df01fa1dae4f33566",
+          "contractHash": "sha256:817de838ca68bf647b221c4033d0a708734cc90a8f208b476fbd58ab6300e506",
           "id": "euro-office",
           "inputBindings": [
             {
@@ -44664,7 +44664,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -44732,7 +44732,7 @@
             "euro-office-workload-bundle",
             "euro-office-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -45108,7 +45108,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -45182,7 +45182,7 @@
             "mosquitto-workload-bundle",
             "mosquitto-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -45512,7 +45512,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -45586,7 +45586,7 @@
             "zigbee2mqtt-workload-bundle",
             "zigbee2mqtt-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -45834,7 +45834,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ae9a376446bcdd01baaa8f77617b485f769edd78b715b72cd582dfe7047a95ea",
+          "contractHash": "sha256:bf0974ecb0434362ce7b039c1d2e52abbeb556c15daaa76b2f460e8ff5dac038",
           "id": "immich-public-proxy",
           "inputBindings": [
             {
@@ -45891,7 +45891,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -45955,7 +45955,7 @@
             "immich-public-proxy-workload-bundle",
             "immich-public-proxy-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -46185,7 +46185,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:d3b9971d8c251f4fb1795df88613a57baac2cc5f10de52f973327c7b15f96b8e",
+          "contractHash": "sha256:597c963d24912c414555794ffed9e3122456a841f30ee79dd6bd1acce90e428a",
           "id": "immich-kiosk",
           "inputBindings": [
             {
@@ -46251,7 +46251,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -46319,7 +46319,7 @@
             "immich-kiosk-workload-bundle",
             "immich-kiosk-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -46563,7 +46563,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f9315100fbbd9fbbaa2636f3fd9d7bc8167923a80effacb3b51f3e25d5832bcf",
+          "contractHash": "sha256:6d3fff571e34c4ab8a07e6c06febabf8d940fb10462b65d3f5e75dc1d879de76",
           "id": "immich-power-tools",
           "inputBindings": [
             {
@@ -46630,7 +46630,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -46700,7 +46700,7 @@
             "immich-power-tools-workload-bundle",
             "immich-power-tools-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -46967,7 +46967,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:963d84ece656796bcd094c783b1b58df842f7c36ec2c03f54e21e290e8c1cbd1",
+          "contractHash": "sha256:f729badbb440520ca85d4a801efc9774e87e34d5c5a9dd8421a4aa348da9ced2",
           "id": "jellyfin",
           "inputBindings": [
             {
@@ -47040,7 +47040,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -47106,7 +47106,7 @@
             "jellyfin-workload-bundle",
             "jellyfin-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -47503,7 +47503,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -47575,7 +47575,7 @@
             "home-assistant-workload-bundle",
             "home-assistant-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -51525,7 +51525,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6fc300a89932443df39baf7a1c8a39e7120013516aec75aede10430475211fbc",
+          "contractHash": "sha256:a933cdf3907502a892292ed71577d62032d970a695ae5b5fd713eb9a599ceec2",
           "id": "ntfy-live",
           "inputBindings": [
             {
@@ -51581,7 +51581,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -51645,7 +51645,7 @@
             "ntfy-live-workload-bundle",
             "ntfy-live-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -51887,7 +51887,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f4bdb2c1989fcdb7082b36f79c5e7fb610660fddba69babcdc9660117fa5a297",
+          "contractHash": "sha256:7eca7e52ac2be519dfb6bad8575bc6f7c0e44de5f8ddcfd49791b548431dadf9",
           "id": "n8n",
           "inputBindings": [
             {
@@ -51953,7 +51953,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -52023,7 +52023,7 @@
             "n8n-workload-bundle",
             "n8n-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -52326,7 +52326,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:88587caf9eb536852cfa485435cc9923861a1e32425dcf5d099f784f775547ea",
+          "contractHash": "sha256:7368776f34344ec8e14174c435b93fdbd5288fe82246a35f0c008822bba9818e",
           "id": "activepieces",
           "inputBindings": [
             {
@@ -52393,7 +52393,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -52465,7 +52465,7 @@
             "activepieces-workload-bundle",
             "activepieces-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -52807,7 +52807,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:5ee4efad4eb0222d37e754b4155a742d9e994604db66360c560b16afe43085c9",
+          "contractHash": "sha256:fa4168b4daa867c03478d66138a068a3d37c89b39bfbd09bb402db0dd944991a",
           "id": "workbench-host",
           "inputBindings": [
             {
@@ -52870,7 +52870,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -52934,7 +52934,7 @@
             "workbench-host-workload-bundle",
             "workbench-host-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -53179,7 +53179,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:bc52554e53b5da0c476119f3b5337cdf5b48a004c27f6af144bb4cbbe2b53fb0",
+          "contractHash": "sha256:5cf4adacb7dde992ae3876758a56bb2e026fca9212b071bbf5adef419337cd07",
           "id": "opencode",
           "inputBindings": [
             {
@@ -53242,7 +53242,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -53306,7 +53306,7 @@
             "opencode-workload-bundle",
             "opencode-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -53637,7 +53637,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -53713,7 +53713,7 @@
             "woodpecker-workload-bundle",
             "woodpecker-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -54007,7 +54007,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:62953b47c3a03f752ba7bc9b9fb7e1473ab8d20b18ace3f724cc1dd08d374989",
+          "contractHash": "sha256:27bc0094aaed35fe93bd0d1e232f5cf954b8f696837f23b98bf7d5b662586431",
           "id": "forgejo-runner",
           "inputBindings": [
             {
@@ -54072,7 +54072,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -54140,7 +54140,7 @@
             "forgejo-runner-workload-bundle",
             "forgejo-runner-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -54443,7 +54443,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -54507,7 +54507,7 @@
             "redroid-workload-bundle",
             "redroid-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -54747,7 +54747,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:0abacc2ef9089e9479062234c03a525121bf3394907269eb899d093841ccbeb8",
+          "contractHash": "sha256:1bc34500620bb1fa3fc76b10a95a8a4b15a372ccfe4c85685a6d238e45d97af6",
           "id": "dockur-windows",
           "inputBindings": [
             {
@@ -54803,7 +54803,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -54867,7 +54867,7 @@
             "dockur-windows-workload-bundle",
             "dockur-windows-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -55108,7 +55108,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ecb75b24c0445883ea0be803a7d267e15933bf564c1a8e3ab0a01005db260d00",
+          "contractHash": "sha256:46d9fe12c37495a6d27f34683262fb5c76a92e94c198e72c4cedd39d1229b664",
           "id": "browserless",
           "inputBindings": [
             {
@@ -55166,7 +55166,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -55234,7 +55234,7 @@
             "browserless-workload-bundle",
             "browserless-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -55447,7 +55447,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:404d941300683ffe59c4738bb44424b74e7aedb1220e0c7b5f9f87b840e53104",
+          "contractHash": "sha256:32cb6e55cec84d771235c72e9627fdbcc805f22269792baf7794523543629cd2",
           "id": "wiki",
           "inputBindings": [
             {
@@ -55515,7 +55515,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -55589,7 +55589,7 @@
             "wiki-workload-bundle",
             "wiki-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56009,7 +56009,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -56083,7 +56083,7 @@
             "adguard-home-workload-bundle",
             "adguard-home-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56316,7 +56316,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:13f665d79cfb260345f0ab03d2fec9688a89c752d1b8794b7ae74e14f78709f6",
+          "contractHash": "sha256:86d6c68d80551ced846a097f7c37dbf138a042edbf8f9d99e2244f7e7b7a7b47",
           "id": "openhab",
           "inputBindings": [
             {
@@ -56379,7 +56379,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -56408,7 +56408,7 @@
           "artifactRefs": [
             "openhab-workload-bundle"
           ],
-          "contractHash": "sha256:24ea84847e7a11c4dd03d553a8bd269498791b469eb5d1c5e43ba88c58cc8296",
+          "contractHash": "sha256:12f084b56b962b647a2868691eb98843a4592790e08160876b45a83648c09dd5",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56425,7 +56425,7 @@
           "artifactRefs": [
             "openhab-workload-bundle"
           ],
-          "contractHash": "sha256:80d044dae6f8f90ead4918d6761ffbc1ba3d42328156cd9282228b73fd41001d",
+          "contractHash": "sha256:5016880fe37920da73ef8912b154040eed8d180c78c732ceab21e210dabcddd0",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56443,7 +56443,7 @@
             "openhab-workload-bundle",
             "openhab-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56660,7 +56660,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:936ef7f49e88f4d2d26d28c5bfd75ef3121796176980750396754e902bb9b105",
+          "contractHash": "sha256:14c86c4370a9124f3a215344cd2234153a10e94956f1ec40c8479df47ac111e2",
           "id": "snappymail",
           "inputBindings": [
             {
@@ -56723,7 +56723,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -56752,7 +56752,7 @@
           "artifactRefs": [
             "snappymail-workload-bundle"
           ],
-          "contractHash": "sha256:45f1d4de2d081f579816b43a1b2b30cd420a312815d44cff30b25977a67e42b6",
+          "contractHash": "sha256:61cd8e44f764375f48cf6842ff0529c4005c2e02aab1402f523178727aae8e1e",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56769,7 +56769,7 @@
           "artifactRefs": [
             "snappymail-workload-bundle"
           ],
-          "contractHash": "sha256:321bdb07d7338d689eb28d986b65ca5cf7df609893648ac064d5b9cbc553dbaa",
+          "contractHash": "sha256:afb9080b7dfcf470708621c8e906fe71455e3018292e3b878a9037b71123a4e7",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56787,7 +56787,7 @@
             "snappymail-workload-bundle",
             "snappymail-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56996,7 +56996,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:5b42880a68a0ab3d642b4e6685cf611acbbbb2fc47640ef59c6e18974c375078",
+          "contractHash": "sha256:f25701f8b942575680cf6f4c9e40dedbe62366eb06865a0bc30d4adc7ef3d5d1",
           "id": "papra",
           "inputBindings": [
             {
@@ -57061,7 +57061,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -57090,7 +57090,7 @@
           "artifactRefs": [
             "papra-workload-bundle"
           ],
-          "contractHash": "sha256:d84a243478ab6932415166ca6fb8cd103efb9d932c57008d54b79c122b769fef",
+          "contractHash": "sha256:9783d04bbaa716f243425455123d81b170f39914bf3ccdbb8fda81b7b9335057",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57109,7 +57109,7 @@
           "artifactRefs": [
             "papra-workload-bundle"
           ],
-          "contractHash": "sha256:73577a80809a4327b454a3959fa98350215b7e066871407a8f69e5fe4dd60160",
+          "contractHash": "sha256:1da86532af775ffc9dc9fe84143ea0dc22250fd69fbae7788c0db2da447d37c8",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57129,7 +57129,7 @@
             "papra-workload-bundle",
             "papra-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57347,7 +57347,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ec15f34689579da3755b57be69e0d4a828b9bdc860496072a073a1350d3c9666",
+          "contractHash": "sha256:4086c482a889349fae35d9e12885b4a070c816b9cba67e09b3b2e95df5f3d1a5",
           "id": "dokuwiki",
           "inputBindings": [
             {
@@ -57411,7 +57411,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -57440,7 +57440,7 @@
           "artifactRefs": [
             "dokuwiki-workload-bundle"
           ],
-          "contractHash": "sha256:43e340f503430752fe77a029c5f0ed45e2df2aa3f114d4d545e1e3974011f292",
+          "contractHash": "sha256:2afb1b7d52b05a3504e9871adf9e0094f43095e4e54c15fab1cfb0550eff6cd7",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57457,7 +57457,7 @@
           "artifactRefs": [
             "dokuwiki-workload-bundle"
           ],
-          "contractHash": "sha256:0349d45d0f3111b93190a8b43dabf37b3aee5435b7f721483fe57fe9cf7e0d79",
+          "contractHash": "sha256:955fb12303129737fbb32be86fd8c72c0345488af77a62d0c61a57d51794296f",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57475,7 +57475,7 @@
             "dokuwiki-workload-bundle",
             "dokuwiki-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57680,7 +57680,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:e158a95da40232cf464664ac623a0cb9ce2032fcb8bdfe6845ebb4b03663fe79",
+          "contractHash": "sha256:ef4c7cc0df67f39984020d4264926256adeab552b62025b7b67156215070691e",
           "id": "pihole",
           "inputBindings": [
             {
@@ -57746,7 +57746,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate-stack",
           "inputBindings": [],
           "kind": "terramate",
@@ -57775,7 +57775,7 @@
           "artifactRefs": [
             "pihole-workload-bundle"
           ],
-          "contractHash": "sha256:f6a20c061978a3035194820289a0e41b82c3a67e97cd8d6a5b7bba11e3523344",
+          "contractHash": "sha256:805af9eac3ffe948c26980a14512e74a8c7d1f5a672f3e4eabcb9fa43d7f3288",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57795,7 +57795,7 @@
           "artifactRefs": [
             "pihole-workload-bundle"
           ],
-          "contractHash": "sha256:f4b67123a7ac34e595430987178755c9512fffb603f7d02d1d9f7a92fe03d792",
+          "contractHash": "sha256:ec07904611fc9cc75afda0a139c1fa7051c99fc9da58995f62925171c437c30a",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57816,7 +57816,7 @@
             "pihole-workload-bundle",
             "pihole-terramate-stack"
           ],
-          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "contractHash": "sha256:1050b9fe63492977fe3299de7e836f5511f387f5d1ffb5b4b781d26cfe3d0cce",
           "id": "terramate",
           "planInputRefs": [],
           "publicInputRefs": [

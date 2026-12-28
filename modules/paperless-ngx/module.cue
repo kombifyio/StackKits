@@ -235,10 +235,29 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-paperless-runtime"
 	workloadRef:    "documents"
 	alternativeRef: "paperless-ngx"
-	release:        "3.1.3"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "paperless"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: {
+		minFunctionalLevel: "clean"
+		setupMode:          "on-demand"
+		setupActionRefs: ["paperless-owner-login"]
+	}
+	capabilities: {
+		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
+		provided: []
+	}
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["paperless"] & {
+		displayName:       "Paperless-ngx"
+		bundleKind:        "PaperlessWorkloadBundle"
+		artifactRef:       "paperless-workload-bundle"
+		expectedStatuses:  [200, 302]
+		routeProtocols:    ["https"]
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routeRequired:     true
+		allowAnyResources: true
+	}
 	route: {
 		serviceRef:        "documents"
 		targetPort:        8000
@@ -254,12 +273,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"session-key": purpose: "Custody secret slot session-key for paperless-ngx"
 	}
 	backup: {
-		volumes: [
-			{componentRef: "paperless", volumeRef: "data"},
-			{componentRef: "paperless", volumeRef: "media"},
-			{componentRef: "paperless", volumeRef: "consume"},
-			{componentRef: "paperless-postgres", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -272,6 +285,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["paperless"]
+			// s6 init-env-file keeps trailing newlines. Write raw values without one.
+			nativeSecretReader: "file-suffix"
 			dependsOn: ["paperless-postgres", "paperless-valkey"]
 			environmentFromRoute: {
 				PAPERLESS_URL: "https-base-url"
@@ -320,6 +335,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["paperless-postgres"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				POSTGRES_DB: "paperless"
 				POSTGRES_USER: "paperless"

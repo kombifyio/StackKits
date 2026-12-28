@@ -307,7 +307,9 @@ func (a *App) addDocs(server *mcp.Server) {
 }
 
 func (a *App) addLocal(server *mcp.Server) {
+	mcp.AddTool(server, mcpTool("stackkit_blueprint_profile", "List released profiles or return a portable StackBlueprint for a profile, optional workloads and setup level. Read-only.", true, false, true), a.blueprintProfile)
 	mcp.AddTool(server, mcpTool("stackkit_blueprint_export", "Export portable application choices and setup preferences from the desired StackSpec as a StackBlueprint. Read-only.", true, false, true), a.blueprintExport)
+	mcp.AddTool(server, mcpTool("stackkit_blueprint_preview", "Use to see what a StackBlueprint and a local DeploymentBinding would change here: status and repairs per choice, the comparison with the accepted version and local changes, access effects, exact StackSpec changes, plan hash and approval digest. Writes nothing.", true, false, true), a.blueprintPreview)
 	mcp.AddTool(server, mcpTool("stackkit_validate_spec", "Use to check a stack-spec.yaml for errors before planning. Changes nothing.", true, false, true), a.validateSpec)
 	mcp.AddTool(server, mcpTool("stackkit_generate_preview", "Use to see whether generation would work, before generating. Writes no files.", true, false, true), a.generatePreview)
 	mcp.AddTool(server, mcpTool("stackkit_compat_check", "Use to get the commands that check whether this host can run a kit. Returns the plan; runs nothing.", true, false, true), a.compatCheck)

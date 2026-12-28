@@ -1,12 +1,83 @@
 package engine
 
 import (
+	"path"
 	"reflect"
 	"slices"
 	"strings"
 )
 
+// validateAppModuleVolumes checks the decoded projection before Compose can
+// alias two different owners or a snapshot can silently omit their data.
+func validateAppModuleVolumes(module AppModuleV3, fieldPath string) error {
+	owners := make(map[AppModuleV3VolumeSource]AppModuleV3Volume)
+	names := make(map[string]AppModuleV3VolumeSource)
+	var expected []AppModuleV3VolumeSource
+	for _, component := range module.Components {
+		field := fieldPath + ".components." + component.ID + ".volumes"
+		ids, targets := map[string]bool{}, map[string]bool{}
+		for _, volume := range component.Volumes {
+			if !path.IsAbs(volume.Target) || path.Clean(volume.Target) != volume.Target || strings.ContainsAny(volume.Target, ":$\x00\r\n") {
+				return fail(ErrInvalidModule, field, "volume %q requires a literal, canonical mount target", volume.ID)
+			}
+			if ids[volume.ID] || targets[volume.Target] {
+				return fail(ErrInvalidModule, field, "duplicate volume ID or mount target %q at %q", volume.ID, volume.Target)
+			}
+			ids[volume.ID], targets[volume.Target] = true, true
+			source := volume.source(component.ID)
+			name := source.composeName()
+			if other, ok := names[name]; ok && other != source {
+				return fail(ErrInvalidModule, field, "different volume owners resolve to Compose volume %q", name)
+			}
+			names[name] = source
+			if volume.SharedFrom != nil {
+				continue
+			}
+			owners[source] = volume
+			if volume.Backup {
+				if volume.Class != "persistent" {
+					return fail(ErrInvalidModule, field, "only persistent volumes may be backed up")
+				}
+				expected = append(expected, source)
+			}
+		}
+	}
+	for _, component := range module.Components {
+		for _, volume := range component.Volumes {
+			if volume.SharedFrom == nil {
+				continue
+			}
+			owner, ok := owners[*volume.SharedFrom]
+			// The two admitted Home Assistant helpers get their socket
+			// mounts on the entry component only when enabled at render time.
+			if !ok && module.ModuleRef == "stackkits-home-assistant-runtime" &&
+				volume.SharedFrom.ComponentRef == module.EntryComponent &&
+				(volume.SharedFrom.VolumeRef == HomeAssistantLANDiscoverySocketVolumeID ||
+					volume.SharedFrom.VolumeRef == HomeAssistantHomeKitSocketVolumeID) {
+				continue
+			}
+			if !ok || owner.Class != volume.Class || owner.Backup != volume.Backup {
+				return fail(ErrInvalidModule, fieldPath+".components."+component.ID+".volumes", "shared mount %q must match its owner's storage class and backup policy", volume.ID)
+			}
+		}
+	}
+	var actual []AppModuleV3VolumeSource
+	if module.Backup != nil {
+		actual = module.Backup.Volumes
+	}
+	if !slices.Equal(actual, expected) {
+		return fail(ErrInvalidModule, fieldPath+".backup.volumes", "must list each backed volume once in component declaration order")
+	}
+	if len(expected) > 0 && (module.Backup.HookRef == "" || module.Backup.ProbeRef == "") {
+		return fail(ErrInvalidModule, fieldPath+".backup", "backed volumes require a registered snapshot hook and probe")
+	}
+	return nil
+}
+
 func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Component, path string) error {
+	if err := validateNativeSecretReader(component, path); err != nil {
+		return err
+	}
 	for _, slot := range component.SecretEnvironment {
 		if _, ok := module.Secrets[slot]; !ok {
 			return fail(ErrInvalidModule, path+".secretEnvironment", "references undeclared secret slot %q", slot)
@@ -84,14 +155,11 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 		{TraitAccelerator, traits.Accelerator != nil || len(traits.AcceleratorProfiles) != 0},
 		{TraitSandboxRuntime, traits.SandboxRuntime != nil},
 		{TraitHostKernelCapabilities, len(traits.HostKernelCapabilities) != 0},
-		{TraitPeerNetworks, len(traits.PeerNetworks) != 0},
 		{TraitBundledPlugin, traits.BundledPlugin != nil},
 		{TraitACMETLSALPN, traits.ACMETLSALPNPort != 0},
 		{TraitRouteHostLoopback, traits.RouteHostLoopback},
 		{TraitDockerLifecycleOwner, traits.DockerLifecycleOwner},
 		{TraitOwnHostSSH, traits.OwnHostSSH},
-		{TraitStopSignal, component.StopSignal != ""},
-		{TraitInit, component.Init != nil && *component.Init},
 	}
 	for _, check := range checks {
 		if check.declared && !TraitAdmitted(check.trait, module.ModuleRef, component.ID) {
@@ -176,6 +244,75 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 		return fail(ErrInvalidModule, path+".networks", "a component joins at least one project network")
 	}
 	return nil
+}
+
+func validateNativeSecretReader(c AppModuleV3Component, path string) error {
+	if c.NativeSecretReader == "" {
+		return nil
+	}
+	field := path + ".nativeSecretReader"
+	if c.NativeSecretReader != NativeSecretFileSuffix && c.NativeSecretReader != NativeSecretEnvFile {
+		return fail(ErrInvalidModule, field, "unknown file-based secret reader")
+	}
+	if len(c.SecretEnvironment) == 0 {
+		return fail(ErrInvalidModule, field, "a file reader requires a secret environment binding")
+	}
+	// A setting or companion can introduce either the file input or the
+	// conflicting variable. Validate both directions before selection.
+	check := func(inputs map[string]string, source *AppModuleV3SettingVariant) error {
+		for name := range inputs {
+			variable := c.NativeSecretReader.FileVariable(name)
+			if nativeFileVariableBound(c, variable, source) {
+				return fail(ErrInvalidModule, field, "file variable %s is already bound", variable)
+			}
+		}
+		return nil
+	}
+	if err := check(c.SecretEnvironment, nil); err != nil {
+		return err
+	}
+	for _, peer := range c.Companions {
+		if err := check(peer.SecretEnvironment, nil); err != nil {
+			return err
+		}
+	}
+	for i := range c.SettingVariants {
+		v := &c.SettingVariants[i]
+		if err := check(v.SecretEnvironment, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func nativeFileVariableBound(c AppModuleV3Component, name string, source *AppModuleV3SettingVariant) bool {
+	_, literal := c.Environment[name]
+	_, slot := c.SecretEnvironment[name]
+	_, owner := c.OwnerEnvironment[name]
+	_, route := c.EnvironmentFromRoute[name]
+	if literal || slot || owner || route || slices.Contains(c.SettingEnvironment, name) ||
+		slices.Contains(c.RestoreActivationEnvironment, name) {
+		return true
+	}
+	for _, peer := range c.Companions {
+		_, literal := peer.Environment[name]
+		_, slot := peer.SecretEnvironment[name]
+		if literal || slot {
+			return true
+		}
+	}
+	for i := range c.SettingVariants {
+		v := &c.SettingVariants[i]
+		if source != nil && v != source && v.SettingRef == source.SettingRef {
+			continue // Two alternatives of one setting cannot be selected together.
+		}
+		_, literal := v.Environment[name]
+		_, slot := v.SecretEnvironment[name]
+		if literal || slot || v.ValueEnvironment == name {
+			return true
+		}
+	}
+	return false
 }
 
 func validateAppModuleV3SettingVariants(module AppModuleV3, component AppModuleV3Component, path string) error {

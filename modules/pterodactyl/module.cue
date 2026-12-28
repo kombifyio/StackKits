@@ -254,8 +254,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "pterodactyl"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["pterodactyl"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: requiredSafetyInit: ["panel-bootstrap"]
+	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
+	lifecycle: {
+		requiredSafetyInit: ["panel-bootstrap"]
+		setupMode: "on-demand"
+		setupActionRefs: ["pterodactyl-game-server-setup"]
+	}
 	route: {
 		serviceRef:        "game"
 		targetPort:        80
@@ -288,11 +294,6 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	]
 	configFiles: [for ref in ["panel", "panel-bootstrap"] for file in _files {componentRef: ref, file}]
 	backup: {
-		volumes: [
-			{componentRef: "wings", volumeRef: "data"},
-			{componentRef: "panel", volumeRef: "var"},
-			{componentRef: "panel-database", volumeRef: "database"},
-		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -450,6 +451,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "database"
 			lifecycle: "daemon"
 			image:     _images["panel-database"]
+			// The database entrypoint reads credentials with file_env.
+			nativeSecretReader: "file-suffix"
 			environment: {
 				MARIADB_DATABASE: "panel"
 				MARIADB_USER:     "pterodactyl"

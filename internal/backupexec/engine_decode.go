@@ -95,9 +95,9 @@ type snapshotJSONRow struct {
 	} `json:"stats"`
 	RootEntry struct {
 		Summary *struct {
-			Size  int64 `json:"size"`
-			Files int64 `json:"files"`
-			Dirs  int64 `json:"dirs"`
+			Size  *int64 `json:"size"`
+			Files int64  `json:"files"`
+			Dirs  int64  `json:"dirs"`
 		} `json:"summ"`
 	} `json:"rootEntry"`
 	// Incomplete is Kopia's reason why a snapshot does not hold its whole source.
@@ -113,13 +113,17 @@ func (row snapshotJSONRow) snapshot() (Snapshot, error) {
 	}
 	totalSize := row.Stats.TotalSize
 	var restored *RestoredSize
-	if summary := row.RootEntry.Summary; summary != nil {
-		if totalSize == 0 {
-			totalSize = summary.Size
+	if summary := row.RootEntry.Summary; summary != nil && summary.Size != nil {
+		// Kopia 0.18.2 includes cached symlink targets in list statistics
+		// but omits statistics on create. Both commands return the same
+		// manifest size, including zero. The signed receipt needs that value.
+		totalSize = *summary.Size
+		if summary.Files >= 0 && summary.Dirs >= 0 {
+			restored = &RestoredSize{Bytes: totalSize, Entries: summary.Files + summary.Dirs}
 		}
-		if summary.Size >= 0 && summary.Files >= 0 && summary.Dirs >= 0 {
-			restored = &RestoredSize{Bytes: summary.Size, Entries: summary.Files + summary.Dirs}
-		}
+	}
+	if totalSize < 0 || row.Stats.TotalSize < 0 {
+		return Snapshot{}, errors.New("snapshot has a negative size")
 	}
 	return Snapshot{
 		ID:          row.ID,

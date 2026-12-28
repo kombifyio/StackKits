@@ -141,8 +141,8 @@ var classProfiles = map[Class]classProfile{
 	ClassPortConflict: {
 		retryable: true,
 		remediation: []string{
-			"A required host port is already bound by another process.",
-			"Stop the conflicting listener or change the published port, then retry.",
+			"A required host port is reserved or its availability could not be verified.",
+			"Keep the existing service running. Verify its ownership or choose a supported free port, then review the plan before retrying.",
 		},
 	},
 	ClassDependencyUnhealthy: {
