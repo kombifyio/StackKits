@@ -16,7 +16,8 @@ const (
 	// ComposePayloadLocalProviderVersion is the exact hashicorp/local release
 	// every wrapper root pins, so offline packaging can mirror one provider.
 	ComposePayloadLocalProviderVersion = engine.ComposePayloadLocalProviderVersion
-	// ComposePayloadOpenTofuRequiredVersion admits the supported 1.12 line.
+	// ComposePayloadOpenTofuRequiredVersion is the fixed root language line; see
+	// engine.ComposePayloadOpenTofuRequiredVersion.
 	ComposePayloadOpenTofuRequiredVersion = engine.ComposePayloadOpenTofuRequiredVersion
 	// ComposePayloadWaitTimeoutSeconds bounds `docker compose up --wait`.
 	ComposePayloadWaitTimeoutSeconds = engine.ComposePayloadWaitTimeoutSeconds

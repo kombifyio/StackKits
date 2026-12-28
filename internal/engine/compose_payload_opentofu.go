@@ -25,7 +25,12 @@ const (
 	// ComposePayloadLocalProviderVersion is the exact hashicorp/local release
 	// every wrapper root pins, so offline packaging can mirror one provider.
 	ComposePayloadLocalProviderVersion = "2.9.1"
-	// ComposePayloadOpenTofuRequiredVersion admits the supported 1.12 line.
+	// ComposePayloadOpenTofuRequiredVersion names the line the root language was
+	// written for. OpenTofu 1.12 and later read required_version only in .tofu
+	// files, so this main.tf line does not select the program: every release
+	// runs its roots with the OpenTofu packaged beside it
+	// (tofu.PinnedOpenTofuVersion). It stays fixed so that a new bundled
+	// OpenTofu does not change the root of an existing home.
 	ComposePayloadOpenTofuRequiredVersion = "~> 1.12.0"
 	// ComposePayloadWaitTimeoutSeconds bounds `docker compose up --wait`.
 	ComposePayloadWaitTimeoutSeconds = 600

@@ -903,6 +903,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.26 (2026-12-28)
+
+### Added
+
+* **release:** bundle OpenTofu 1.13.13, docker provider 4.7.0 and coolify provider 0.1.42 (platform-mdvdmr)
+
+### Fixed
+
+* **advanced:** a change set can remove an app that leaves its Terramate root behind
+* **checks:** read Homelab SSH controls from the host validator and restore Go formatting
+
 ## 0.72.25 (2026-12-28)
 
 ### Fixed

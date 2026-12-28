@@ -80,43 +80,58 @@ func applicationDataDeleted(workspace, workload, node string, volumes []string) 
 		if path.Dir(entry.Path) != directory || !entry.Info.Mode().IsRegular() {
 			return false, errors.New("invalid application removal evidence path")
 		}
-		raw, _, err := tx.ReadStableBounded(entry.Path, 1<<20)
+		evidence, err := readTerminalRemoval(tx, entry.Path)
 		if err != nil {
 			return false, err
 		}
-		evidence, err := workloadremoval.ParseEvidence(raw)
-		if err != nil || path.Base(entry.Path) != strings.TrimPrefix(evidence.EvidenceDigest, "sha256:")+".json" {
-			return false, errors.New("invalid application removal evidence")
-		}
-		a := evidence.Authority
-		if a.WorkloadRef != workload || a.DataDisposition != workloadremoval.DataDispositionDelete ||
-			a.AppliedRequestDigest != last.RequestDigest() || a.PlanHash != last.Binding.PlanHash ||
-			a.SiteRef != local.SiteRef || a.NodeRef != node || a.ExecutionChannelRef != local.ChannelRef {
+		if evidence.Authority.WorkloadRef != workload || evidence.Authority.DataDisposition != workloadremoval.DataDispositionDelete ||
+			!removesLastApply(evidence, last, local) {
 			continue
 		}
-		requested, err := time.Parse(time.RFC3339Nano, a.RequestedAt)
-		if err != nil || !requested.After(last.AppliedAt) {
-			continue
-		}
-		if !slices.ContainsFunc(last.Workloads, func(w architecturev2.AppliedWorkloadIdentity) bool {
-			return w.WorkloadRef == workload && w.InstanceRef == a.InstanceRef && w.RequirementID == a.RequirementID &&
-				w.RuntimeOwnerRef == a.RuntimeOwnerRef && slices.ContainsFunc(w.Placements, func(p architecturev2.AppliedWorkloadPlacement) bool {
-				return p.NodeRef == node && p.SiteRef == local.SiteRef && (p.ExecutionChannelRef == "" || p.ExecutionChannelRef == local.ChannelRef)
-			})
-		}) {
-			continue
-		}
-		payload, err := evidence.AuthorizationBytes()
-		if err != nil {
-			return false, err
-		}
-		err = localevidence.VerifyLocalLifecycleMutation(workspace, payload, localevidence.OwnerLifecycleMutationSignature{
-			OwnerRef: a.Authorization.OwnerRef, KeyID: a.Authorization.KeyID, Value: a.Authorization.Value,
-		})
-		if err != nil {
+		if err := verifyLocalRemovalAuthorization(workspace, evidence); err != nil {
 			return false, err
 		}
 		return true, nil
 	}
 	return false, nil
+}
+
+func readTerminalRemoval(tx *confinedfs.Transaction, file string) (workloadremoval.Evidence, error) {
+	raw, _, err := tx.ReadStableBounded(file, 1<<20)
+	if err != nil {
+		return workloadremoval.Evidence{}, err
+	}
+	evidence, err := workloadremoval.ParseEvidence(raw)
+	if err != nil || path.Base(file) != strings.TrimPrefix(evidence.EvidenceDigest, "sha256:")+".json" {
+		return workloadremoval.Evidence{}, errors.New("invalid application removal evidence")
+	}
+	return evidence, nil
+}
+
+// removesLastApply reports whether the evidence removed the exact placement of
+// the newest Apply that ran its workload here. A later Apply, for example a
+// rollback or a new installation, ends the validity of older evidence.
+func removesLastApply(evidence workloadremoval.Evidence, last architecturev2.RetainedApplyRecord, local localevidence.LocalBinding) bool {
+	a := evidence.Authority
+	requested, err := time.Parse(time.RFC3339Nano, a.RequestedAt)
+	return err == nil && requested.After(last.AppliedAt) &&
+		a.AppliedRequestDigest == last.RequestDigest() && a.PlanHash == last.Binding.PlanHash &&
+		a.SiteRef == local.SiteRef && a.NodeRef == local.NodeRef && a.ExecutionChannelRef == local.ChannelRef &&
+		slices.ContainsFunc(last.Workloads, func(w architecturev2.AppliedWorkloadIdentity) bool {
+			return w.WorkloadRef == a.WorkloadRef && w.InstanceRef == a.InstanceRef && w.RequirementID == a.RequirementID &&
+				w.RuntimeOwnerRef == a.RuntimeOwnerRef && slices.ContainsFunc(w.Placements, func(p architecturev2.AppliedWorkloadPlacement) bool {
+				return p.NodeRef == local.NodeRef && p.SiteRef == local.SiteRef && (p.ExecutionChannelRef == "" || p.ExecutionChannelRef == local.ChannelRef)
+			})
+		})
+}
+
+func verifyLocalRemovalAuthorization(workspace string, evidence workloadremoval.Evidence) error {
+	payload, err := evidence.AuthorizationBytes()
+	if err != nil {
+		return err
+	}
+	signature := evidence.Authority.Authorization
+	return localevidence.VerifyLocalLifecycleMutation(workspace, payload, localevidence.OwnerLifecycleMutationSignature{
+		OwnerRef: signature.OwnerRef, KeyID: signature.KeyID, Value: signature.Value,
+	})
 }

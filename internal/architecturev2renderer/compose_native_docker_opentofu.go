@@ -29,7 +29,7 @@ import (
 const (
 	// NativeDockerProviderVersion is the exact kreuzwerker/docker release
 	// every native root pins; offline packaging mirrors exactly this one.
-	NativeDockerProviderVersion = "4.6.0"
+	NativeDockerProviderVersion = "4.7.0"
 	// NativeDockerWaitTimeoutSeconds bounds the provider's health wait, like
 	// the wrapper's `docker compose up --wait-timeout`.
 	NativeDockerWaitTimeoutSeconds = 600
@@ -41,7 +41,7 @@ const (
 	// nativeDockerStopGraceSeconds matches Compose's default stop timeout.
 	nativeDockerStopGraceSeconds = 10
 	// NativeDockerParityGapOOMScoreAdj names the governed OOM bias the
-	// provider cannot express (no oom_score_adj attribute in 4.6.0).
+	// provider cannot express (no oom_score_adj attribute in 4.7.0).
 	NativeDockerParityGapOOMScoreAdj = "oom_score_adj"
 )
 
@@ -61,6 +61,11 @@ type NativeDockerSpec struct {
 	// which lacked the Compose service aliases. Only Advanced restore uses
 	// it, to recognise a checkpoint root the pilot release rendered.
 	PilotNetworkAliases bool
+	// ProviderVersion is the exact kreuzwerker/docker release the root pins.
+	// Generation and Apply leave it empty, which pins
+	// NativeDockerProviderVersion; rollback names the version of the verified
+	// provider set the checkpoint's release shipped.
+	ProviderVersion string
 }
 
 // NativeDockerSecretBinding maps one container variable to the private .env
@@ -127,11 +132,12 @@ type NativeDockerRoot struct {
 }
 
 var (
-	nativeSecretReferencePattern = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]{0,127}):\?required\}$`)
-	nativeSecretVariablePattern  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,127}$`)
-	nativeIdentifierPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	nativeBindSourcePattern      = regexp.MustCompile(`^\./[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
-	nativeLoopbackPortPattern    = regexp.MustCompile(`^127\.0\.0\.1::([0-9]{1,5})$`)
+	nativeDockerProviderVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	nativeSecretReferencePattern       = regexp.MustCompile(`^\$\{([A-Z][A-Z0-9_]{0,127}):\?required\}$`)
+	nativeSecretVariablePattern        = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,127}$`)
+	nativeIdentifierPattern            = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	nativeBindSourcePattern            = regexp.MustCompile(`^\./[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+	nativeLoopbackPortPattern          = regexp.MustCompile(`^127\.0\.0\.1::([0-9]{1,5})$`)
 	// A LAN listener or a published mail port: the same port on every host
 	// address, as the Compose renderer emits it.
 	nativeListenerPortPattern = regexp.MustCompile(`^([0-9]{1,5}):([0-9]{1,5})/(tcp|udp)$`)
@@ -196,12 +202,19 @@ func RenderNativeDockerOpenTofu(spec NativeDockerSpec) (NativeDockerRoot, error)
 		return NativeDockerRoot{}, fail(ErrRendererFailure, path+".compose.name", "Compose project differs from the workload project")
 	}
 
+	providerVersion := spec.ProviderVersion
+	if providerVersion == "" {
+		providerVersion = NativeDockerProviderVersion
+	}
+	if !nativeDockerProviderVersionPattern.MatchString(providerVersion) {
+		return NativeDockerRoot{}, fail(ErrRendererFailure, path+".providerVersion", "must be an exact semantic version")
+	}
 	file := hclwrite.NewEmptyFile()
 	render.body = file.Body()
 	terraform := render.body.AppendNewBlock("terraform", nil).Body()
 	terraform.SetAttributeValue("required_version", cty.StringVal(ComposePayloadOpenTofuRequiredVersion))
 	terraform.AppendNewBlock("required_providers", nil).Body().SetAttributeValue("docker", cty.ObjectVal(map[string]cty.Value{
-		"source": cty.StringVal("kreuzwerker/docker"), "version": cty.StringVal("= " + NativeDockerProviderVersion),
+		"source": cty.StringVal("kreuzwerker/docker"), "version": cty.StringVal("= " + providerVersion),
 	}))
 	render.body.AppendNewline()
 	render.body.AppendNewBlock("provider", []string{"docker"})

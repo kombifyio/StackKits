@@ -205,14 +205,14 @@ func (e *Executor) Apply(ctx context.Context, planFile string) (*Result, error) 
 
 // ApplySuppressingForgetErrors applies a saved plan whose destroy forgets
 // resources kept by `lifecycle { destroy = false }` (data volumes). Without
-// the flag OpenTofu 1.12 exits 1 after an otherwise successful destroy.
+// the flag OpenTofu exits 1 after an otherwise successful destroy.
 func (e *Executor) ApplySuppressingForgetErrors(ctx context.Context, planFile string) (*Result, error) {
 	return e.run(ctx, "apply", "-input=false", "-suppress-forget-errors", planFile)
 }
 
 // Destroy runs tofu destroy. Resources kept by `lifecycle { destroy = false }`
 // (native data volumes) are forgotten; without -suppress-forget-errors
-// OpenTofu 1.12 exits 1 after an otherwise successful destroy.
+// OpenTofu exits 1 after an otherwise successful destroy.
 func (e *Executor) Destroy(ctx context.Context) (*Result, error) {
 	args := []string{"destroy", "-input=false", "-suppress-forget-errors"}
 	if e.autoApprove {

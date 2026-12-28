@@ -1515,8 +1515,11 @@ resource prefix `cloud_core_joined`.
   (`<runtime>/../../custody`); every other Compose interpolation variable
   (owner email, stackkit-server user) must come from the environment the
   executor gives the `tofu` process (`NativeComposeRuntime.ComposeEnvironment`).
-- Provider pin: `hashicorp/local` `= 2.9.1`, OpenTofu `~> 1.12.0` (the exact bundled release is in
-  `scripts/release/fetch-opentofu.sh`).
+- Provider pin: `hashicorp/local` `= 2.9.1`. The root carries
+  `required_version = "~> 1.12.0"`, which OpenTofu 1.12 and later ignore in
+  `.tf` files. The packaged `tofu` (`scripts/release/fetch-opentofu.sh`) decides
+  the version, and the line stays fixed so that a new bundled OpenTofu does not
+  change existing roots.
 - Workload bundles (Immich, Jellyfin and the other selected-PaaS bundles),
   the Kopia source policy and the runtime adapters are target-neutral
   `native-config` units; their Compose projects are materialized by the
@@ -1586,8 +1589,8 @@ described above and the only one that applies a generated plan.
   executor never writes the key to HCL, state, observations, receipts or error
   diagnostics. Executor-state checkpoints therefore capture and restore the
   encrypted bytes without needing to decrypt them. Checkpoints made by the
-  earlier 1.11.5 runtime can still restore plaintext state; the supported
-  1.12 executor performs the same migration before its next plan. Binary
+  earlier 1.11.5 runtime can still restore plaintext state; the current
+  executor performs the same migration before its next plan. Binary
   downgrade is outside the supported recovery path. The executor never runs
   a refresh-only plan, `-replace`, or destroy. The apply observation (exit
   codes, plan summary, state digest, verify result) is written to
@@ -1614,7 +1617,7 @@ described above and the only one that applies a generated plan.
   `providers/` beside `tofu` (`scripts/release/fetch-opentofu-providers.sh`;
   the Debian package installs it at `/usr/local/lib/stackkit/providers`). Its
   canonical manifest pins `hashicorp/local` 2.9.1, `coolify-terraform/coolify`
-  0.1.27 and `kreuzwerker/docker` 4.6.0 (used only by roots of modules opted
+  0.1.42 and `kreuzwerker/docker` 4.7.0 (used only by roots of modules opted
   in to ADR-0045 Stage 2 native rendering through `STACKKIT_OPENTOFU_NATIVE_MODULES`)
   for the five release platforms, verifies each upstream archive `zh:` against the published
   SHA256SUMS, and verifies the unpacked package's whole-directory `h1:`. The

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 )
 
@@ -123,4 +127,63 @@ func refuseUnorchestratedWorkloadRetirement(verified verifiedAdvancedMutation) e
 		}
 	}
 	return nil
+}
+
+// retiredWorkloadRoots are the OpenTofu roots left behind by workloads this
+// host removed. A root counts only while signed terminal evidence removes the
+// newest Apply that ran the workload here. Evidence that proves no such removal
+// retires nothing, so the run order still refuses its root.
+func retiredWorkloadRoots(workspace string, local localevidence.LocalBinding) (_ []string, returnErr error) {
+	const directory = ".stackkit/evidence/removal/terminal"
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	tx, err := root.BeginTransaction()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, tx.Close()) }()
+	if exists, _, err := tx.Exists(directory); err != nil || !exists {
+		return nil, err
+	}
+	entries, err := tx.Walk(directory)
+	if err != nil {
+		return nil, err
+	}
+	var roots []string
+	for _, entry := range entries {
+		if path.Dir(entry.Path) != directory || !entry.Info.Mode().IsRegular() {
+			continue
+		}
+		evidence, err := readTerminalRemoval(tx, entry.Path)
+		if err != nil || verifyLocalRemovalAuthorization(workspace, evidence) != nil {
+			continue
+		}
+		workload := evidence.Authority.WorkloadRef
+		retired, err := opentofu.WorkloadRootRelativePath(localbackuppolicy.StandaloneComposeProjectName(workload, local.NodeRef))
+		if err != nil || slices.Contains(roots, retired) {
+			continue
+		}
+		// The kit core and the marketplace own no workload root.
+		if exists, _, err := tx.Exists(retired); err != nil {
+			return nil, err
+		} else if !exists {
+			continue
+		}
+		last, _, _, err := readNewestSignedApplyWhere(workspace, root, func(record architecturev2.RetainedApplyRecord) bool {
+			return record.PlacesWorkload(workload, local.NodeRef)
+		})
+		if errors.Is(err, errNoRetainedApply) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if removesLastApply(evidence, last, local) {
+			roots = append(roots, retired)
+		}
+	}
+	return roots, nil
 }

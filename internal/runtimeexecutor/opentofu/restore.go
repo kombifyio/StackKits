@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/tofu"
 )
 
 // RuntimeRootRestore is one governed generation's requested file repair.
@@ -158,28 +159,43 @@ func restoreWorkloadRoot(ctx context.Context, workspaceRoot, runtimeRoot string,
 	return append(restores, restored...), nil
 }
 
+// CheckpointProviderVersions are the exact provider versions of the verified
+// provider set a checkpoint's release shipped. The zero value means the
+// current release's pins. With Release set the versions were read from such a
+// set, and an empty version means that the set lacks the provider.
+type CheckpointProviderVersions struct {
+	Local   string
+	Docker  string
+	Release bool
+}
+
 // ValidateOrdinaryWorkloadCheckpoint requires a closed ordinary rendering of
 // the captured Compose payload before a markerless root can acquire an executor.
-// localProviderVersion, when non-empty, is the exact hashicorp/local version
-// authenticated from the checkpoint's verified release provider closure; normal
-// validation passes empty to require the current release's pin.
+// providers names the versions authenticated from the checkpoint's verified
+// release provider closure; normal validation passes the zero value to require
+// the current release's pins.
 // A platform provider configuration cannot acquire a generic wrapper identity.
-func ValidateOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion string, config, compose []byte) (string, error) {
-	execution, _, err := matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion, config, compose)
+func ValidateOrdinaryWorkloadCheckpoint(moduleRef, project string, providers CheckpointProviderVersions, config, compose []byte) (string, error) {
+	execution, _, err := matchOrdinaryWorkloadCheckpoint(moduleRef, project, providers, config, compose)
 	return execution, err
 }
 
-func matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion string, config, compose []byte) (string, architecturev2renderer.NativeDockerRoot, error) {
+func matchOrdinaryWorkloadCheckpoint(moduleRef, project string, providers CheckpointProviderVersions, config, compose []byte) (string, architecturev2renderer.NativeDockerRoot, error) {
 	var rendered architecturev2renderer.NativeDockerRoot
 	native, err := architecturev2renderer.NativeDockerRootConfig(config)
 	if err != nil {
 		return "", rendered, err
 	}
+	if providers.Release && (native && providers.Docker == "" || !native && providers.Local == "") {
+		return "", rendered, errors.New("the checkpoint's release ships no provider for this workload configuration")
+	}
 	prepared := nativehost.NativeWorkloadCompose{ProjectName: project, Compose: compose, EnvFile: EnvFile}
 	for _, variant := range []struct{ wait, pilot bool }{{true, false}, {false, false}, {true, true}, {false, true}} {
 		prepared.Wait = variant.wait
 		if native {
-			rendered, err = architecturev2renderer.RenderNativeDockerOpenTofu(nativeWorkloadSpec(moduleRef, prepared, variant.pilot))
+			spec := nativeWorkloadSpec(moduleRef, prepared, variant.pilot)
+			spec.ProviderVersion = providers.Docker
+			rendered, err = architecturev2renderer.RenderNativeDockerOpenTofu(spec)
 			if err != nil {
 				return "", rendered, err
 			}
@@ -193,7 +209,7 @@ func matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion st
 			}
 			for _, pullNever := range pullVariants {
 				for _, removeOrphans := range []bool{true, false} {
-					expected, err := renderWorkloadRootWithLocalProvider(prepared, pullNever, removeOrphans, localProviderVersion)
+					expected, err := renderWorkloadRootWithLocalProvider(prepared, pullNever, removeOrphans, providers.Local)
 					if err != nil {
 						return "", rendered, err
 					}
@@ -214,26 +230,28 @@ func matchOrdinaryWorkloadCheckpoint(moduleRef, project, localProviderVersion st
 // Docker-provider root gets its owner-only secret env files rendered from the
 // restored .env, which its containers mount and its configuration digests.
 // The restored main.tf must be exactly the native rendering of the restored
-// Compose payload. A Core or contract root is left alone.
-func AlignRestoredWorkloadRoot(workspaceRoot, runtimeRoot string) (returnErr error) {
+// Compose payload, for the provider versions of providerMirror: the verified
+// mirror of the release the rollback returns to, or empty for this release's
+// pins. A Core or contract root is left alone.
+func AlignRestoredWorkloadRoot(workspaceRoot, runtimeRoot, providerMirror string) (returnErr error) {
 	admission, err := AcquireGenericRestoreAdmission(workspaceRoot, []string{runtimeRoot})
 	if err != nil {
 		return err
 	}
 	defer func() { returnErr = errors.Join(returnErr, admission.Close()) }()
-	return admission.AlignRestoredWorkloadRoot(runtimeRoot)
+	return admission.AlignRestoredWorkloadRoot(runtimeRoot, providerMirror)
 }
 
 // AlignRestoredWorkloadRoot keeps a coordinated rollback's batch lease through
 // marker alignment and native secret preparation.
-func (a *GenericRestoreAdmission) AlignRestoredWorkloadRoot(runtimeRoot string) error {
+func (a *GenericRestoreAdmission) AlignRestoredWorkloadRoot(runtimeRoot, providerMirror string) error {
 	if err := a.requireRoots([]string{runtimeRoot}); err != nil {
 		return err
 	}
-	return alignRestoredWorkloadRoot(a.transaction.Name(), runtimeRoot)
+	return alignRestoredWorkloadRoot(a.transaction.Name(), runtimeRoot, providerMirror)
 }
 
-func alignRestoredWorkloadRoot(workspaceRoot, runtimeRoot string) error {
+func alignRestoredWorkloadRoot(workspaceRoot, runtimeRoot, providerMirror string) error {
 	workspace, err := filepath.Abs(workspaceRoot)
 	if err != nil {
 		return err
@@ -268,7 +286,11 @@ func alignRestoredWorkloadRoot(workspaceRoot, runtimeRoot string) error {
 		prepared := nativehost.NativeWorkloadCompose{
 			ProjectName: marker.ComposeProject, Directory: directory, Compose: compose, EnvFile: EnvFile,
 		}
-		_, rendered, err := matchOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, "", config, compose)
+		providers, err := mirrorProviderVersions(providerMirror)
+		if err != nil {
+			return err
+		}
+		_, rendered, err := matchOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, providers, config, compose)
 		if err != nil {
 			return err
 		}
@@ -286,6 +308,30 @@ func alignRestoredWorkloadRoot(workspaceRoot, runtimeRoot string) error {
 		return err
 	}
 	return writeFileAtomic(root, MarkerFile, append(encoded, '\n'), 0o600)
+}
+
+// mirrorProviderVersions returns the provider versions of the verified mirror a
+// rollback binds the restored root to. No mirror means this release's pins.
+func mirrorProviderVersions(mirror string) (CheckpointProviderVersions, error) {
+	if mirror == "" {
+		return CheckpointProviderVersions{}, nil
+	}
+	manifest, err := tofu.ReadProviderManifest(mirror)
+	if err != nil {
+		return CheckpointProviderVersions{}, fmt.Errorf("read the rollback's provider mirror: %w", err)
+	}
+	if err := tofu.VerifyReleaseProviderMirror(mirror, manifest); err != nil {
+		return CheckpointProviderVersions{}, fmt.Errorf("verify the rollback's provider mirror: %w", err)
+	}
+	return ReleaseCheckpointProviderVersions(manifest), nil
+}
+
+// ReleaseCheckpointProviderVersions reads the versions a verified release
+// provider manifest pins.
+func ReleaseCheckpointProviderVersions(manifest []byte) CheckpointProviderVersions {
+	local, _ := tofu.ReleaseProviderVersion(manifest, "hashicorp/local")
+	docker, _ := tofu.ReleaseProviderVersion(manifest, "kreuzwerker/docker")
+	return CheckpointProviderVersions{Local: local, Docker: docker, Release: true}
 }
 
 // RestoreCoreRoot restores the governed runtime files of one Core stack: the

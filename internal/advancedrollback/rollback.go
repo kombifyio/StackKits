@@ -49,7 +49,8 @@ type Request struct {
 	CurrentProviderMirror string
 	// DestroyProviderMirror, when set, resolves the verified offline provider
 	// mirror matching an applied root's own configuration and lock before
-	// ActionDestroyed runs tofu init/destroy. Falls back to CurrentProviderMirror.
+	// tofu init/destroy of the current root (ActionDestroyed, or a native root
+	// before its restore). Falls back to CurrentProviderMirror.
 	DestroyProviderMirror func(ctx context.Context, runtimeRoot string) (string, error)
 	// Environment adds process environment for one stack's OpenTofu run,
 	// such as the Compose interpolation environment of a Core payload.
@@ -461,25 +462,7 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 			return finish(StackFailed, err.Error())
 		}
 		if applied {
-			mirror := request.CurrentProviderMirror
-			if request.DestroyProviderMirror != nil {
-				resolved, err := request.DestroyProviderMirror(ctx, step.RuntimeRoot)
-				if err != nil {
-					return finish(StackFailed, err.Error())
-				}
-				if resolved != "" {
-					mirror = resolved
-				}
-			}
-			if mirror != "" {
-				if err := bindRootProviderMirror(request.WorkspaceRoot, step.RuntimeRoot, mirror); err != nil {
-					return finish(StackFailed, err.Error())
-				}
-				initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color")
-				if err != nil || initialized.ExitCode != 0 {
-					return finish(StackFailed, commandDetail("tofu init", initialized, err))
-				}
-			} else if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
+			if detail := prepareDestroy(ctx, request, step.RuntimeRoot, run); detail != "" {
 				return finish(StackFailed, detail)
 			}
 			// A native root forgets its data volumes (`destroy = false`);
@@ -511,12 +494,7 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 			// restored ones by name, and a wrapper and a native root never
 			// own the same containers at once. Data volumes stay.
 			if step.Action == ActionRestored && (targetNative || currentNative) {
-				if request.CurrentProviderMirror != "" {
-					if err := bindRootProviderMirror(request.WorkspaceRoot, step.RuntimeRoot, request.CurrentProviderMirror); err != nil {
-						return finish(StackFailed, err.Error())
-					}
-				}
-				if detail := ensureInitialized(request.WorkspaceRoot, step.RuntimeRoot, run); detail != "" {
+				if detail := prepareRestoreDestroy(ctx, request, step.RuntimeRoot, run); detail != "" {
 					return finish(StackFailed, detail)
 				}
 				left, err := run("destroy", "-auto-approve", "-input=false", "-no-color", "-suppress-forget-errors")
@@ -537,7 +515,7 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 				return finish(StackFailed, err.Error())
 			}
 		}
-		if err := admission.AlignRestoredWorkloadRoot(step.RuntimeRoot); err != nil {
+		if err := admission.AlignRestoredWorkloadRoot(step.RuntimeRoot, request.TargetProviderMirror); err != nil {
 			return finish(StackFailed, "align the restored workload root: "+err.Error())
 		}
 		applyArgs, err := terramatehost.ForcedApplyArgs(files.Config)
@@ -597,6 +575,63 @@ func commandDetail(command string, result terramatehost.StackTofuResult, err err
 		}
 	}
 	return detail
+}
+
+// prepareDestroy binds a current root to the verified mirror that matches its
+// own lock and initializes it, so that its providers can destroy it.
+func prepareDestroy(
+	ctx context.Context, request Request, runtimeRoot string,
+	run func(...string) (terramatehost.StackTofuResult, error),
+) string {
+	mirror := request.CurrentProviderMirror
+	if request.DestroyProviderMirror != nil {
+		resolved, err := request.DestroyProviderMirror(ctx, runtimeRoot)
+		if err != nil {
+			return err.Error()
+		}
+		if resolved != "" {
+			mirror = resolved
+		}
+	}
+	if mirror == "" {
+		return ensureInitialized(request.WorkspaceRoot, runtimeRoot, run)
+	}
+	if err := bindRootProviderMirror(request.WorkspaceRoot, runtimeRoot, mirror); err != nil {
+		return err.Error()
+	}
+	initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color")
+	if err != nil || initialized.ExitCode != 0 {
+		return commandDetail("tofu init", initialized, err)
+	}
+	return ""
+}
+
+// prepareRestoreDestroy prepares a root that is destroyed before its checkpoint
+// files are written. The mirror of its own lock comes first; a root that has
+// none, or that it cannot initialize, keeps the providers it was initialized
+// with, or else those of this installation.
+func prepareRestoreDestroy(
+	ctx context.Context, request Request, runtimeRoot string,
+	run func(...string) (terramatehost.StackTofuResult, error),
+) string {
+	mirror := request.CurrentProviderMirror
+	if request.DestroyProviderMirror != nil {
+		if own, err := request.DestroyProviderMirror(ctx, runtimeRoot); err == nil && own != "" {
+			if err := bindRootProviderMirror(request.WorkspaceRoot, runtimeRoot, own); err != nil {
+				return err.Error()
+			}
+			if initialized, err := run("init", "-input=false", "-lockfile=readonly", "-no-color"); err == nil && initialized.ExitCode == 0 {
+				return ""
+			}
+			mirror = own
+		}
+	}
+	if mirror != "" {
+		if err := bindRootProviderMirror(request.WorkspaceRoot, runtimeRoot, mirror); err != nil {
+			return err.Error()
+		}
+	}
+	return ensureInitialized(request.WorkspaceRoot, runtimeRoot, run)
 }
 
 func ensureInitialized(

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const CoolifyProviderVersion = "0.1.27"
+const CoolifyProviderVersion = "0.1.42"
 
 // CoolifyWorkloadSpec binds the provider to an explicitly imported node-owned
 // service. Compose contains host file references, never the private .env values.

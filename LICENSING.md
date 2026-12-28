@@ -15,9 +15,10 @@ Apache-2.0-only as well; their complete text is in
 ## Bundled third-party software
 
 Release archives and Debian packages also contain unmodified Terramate 0.17.4,
-OpenTofu 1.12.15, the OpenTofu `hashicorp/local` provider 2.9.1 and the
-OpenTofu `kreuzwerker/docker` provider 4.6.0. Each is
-licensed under MPL-2.0. Their source links, upstream notices and exact versions
+OpenTofu 1.13.13, the OpenTofu `hashicorp/local` provider 2.9.1, the
+OpenTofu `kreuzwerker/docker` provider 4.7.0 and the OpenTofu
+`coolify-terraform/coolify` provider 0.1.42. Each is licensed
+under MPL-2.0. Their source links, upstream notices and exact versions
 are recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the complete
 license text is in [LICENSE-MPL-2.0](LICENSE-MPL-2.0). These components retain
 their own license and do not change the license choice for StackKits code.

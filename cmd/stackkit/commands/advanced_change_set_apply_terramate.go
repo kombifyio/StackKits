@@ -213,11 +213,15 @@ func (orchestration *advancedTerramateOrchestration) step(
 		if err != nil {
 			return err
 		}
+		retired, err := retiredWorkloadRoots(workspace, binding)
+		if err != nil {
+			return err
+		}
 		report, err := terramatehost.Converge(ctx, terramatehost.ConvergeRequest{
 			WorkspaceRoot: workspace, ChangeSetID: verified.record.ChangeSetID, Layout: layout,
 			ExpectedManifestSHA256: verified.record.TerramateHostManifestSHA256,
 			AffectedStacks:         stacks, Tools: orchestration.tools, Timeout: publicUpgradeCheckLimit,
-			RemoteOwnedModules: architectureV2RemoteOwnedModules(workspace),
+			RemoteOwnedModules: architectureV2RemoteOwnedModules(workspace), RetiredRoots: retired,
 			Event: func(phase, status string, attributes map[string]string) {
 				if attributes == nil {
 					attributes = map[string]string{}

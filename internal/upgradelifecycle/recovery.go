@@ -871,9 +871,9 @@ func (store ExecutorStateStore) PrepareRollbackRecreatedRoots(ctx context.Contex
 	if err != nil {
 		return err
 	}
-	localProviderVersion, _ := providers.ProviderVersion(tofu.ProviderRegistryHost + "/hashicorp/local")
+	versions := closureProviderVersions(providers)
 	batch, err := buildRollbackRecreatedRootsBatch(
-		workspace, custody, roots, providers.LockForConfiguration, localProviderVersion, providers.Directory(),
+		workspace, custody, roots, providers.LockForConfiguration, versions, providers.Directory(),
 	)
 	if err != nil {
 		return err
@@ -897,11 +897,11 @@ func (store ExecutorStateStore) PreflightRollbackRecreatedRoots(ctx context.Cont
 	if err != nil {
 		return err
 	}
-	lockForConfig, localProviderVersion, err := store.resolveCheckpointProviderManifestValidator(ctx, workspace, custody, selectedPayloads)
+	lockForConfig, versions, err := store.resolveCheckpointProviderManifestValidator(ctx, workspace, custody, selectedPayloads)
 	if err != nil {
 		return err
 	}
-	_, err = buildRollbackRecreatedRootsBatch(workspace, custody, roots, lockForConfig, localProviderVersion, "")
+	_, err = buildRollbackRecreatedRootsBatch(workspace, custody, roots, lockForConfig, versions, "")
 	return err
 }
 
@@ -926,7 +926,7 @@ func buildRollbackRecreatedRootsBatch(
 	custody ExecutorStateRollbackCustody,
 	roots []string,
 	lockForConfig func([]byte) ([]byte, error),
-	localProviderVersion string,
+	versions opentofu.CheckpointProviderVersions,
 	mirrorDir string,
 ) ([]opentofu.OrdinaryRootRecreation, error) {
 	if custody.Snapshot.GenerationTarget != executorStateTargetTerramate {
@@ -1019,7 +1019,7 @@ func buildRollbackRecreatedRootsBatch(
 			if !payload.HasCompose || !payload.HasEnvironment {
 				return nil, errors.New("checkpoint workload lacks its captured Compose/environment ownership")
 			}
-			marker.Execution, err = opentofu.ValidateOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, localProviderVersion, payload.Config, payload.Compose)
+			marker.Execution, err = opentofu.ValidateOrdinaryWorkloadCheckpoint(marker.ModuleRef, marker.ComposeProject, versions, payload.Config, payload.Compose)
 			if err != nil {
 				return nil, err
 			}
@@ -1224,6 +1224,52 @@ func filterActiveRoots[T any](
 	return filtered, nil
 }
 
+var errOtherProviderSet = errors.New("the captured executable ships another OpenTofu provider set than this installation")
+
+// shipsCurrentProviderSet reports whether a captured executable embeds exactly
+// this CLI's provider manifest. Only then can it run on this installation's
+// mirror: a release accepts no mirror whose manifest differs from its own, also
+// when the roots of the home use none of the providers that changed.
+func shipsCurrentProviderSet(executable []byte) bool {
+	return bytes.Contains(executable, tofu.CanonicalProviderManifest())
+}
+
+// installationClosureFor returns this installation's verified provider closure
+// when the checkpoint's release runs on it and it satisfies every given root.
+// A nil closure without an error means that the checkpoint needs its own
+// release's provider set.
+func installationClosureFor(workspace string, snapshot ExecutorStateSnapshot, roots []ExecutorStateRootPayload) (closure *tofu.ProviderClosure, reason, returnErr error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
+	executable, err := readExecutorStateRecoveryBlob(transaction, snapshot.Executable.Blob)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !shipsCurrentProviderSet(executable) {
+		return nil, errOtherProviderSet, nil
+	}
+	mirror, ok := tofu.PackagedProvidersDir()
+	if !ok {
+		return nil, tofu.ErrProviderMirrorMissing, nil
+	}
+	installed, err := tofu.LoadProviderClosure(mirror)
+	if err != nil {
+		return nil, err, nil
+	}
+	if err := closureSatisfiesRoots(installed, roots); err != nil {
+		return nil, err, nil
+	}
+	return installed, nil, nil
+}
+
 // stageRunningExecutableRecoveryProviderMirror resolves the verified offline
 // provider mirror for a RunningExecutable OpenTofu checkpoint before outbound
 // suspension or any workspace mutation. It inspects only the active roots of
@@ -1288,7 +1334,16 @@ func stageRunningExecutableRecoveryProviderMirror(
 	}
 	var canonicalErr error
 	var mismatchRoot string
+	if !shipsCurrentProviderSet(executable) {
+		canonicalErr, mismatchRoot = errOtherProviderSet, "(any)"
+		if len(activeConfigs) > 0 {
+			mismatchRoot = activeConfigs[0].root
+		}
+	}
 	for _, item := range activeConfigs {
+		if canonicalErr != nil {
+			break
+		}
 		if _, err := tofu.CanonicalLockForConfiguration(item.config); err != nil {
 			canonicalErr, mismatchRoot = err, item.root
 			break
@@ -1297,8 +1352,8 @@ func stageRunningExecutableRecoveryProviderMirror(
 	if canonicalErr == nil {
 		return "", false, nil
 	}
-	// Active roots require a provider version absent from this CLI and no kept
-	// mirror exists. Check for a Sigstore-verified release archive in
+	// The checkpoint's release ships another provider set than this CLI and no
+	// kept mirror exists. Check for a Sigstore-verified release archive in
 	// .stackkit/releases whose stackkit digest equals the captured executable.
 	if attestations != nil {
 		absWorkspace, absErr := filepath.Abs(workspaceRoot)
@@ -1550,52 +1605,56 @@ func closureSatisfiesRoots(closure *tofu.ProviderClosure, roots []ExecutorStateR
 	return nil
 }
 
+func closureProviderVersions(closure *tofu.ProviderClosure) opentofu.CheckpointProviderVersions {
+	local, _ := closure.ProviderVersion("hashicorp/local")
+	docker, _ := closure.ProviderVersion("kreuzwerker/docker")
+	return opentofu.CheckpointProviderVersions{Local: local, Docker: docker, Release: true}
+}
+
 // resolveCheckpointProviderManifestValidator returns a read-only lock validator
-// and hashicorp/local version pin for selectedRoots without unpacking or
+// and the provider version pins for selectedRoots without unpacking or
 // persisting any provider binaries to disk.
 func (store ExecutorStateStore) resolveCheckpointProviderManifestValidator(
 	ctx context.Context,
 	workspace string,
 	custody ExecutorStateRollbackCustody,
 	selectedRoots []ExecutorStateRootPayload,
-) (lockForConfig func([]byte) ([]byte, error), localProviderVersion string, returnErr error) {
-	if mirror, ok := tofu.PackagedProvidersDir(); ok {
-		if installed, err := tofu.LoadProviderClosure(mirror); err == nil {
-			if closureSatisfiesRoots(installed, selectedRoots) == nil {
-				ver, _ := installed.ProviderVersion(tofu.ProviderRegistryHost + "/hashicorp/local")
-				return installed.LockForConfiguration, ver, nil
-			}
-		}
+) (lockForConfig func([]byte) ([]byte, error), versions opentofu.CheckpointProviderVersions, returnErr error) {
+	installed, _, err := installationClosureFor(workspace, custody.Snapshot, selectedRoots)
+	if err != nil {
+		return nil, versions, err
+	}
+	if installed != nil {
+		return installed.LockForConfiguration, closureProviderVersions(installed), nil
 	}
 	root, err := confinedfs.Open(workspace)
 	if err != nil {
-		return nil, "", err
+		return nil, versions, err
 	}
 	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
 	transaction, err := root.BeginTransaction()
 	if err != nil {
-		return nil, "", err
+		return nil, versions, err
 	}
 	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
 	manifest, err := store.loadPriorCheckpointProviderManifest(ctx, workspace, transaction, custody.Snapshot)
 	if err != nil {
-		return nil, "", fmt.Errorf(
+		return nil, versions, fmt.Errorf(
 			"checkpoint release %s requires an offline OpenTofu provider mirror that is unavailable: %w",
 			custody.Snapshot.Release.Version, err,
 		)
 	}
 	for _, payload := range selectedRoots {
 		if _, err := tofu.ReleaseLockForConfiguration(payload.Config, manifest); err != nil {
-			return nil, "", fmt.Errorf(
+			return nil, versions, fmt.Errorf(
 				"verified provider manifest for checkpoint release %s does not satisfy root %s: %w",
 				custody.Snapshot.Release.Version, payload.Root, err,
 			)
 		}
 	}
-	ver, _ := tofu.ReleaseProviderVersion(manifest, tofu.ProviderRegistryHost+"/hashicorp/local")
 	return func(config []byte) ([]byte, error) {
 		return tofu.ReleaseLockForConfiguration(config, manifest)
-	}, ver, nil
+	}, opentofu.ReleaseCheckpointProviderVersions(manifest), nil
 }
 
 // resolveCheckpointProviderClosure returns the verified offline ProviderClosure
@@ -1608,19 +1667,12 @@ func (store ExecutorStateStore) resolveCheckpointProviderClosure(
 	custody ExecutorStateRollbackCustody,
 	selectedRoots []ExecutorStateRootPayload,
 ) (*tofu.ProviderClosure, error) {
-	var installErr error
-	if mirror, ok := tofu.PackagedProvidersDir(); ok {
-		if installed, err := tofu.LoadProviderClosure(mirror); err == nil {
-			if err := closureSatisfiesRoots(installed, selectedRoots); err == nil {
-				return installed, nil
-			} else {
-				installErr = err
-			}
-		} else {
-			installErr = err
-		}
-	} else {
-		installErr = tofu.ErrProviderMirrorMissing
+	installed, installErr, err := installationClosureFor(workspace, custody.Snapshot, selectedRoots)
+	if err != nil {
+		return nil, err
+	}
+	if installed != nil {
+		return installed, nil
 	}
 
 	readExecutable := func() ([]byte, error) {
@@ -1695,12 +1747,12 @@ func (store ExecutorStateStore) VerifyRollbackProviderAvailability(
 	if err != nil {
 		return err
 	}
-	if mirror, ok := tofu.PackagedProvidersDir(); ok {
-		if installed, err := tofu.LoadProviderClosure(mirror); err == nil {
-			if closureSatisfiesRoots(installed, activeRoots) == nil {
-				return nil
-			}
-		}
+	installed, _, err := installationClosureFor(workspaceRoot, custody.Snapshot, activeRoots)
+	if err != nil {
+		return err
+	}
+	if installed != nil {
+		return nil
 	}
 	root, err := confinedfs.Open(workspaceRoot)
 	if err != nil {

@@ -180,9 +180,14 @@ type ConvergeRequest struct {
 	// remote operations process (Homelab dispatch). Only their stacks may
 	// stay pending_root.
 	RemoteOwnedModules []string
-	Tools              Tools
-	Timeout            time.Duration
-	Event              EventFunc
+	// RetiredRoots are the canonical workspace-relative runtime roots of
+	// workloads whose signed terminal removal this host holds. Removal keeps such a root with its Terramate
+	// stack file, so Terramate still lists it although the graph no longer
+	// does. Any other unknown stack still fails the run order.
+	RetiredRoots []string
+	Tools        Tools
+	Timeout      time.Duration
+	Event        EventFunc
 	// LiveDriftObserver optionally pairs every Stage-1 `tofu plan` check with
 	// live container/digest/health/route inspection (ADR-0054 §1). When set, a
 	// green `tofu plan` alone never reports StackConverged if live runtime
@@ -358,7 +363,11 @@ func listRunOrder(ctx context.Context, workspace string, request ConvergeRequest
 	}
 	ids := make([]string, 0, len(paths))
 	for _, listed := range paths {
-		id, known := byRoot[strings.TrimPrefix(path.Clean(filepath.ToSlash(listed)), "/")]
+		root := strings.TrimPrefix(path.Clean(filepath.ToSlash(listed)), "/")
+		id, known := byRoot[root]
+		if !known && slices.Contains(request.RetiredRoots, path.Join(layout.Host.ProjectRoot, root)) {
+			continue
+		}
 		if !known {
 			return ids, &Error{Code: ErrRunOrder, Detail: fmt.Sprintf("terramate lists %q, which is not a stack of this host", listed)}
 		}

@@ -25,10 +25,10 @@ const (
 	ProvidersDirName              = "providers"
 	KeptProviderMirrorsDirName    = "provider-mirrors"
 	ProviderRegistryHost          = "registry.opentofu.org"
-	PinnedOpenTofuVersion         = "1.12.15"
+	PinnedOpenTofuVersion         = "1.13.13"
 	PinnedLocalProviderVersion    = "2.9.1"
-	PinnedDockerProviderVersion   = "4.6.0"
-	PinnedCoolifyProviderVersion  = "0.1.27"
+	PinnedDockerProviderVersion   = "4.7.0"
+	PinnedCoolifyProviderVersion  = "0.1.42"
 	ProviderManifestFile          = "stackkit-provider-manifest.json"
 	ProviderLockFile              = "stackkit-provider-lock.hcl"
 	providerManifestSchemaVersion = 1
