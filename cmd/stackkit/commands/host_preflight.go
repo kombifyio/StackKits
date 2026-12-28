@@ -149,7 +149,7 @@ func refuseUnpreparedSandboxHost(ctx context.Context, workspace string, rawSpec 
 		return nil
 	}
 	registered := hostconformance.ObserveContainerRuntimes(ctx, nil)
-	if registered == nil {
+	if registered.Runtimes == nil {
 		return nil
 	}
 	check := hostpreflight.CheckSandboxRuntimeRegistered(registered, requirements)
@@ -375,6 +375,31 @@ func hostPreflightComputeTier(workspace string) string {
 	return tier
 }
 
+// blockedHostReasons also supplies callers that see only the CLI error,
+// without the preflight report printed on the human output stream.
+func blockedHostReasons(blocked []hostpreflight.Check) string {
+	reasons := make([]string, 0, len(blocked))
+	for _, check := range blocked {
+		reason := check.ID + ": " + strings.TrimSuffix(check.Summary, ".")
+		for _, advice := range check.Remediation {
+			advice = strings.TrimSuffix(advice, ".")
+			if advice != "" && !strings.EqualFold(advice, strings.TrimSuffix(check.Summary, ".")) {
+				reason += ". " + advice
+			}
+		}
+		reasons = append(reasons, reason)
+	}
+	return strings.Join(reasons, "; ")
+}
+
+// Only label a refusal when a single cause is known.
+func hostBlockedError(blocked []hostpreflight.Check, cause error) error {
+	if len(blocked) == 1 && blocked[0].FailureClass == hostpreflight.SandboxRuntimeUnverified {
+		cause = actionableerror.WithDiagnostic(blocked[0].FailureClass, cause)
+	}
+	return &exitCodeError{code: ExitCodeHostBlocked, err: cause}
+}
+
 // hostPreflightRefusal turns a refused report into the operator-facing error,
 // naming every blocking condition and what to do about it.
 func hostPreflightRefusal(report hostpreflight.Report) error {
@@ -390,13 +415,9 @@ func hostPreflightRefusal(report hostpreflight.Report) error {
 			"host preflight refused this host under the strict policy: %s", report.Status,
 		)}
 	}
-	reasons := make([]string, 0, len(blocked))
-	for _, check := range blocked {
-		reasons = append(reasons, check.ID+": "+check.Summary)
-	}
-	return &exitCodeError{code: ExitCodeHostBlocked, err: fmt.Errorf(
-		"host preflight refused to mutate this host (%s); nothing was applied", strings.Join(reasons, "; "),
-	)}
+	return hostBlockedError(blocked, fmt.Errorf(
+		"host preflight refused to mutate this host (%s); nothing was applied", blockedHostReasons(blocked),
+	))
 }
 
 func printHostPreflightReport(report hostpreflight.Report) {
@@ -406,7 +427,8 @@ func printHostPreflightReport(report hostpreflight.Report) {
 	for _, check := range report.Checks {
 		switch check.Status {
 		case hostpreflight.StatusBlocked:
-			printError("%s: %s", check.ID, check.Summary)
+			// The caller returns all blocked findings and guidance together.
+			continue
 		case hostpreflight.StatusWarning:
 			printWarning("%s: %s", check.ID, check.Summary)
 		case hostpreflight.StatusUnknown:
@@ -424,7 +446,7 @@ func printHostPreflightReport(report hostpreflight.Report) {
 		default:
 			printVerbose("%s: %s", check.ID, check.Summary)
 		}
-		if check.Status == hostpreflight.StatusBlocked || check.Status == hostpreflight.StatusWarning || check.ID == "module-capacity" {
+		if check.Status == hostpreflight.StatusWarning || check.ID == "module-capacity" {
 			for _, guidance := range check.Remediation {
 				if strings.EqualFold(strings.TrimRight(guidance, "."), strings.TrimRight(check.Summary, ".")) {
 					continue

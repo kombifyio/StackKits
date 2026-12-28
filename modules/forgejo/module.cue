@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "forgejo"
 		type:     "application"
 		image:    "codeberg.org/forgejo/forgejo"
-		tag:      "16.0.5-rootless@sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"
+		tag:      "17.0.5-rootless@sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9"
 		required: false
 		status:   "implemented"
 
@@ -123,6 +123,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "forgejo"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "forgejo"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef][entryComponent] & {
+		displayName:       "Forgejo"
+		schemaFormat:      "workload-bundle/v2"
+		schemaBoundary:    "provider-lifecycle:not-owned|components:forgejo|secret-material:not-included|companions:dev-ci/forgejo-runner"
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routeProtocols:    ["https"]
+		originSelector:    "single-site"
+		allowAnyResources: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

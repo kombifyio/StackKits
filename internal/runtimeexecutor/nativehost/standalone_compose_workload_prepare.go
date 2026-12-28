@@ -122,6 +122,10 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 		if err := o.requireMediaLibrarySource(ctx, bundle); err != nil {
 			return standaloneComposeProject{}, err
 		}
+	}
+	// The Coolify provider uses retained identity but persists this recipe
+	// before activating it. Read-only inspection sets neither option.
+	if ensureIdentity || options.activateIssued {
 		// This guard precedes every mutating step. In particular, a refused
 		// Jellyfin major transition must not register a new Pocket ID client,
 		// replace runtime files, or reach Compose up.

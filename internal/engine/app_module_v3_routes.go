@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// appModuleRouteValue derives a route-bound variable value. A source is
+// AppModuleRouteValue derives a route-bound variable value. A source is
 // "https-root-url" (origin, path and a trailing slash), "https-base-url" (the
 // same without that slash), "https-base-url-list" (the base URL as a JSON
 // list), "https-origin" and "https-authority" (host and
@@ -20,11 +20,11 @@ import (
 // authority of every address, then the internal companion hosts,
 // space-separated), "route-host", or "https-companion-origin/<subdomain>" and
 // "companion-host/<subdomain>" of a declared companion subdomain.
-func appModuleRouteValue(source string, route AppModuleRoute, companionHosts ...string) (string, error) {
+func AppModuleRouteValue(source string, route AppModuleRoute, companionHosts ...string) (string, error) {
 	kind, subdomain, _ := strings.Cut(source, "/")
 	switch kind {
 	case "https-base-url-list":
-		value, err := appModuleRouteValue("https-base-url", route)
+		value, err := AppModuleRouteValue("https-base-url", route)
 		if err != nil {
 			return "", err
 		}
@@ -34,7 +34,7 @@ func appModuleRouteValue(source string, route AppModuleRoute, companionHosts ...
 		if kind == "https-trusted-authorities" {
 			primary = "https-authority"
 		}
-		value, err := appModuleRouteValue(primary, route)
+		value, err := AppModuleRouteValue(primary, route)
 		if err != nil {
 			return "", err
 		}
@@ -42,7 +42,7 @@ func appModuleRouteValue(source string, route AppModuleRoute, companionHosts ...
 		for _, host := range route.AdditionalHosts {
 			address := route
 			address.Host, address.Path = host, ""
-			if value, err = appModuleRouteValue(primary, address); err != nil {
+			if value, err = AppModuleRouteValue(primary, address); err != nil {
 				return "", err
 			}
 			values = append(values, value)

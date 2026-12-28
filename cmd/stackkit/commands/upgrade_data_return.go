@@ -141,15 +141,14 @@ func admitPublicUpgradeDataReturn(
 	return back, nil
 }
 
-// bind selects the volumes to return. Data of applications the owner installed
-// through the Marketplace stays as it is: a StackKits release does not change
-// them.
-func (back *publicUpgradeDataReturn) bind(authority restoreactivation.Authority, graph restoreactivation.RuntimeRecoveryGraph) error {
+// Only data the signed restore actually staged can be returned. Keep the
+// admission of a major upgrade and rollback on the same set of volumes.
+func publicUpgradeReturnAuthority(authority restoreactivation.Authority, graph restoreactivation.RuntimeRecoveryGraph) (restoreactivation.Authority, error) {
 	governed := map[string]bool{graph.ComposeProject: true}
 	for _, runtime := range graph.ComposeRuntimes {
 		governed[runtime.Project] = true
 		if runtime.Execution != "" {
-			return fmt.Errorf("%s runs outside Docker Compose; its return is not covered", runtime.Project)
+			return restoreactivation.Authority{}, fmt.Errorf("%s runs outside Docker Compose; its return is not covered", runtime.Project)
 		}
 	}
 	volumes, names := []restoreactivation.Volume{}, []string{}
@@ -158,28 +157,46 @@ func (back *publicUpgradeDataReturn) bind(authority restoreactivation.Authority,
 			continue
 		}
 		if volume.ComposeProject != "" && !governed[volume.ComposeProject] {
-			return fmt.Errorf("volume %s belongs to %s, which this return cannot stop", volume.LiveName, volume.ComposeProject)
+			return restoreactivation.Authority{}, fmt.Errorf("volume %s belongs to %s, which this return cannot stop", volume.LiveName, volume.ComposeProject)
 		}
 		volumes, names = append(volumes, volume), append(names, volume.LiveName)
 	}
 	if len(names) == 0 || !slices.IsSorted(names) {
-		return errors.New("the restore point names no volumes in their recorded order")
+		return restoreactivation.Authority{}, errors.New("the restore point names no volumes in their recorded order")
+	}
+	setHash, err := resolvedplan.CanonicalSHA256(names)
+	if err != nil {
+		return restoreactivation.Authority{}, err
+	}
+	authority.VolumeDetails, authority.Volumes, authority.ManagedVolumeSetHash = volumes, names, setHash
+	return authority, nil
+}
+
+func requirePublicUpgradeReturnRoom(room, volumeCount int) error {
+	needed := 2*volumeCount + publicUpgradeReturnFrameRecords + publicUpgradeReturnRetries*publicUpgradeReturnReplayRecords
+	if room < needed {
+		return fmt.Errorf("the return of %d volumes needs room for %d journal records and the operation has %d left", volumeCount, needed, room)
+	}
+	return nil
+}
+
+// bind selects the volumes to return. Data of applications the owner installed
+// through the Marketplace stays as it is: a StackKits release does not change
+// them.
+func (back *publicUpgradeDataReturn) bind(authority restoreactivation.Authority, graph restoreactivation.RuntimeRecoveryGraph) error {
+	authority, err := publicUpgradeReturnAuthority(authority, graph)
+	if err != nil {
+		return err
 	}
 	if back.session.Record().UpgradeDataActivation == nil {
 		room, err := back.session.RecordRoom()
 		if err != nil {
 			return err
 		}
-		needed := 2*len(names) + publicUpgradeReturnFrameRecords + publicUpgradeReturnRetries*publicUpgradeReturnReplayRecords
-		if room < needed {
-			return fmt.Errorf("the return of %d volumes needs room for %d journal records and the operation has %d left", len(names), needed, room)
+		if err := requirePublicUpgradeReturnRoom(room, len(authority.Volumes)); err != nil {
+			return err
 		}
 	}
-	setHash, err := resolvedplan.CanonicalSHA256(names)
-	if err != nil {
-		return err
-	}
-	authority.VolumeDetails, authority.Volumes, authority.ManagedVolumeSetHash = volumes, names, setHash
 	graphHash, err := resolvedplan.CanonicalSHA256(graph)
 	if err != nil {
 		return err
@@ -187,7 +204,7 @@ func (back *publicUpgradeDataReturn) bind(authority restoreactivation.Authority,
 	back.authority = authority
 	back.journal = lifecyclemutation.UpgradeDataActivationAuthority{
 		SourceGraphDigest: graphHash, RestoreResultID: authority.RestoreResultID,
-		ManagedVolumeSetHash: setHash, LiveVolumes: names,
+		ManagedVolumeSetHash: authority.ManagedVolumeSetHash, LiveVolumes: authority.Volumes,
 	}
 	return nil
 }

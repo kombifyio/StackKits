@@ -132,6 +132,11 @@ func decodeRecord(workspace string, raw []byte) (Record, string, error) {
 // included. A longer history opens for no release any more.
 const maxHistoryEntries = 257
 
+// errNoSignedRecord reports an operation directory without one signed record.
+var errNoSignedRecord = errors.New(
+	"lifecycle mutation history holds no signed record",
+)
+
 type historyRecord struct {
 	record Record
 	digest string
@@ -223,7 +228,10 @@ func latestHistoryRecord(
 		}
 		return history[i].record.Sequence < history[j].record.Sequence
 	})
-	if len(history) == 0 || history[0].record.Sequence != 1 ||
+	if len(history) == 0 {
+		return Record{}, "", errNoSignedRecord
+	}
+	if history[0].record.Sequence != 1 ||
 		history[0].record.PreviousRecordDigest != "" {
 		return Record{}, "", errors.New(
 			"lifecycle mutation history does not start at the signed origin",
@@ -358,6 +366,12 @@ func activeHistoryHeads(
 		record, digest, err := latestHistoryRecord(
 			workspace, transaction, operationID,
 		)
+		// persistRecord creates the directory before it commits the first
+		// record. A power cut in between leaves an operation that never began
+		// and changed nothing; it must not block every later one.
+		if errors.Is(err, errNoSignedRecord) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

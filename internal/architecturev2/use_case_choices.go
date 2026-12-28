@@ -149,7 +149,8 @@ func EmbeddedUseCaseChoices(kit string) ([]UseCaseChoice, error) {
 	cases := authority.pickerUseCases
 	result := make([]UseCaseChoice, 0, len(cases))
 	for _, entry := range cases {
-		if entry.Layer == "platform" {
+		// Planned intents remain discoverable in the catalog but have no application to recommend.
+		if entry.Layer == "platform" || entry.Planned != nil {
 			continue
 		}
 		ref := entry.WorkloadRef

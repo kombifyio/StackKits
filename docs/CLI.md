@@ -300,6 +300,29 @@ installed StackKits release. The release track comes
 from `upstream.track` in `modules/<slug>/module.cue` (`minor` unless it
 says `patch`, as Immich does).
 
+A new StackKits release can change an application's default major. If your
+standalone Compose installation already has data, keep the installed workspace
+and local images. Review the upstream migration instructions. Inspect the
+target with `stackkit upgrade --dry-run` from the applied release. For a
+supported Kit, replace `<reviewed-release>` with the exact version you
+reviewed in `stackkit upgrade --to <reviewed-release> --owner-approve`.
+The transaction verifies its
+Kopia checkpoint, previous Compose file, managed volumes and local recovery
+image. Keep that image available until the upgrade has finished. Manual
+Docker cleanup can remove it. A missing Compose file on a previously
+applied node requires restoring the matching workspace first. A writable
+host path or data outside the managed backup prevents a major upgrade.
+For Coolify services with persistent data, the standalone rollback cannot
+cover the manager. Keep the current release until a migration covers it.
+After an explicit data deletion, StackKits checks the signed removal record
+and verifies the project is still empty at both generation and application.
+Retained data continues to require the upgrade.
+Finish any open application update first. Regular `generate` and
+`apply` stop before a catalog default can migrate the existing data. The
+additional restrictions for Immich, Jellyfin and companion databases still
+apply. A successful upgrade keeps the new data. Returning to an earlier
+major afterwards requires the matching backup and release.
+
 - `--to <release>` names a release the catalog admits. Automatic updates
   in Homelab additionally require a matching signed update qualification.
 - `--to <release> --digest sha256:<manifest digest> --accept-untested` names an

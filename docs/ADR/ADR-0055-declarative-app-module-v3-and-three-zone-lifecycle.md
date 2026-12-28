@@ -37,6 +37,24 @@ supplies the unit ID, template reference and version together. Generic and speci
 renderers share this identity. Each renderer still checks its own exact schema
 hash. A new application release can keep the same template version.
 
+For a stable `workload-bundle/v2` contract, `catalog.schemaFormat` selects the
+wire format and `schemaBoundary` describes the contract after the route type.
+The renderer derives the prefix from the bundle kind, adapter and route
+contract. It requires the exact hash and verifies the installed release and
+each image independently. This format cannot opt into earlier hashes or
+declare config files because it has no field for their digests. Both CUE and
+the engine enforce that restriction. Passbolt uses this format and declares
+its existing secret data class, HTTPS origin and user privilege in the module.
+
+Nextcloud and Forgejo use the shared renderer for their optional add-ons.
+Select the wiring from `foundation.AppModuleV3CatalogCompanions`. Only a
+selected workload and alternative may override a declared default or add
+an internal host to the route's trusted authorities. The parser derives the
+complete environment again and compares it before admitting a bundle.
+Every binding of the trusted authorities must agree. Each bundle also binds
+a non-empty site, node and instance so a restore retains the correct target.
+Companions with independent credential custody still use typed adapters.
+
 For applications with catalog images, derive `release` from
 `foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release`.
 The release builder resolves the tag and digest together. When an upstream

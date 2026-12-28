@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"gopkg.in/yaml.v3"
 )
@@ -47,6 +48,12 @@ func NewOSCoolifyWorkloadOperations(workspace string) (SelectedPaaSWorkloadOpera
 	}
 	prepared := shared.(*osStandaloneComposeWorkloadOperations)
 	prepared.adapterRef, prepared.adapterModuleRef = "coolify", "stackkits-coolify-runtime"
+	// A managed project already has node custody before any provider
+	// update. Losing its local Compose file cannot make it a first run.
+	prepared.releases.Installed = func(workload, node string) (bool, error) {
+		project := localbackuppolicy.StandaloneComposeProjectName(workload, node)
+		return deploymentcontract.HasOwnerHostDeployment(prepared.workspaceRoot, project)
+	}
 	return &osCoolifyWorkloadOperations{workspace: prepared.workspaceRoot, prepared: prepared}, nil
 }
 

@@ -56,7 +56,12 @@ func (osLocalSource) Run(ctx context.Context, name string, args ...string) ([]by
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return exec.CommandContext(bounded, name, args...).CombinedOutput()
+	command := exec.CommandContext(bounded, name, args...)
+	if name == "docker" && len(args) > 0 && args[0] == "info" {
+		// Formatted JSON goes to stdout. Docker may emit warnings on stderr.
+		return command.Output()
+	}
+	return command.CombinedOutput()
 }
 
 func (p LocalProbe) Observe(ctx context.Context) (Observation, error) {

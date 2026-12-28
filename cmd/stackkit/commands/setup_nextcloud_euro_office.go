@@ -60,7 +60,7 @@ func nextcloudAppliedEuroOffice(authority nativeV2AppliedAuthority, office nativ
 	if nextcloudDeployment.SiteRef != office.SiteRef || nextcloudDeployment.NodeRef != office.NodeRef || nextcloudDeployment.RuntimeAdapter.ID != office.RuntimeAdapter.ID {
 		return nil, errors.New("Euro-Office setup requires Nextcloud and Euro-Office on the same node and runtime adapter")
 	}
-	nextcloudDesc, err := architecturev2renderer.ParseNextcloudWorkloadBundle(nextcloudDeployment.Bundle)
+	nextcloudDesc, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-nextcloud-runtime", nextcloudDeployment.Bundle)
 	if err != nil {
 		return nil, err
 	}

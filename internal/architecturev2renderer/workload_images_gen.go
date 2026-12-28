@@ -16,23 +16,6 @@ const (
 	privateAIImageRef              = "ghcr.io/open-webui/open-webui:v0.14.3"
 	privateAIImageDigest           = "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
 	privateAIRelease               = "v0.14.3"
-	passboltImageRef               = "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root"
-	passboltImageDigest            = "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d"
-	passboltRelease                = "5.16.0-1-ce-non-root"
-	passboltCommandJSON            = "[\"/usr/bin/wait-for.sh\",\"-t\",\"0\",\"passbolt-mariadb:3306\",\"--\",\"/docker-entrypoint.sh\"]"
-	passboltMariaDBImageRef        = "docker.io/library/mariadb:11.8.9"
-	passboltMariaDBImageDigest     = "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"
-	passboltMariaDBRelease         = "11.8.9"
-	nextcloudImageRef              = "docker.io/library/nextcloud:35.0.3-apache"
-	nextcloudImageDigest           = "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
-	nextcloudRelease               = "35.0.3-apache"
-	nextcloudPostgresImageRef      = "docker.io/library/postgres:18"
-	nextcloudPostgresImageDigest   = "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
-	nextcloudPostgresRelease       = "18"
-	nextcloudValkeyImageRef        = "docker.io/valkey/valkey:9-alpine"
-	nextcloudValkeyImageDigest     = "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
-	nextcloudValkeyRelease         = "9-alpine"
-	nextcloudValkeyCommandJSON     = "[\"valkey-server\"]"
 	enteGatewayImageRef            = "docker.io/library/nginx:alpine"
 	enteGatewayImageDigest         = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
 	enteGatewayRelease             = "alpine"
@@ -92,10 +75,6 @@ const (
 	adguardHomeImageDigest         = "sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0"
 	adguardHomeRelease             = "v0.107.79"
 	adguardHomeCommandJSON         = "[\"-ec\",\"set +x; set -eu; umask 077; [ \\\"$STACKKITS_OWNER_HASH_FILE\\\" = /run/secrets/adguard-owner-bcrypt ]; [ -s \\\"$STACKKITS_OWNER_HASH_FILE\\\" ]; [ -n \\\"$STACKKITS_DNS_CONFIG_JSON\\\" ]; hash=$(base64 -d \\u003c \\\"$STACKKITS_OWNER_HASH_FILE\\\"); case \\\"$hash\\\" in '$2a$'*|'$2b$'*|'$2y$'*) ;; *) exit 1 ;; esac; [ \\\"${#hash}\\\" = 60 ]; case \\\"$hash\\\" in *[!A-Za-z0-9./$]*) exit 1 ;; esac; conf=/opt/adguardhome/conf; [ ! -L \\\"$conf\\\" ]; mkdir -p \\\"$conf\\\"; chmod 700 \\\"$conf\\\"; file=$(mktemp \\\"$conf/.AdGuardHome.XXXXXX\\\"); trap 'rm -f \\\"$file\\\"' EXIT HUP INT TERM; printf '%s\\\\n' \\\"$STACKKITS_DNS_CONFIG_JSON\\\" | sed \\\"s|@@OWNER_BCRYPT@@|$hash|g\\\" \\u003e \\\"$file\\\"; chmod 600 \\\"$file\\\"; mv -f \\\"$file\\\" \\\"$conf/AdGuardHome.yaml\\\"; trap - EXIT HUP INT TERM; unset hash file STACKKITS_DNS_CONFIG_JSON STACKKITS_OWNER_HASH_FILE; exec /opt/adguardhome/AdGuardHome -c \\\"$conf/AdGuardHome.yaml\\\" -w /opt/adguardhome/work --no-check-update\"]"
-	forgejoImageRef                = "codeberg.org/forgejo/forgejo:16.0.5-rootless"
-	forgejoImageDigest             = "sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"
-	forgejoRelease                 = "16.0.5-rootless"
-	forgejoCommandJSON             = "[\"/bin/sh\",\"-ec\",\"forgejo migrate \\u0026\\u0026 users=$(forgejo admin user list) \\u0026\\u0026 owner=$(printf '%s\\\\n' \\\"$users\\\" | awk '$1 ~ /^[0-9]+$/ \\u0026\\u0026 $2 == \\\"owner\\\" {print $3 \\\" \\\" $4 \\\" \\\" $5}') \\u0026\\u0026 if [ -n \\\"$owner\\\" ]; then [ \\\"$owner\\\" = \\\"$STACKKITS_OWNER_EMAIL true true\\\" ] || { echo 'Existing Forgejo owner does not match local custody' \\u003e\\u00262; exit 1; }; else count=$(printf '%s\\\\n' \\\"$users\\\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \\\"$count\\\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' \\u003e\\u00262; exit 1; }; password=$(cat \\\"$STACKKITS_OWNER_PASSWORD_FILE\\\"); forgejo admin user create --username owner --email \\\"$STACKKITS_OWNER_EMAIL\\\" --password \\\"$password\\\" --admin --must-change-password=false; fi \\u0026\\u0026 exec forgejo web\"]"
 	ollamaImageRef                 = "docker.io/ollama/ollama:0.34.0"
 	ollamaImageDigest              = "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
 	ollamaRelease                  = "0.34.0"
@@ -215,7 +194,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "12.13.3", Ref: "data.forgejo.org/forgejo/runner:12.13.3", Digest: "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac"},
 	}},
 	"stackkits-forgejo-runtime": {Component: "forgejo", Images: []workloadReleaseImage{
-		{Release: "16.0.5-rootless", Ref: "codeberg.org/forgejo/forgejo:16.0.5-rootless", Digest: "sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"},
+		{Release: "17.0.5-rootless", Ref: "codeberg.org/forgejo/forgejo:17.0.5-rootless", Digest: "sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9"},
 	}},
 	"stackkits-gitea-runtime": {Component: "gitea", Images: []workloadReleaseImage{
 		{Release: "28.5.0-rootless", Ref: "docker.gitea.com/gitea:28.5.0-rootless", Digest: "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"},

@@ -194,7 +194,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			}
 		}
 		var trustedAuthorities []string
-		component, trustedAuthorities = appModuleWithCompanions(component, ctx.Companions)
+		component, trustedAuthorities = AppModuleWithCompanions(component, ctx.Companions)
 		if profile, declared := component.Traits.AcceleratorProfiles[ctx.AcceleratorProfile]; declared {
 			component.Traits.Accelerator = &AppModuleV3Accelerator{Access: profile.Access, ProfileRef: ctx.AcceleratorProfile}
 			if profile.Image != nil {
@@ -313,7 +313,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				// Without a delivery route the legacy renderer binds nothing.
 				continue
 			}
-			value, err := appModuleRouteValue(source, *ctx.Route, trustedAuthorities...)
+			value, err := AppModuleRouteValue(source, *ctx.Route, trustedAuthorities...)
 			if err != nil {
 				return AppModuleRender{}, wrap(ErrRendererFailure, componentPath+".environmentFromRoute."+key, "derive route value", err)
 			}

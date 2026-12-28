@@ -103,6 +103,7 @@ type AppModuleV3HealthPin struct {
 // AppModuleV3CatalogMeta carries optional delivery and catalog presentation
 // metadata so standard modules need no per-app Go deployment graph.
 type AppModuleV3CatalogMeta struct {
+	Retired                  bool                  `json:"retired,omitempty"`
 	DisplayName              string                `json:"displayName,omitempty"`
 	Description              string                `json:"description,omitempty"`
 	BundleKind               string                `json:"bundleKind,omitempty"`
@@ -125,6 +126,7 @@ type AppModuleV3CatalogMeta struct {
 	RouteRequiredOnOIDC      bool                  `json:"routeRequiredOnOIDC,omitempty"`
 	OriginOptional           bool                  `json:"originOptional,omitempty"`
 	OriginUnsetAdmitted      bool                  `json:"originUnsetAdmitted,omitempty"`
+	SchemaFormat             string                `json:"schemaFormat,omitempty"`
 	SchemaBoundary           string                `json:"schemaBoundary,omitempty"`
 	SupportedSiteKinds       []string              `json:"supportedSiteKinds,omitempty"`
 	AllowAnyResources        bool                  `json:"allowAnyResources,omitempty"`

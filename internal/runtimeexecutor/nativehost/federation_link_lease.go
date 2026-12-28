@@ -41,7 +41,7 @@ var (
 	ErrLinkLeaseWindow    = errors.New("link_lease_window: a link lease is valid for at least 2 minutes and at most 24 hours")
 	ErrLinkLeaseFuture    = errors.New("link_lease_future: the link lease is issued more than 10 seconds in the future")
 	ErrLinkLeaseReplayed  = errors.New("link_lease_replayed: the link lease is not newer than the installed one; ask Home for a new lease")
-	ErrLinkLeaseExpired   = errors.New("link_lease_expired: the link lease has less than 60 seconds left; ask Home for a new lease")
+	ErrLinkLeaseExpired   = errors.New("link_lease_expired: Home must renew the link lease")
 	ErrLinkLeaseMissing   = errors.New("link_lease_missing: no link lease is installed; install a lease signed by Home first")
 	ErrLinkLeaseReadback  = errors.New("link_lease_readback: the kernel peer set does not hold the leased peer with the lease's timeout")
 )
@@ -337,7 +337,7 @@ func (o *OSFederationLinkOperations) admitLease(id linkLocalIdentity, record fed
 		}
 	}
 	if notAfter.Sub(now) < federationLinkLeaseFloor {
-		return fail(ErrLinkLeaseExpired)
+		return fail(fmt.Errorf("%w: installation requires at least 60 seconds remaining", ErrLinkLeaseExpired))
 	}
 	return lease, issued, notAfter, nil
 }
@@ -463,7 +463,7 @@ func leaseInForce(record federationLinkCustody, now time.Time) (time.Time, error
 		return time.Time{}, fmt.Errorf("%w: %v", ErrLinkCustodyInvalid, err)
 	}
 	if !now.Before(notAfter) {
-		return time.Time{}, ErrLinkLeaseExpired
+		return time.Time{}, fmt.Errorf("%w: the lease has ended", ErrLinkLeaseExpired)
 	}
 	return notAfter, nil
 }
@@ -476,7 +476,7 @@ func leaseGuardTimeout(record federationLinkCustody, now time.Time) (time.Durati
 		return 0, err
 	}
 	if notAfter.Sub(now) < federationLinkLeaseFloor {
-		return 0, ErrLinkLeaseExpired
+		return 0, fmt.Errorf("%w: bringing the link up requires at least 60 seconds remaining", ErrLinkLeaseExpired)
 	}
 	return time.Duration(leaseKernelTimeout(notAfter, now)) * time.Second, nil
 }

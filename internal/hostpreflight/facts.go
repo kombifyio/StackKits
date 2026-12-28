@@ -108,8 +108,7 @@ type DockerFacts struct {
 	// CDIEnabled is true when the daemon reports CDI spec directories
 	// (Docker Engine 25+ with CDI on; the default from 28.2).
 	CDIEnabled bool `json:"cdiEnabled,omitempty"`
-	// Runtimes are the OCI runtimes the daemon has registered (runc, runsc).
-	Runtimes []string `json:"runtimes,omitempty"`
+	hostconformance.DockerRuntimes
 }
 
 // MemoryFacts reports host memory in gibibytes. Available and Swap are read

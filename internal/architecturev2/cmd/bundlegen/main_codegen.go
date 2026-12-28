@@ -93,7 +93,7 @@ type catalogRendererComponent struct {
 	} `json:"releases"`
 }
 
-func writeRendererWorkloadImagesGo(repoFlag, bundleOut, relativeOutput string) error {
+func writeRuntimeProjections(repoFlag, bundleOut, relativeOutput string) error {
 	repoRoot, err := filepath.Abs(repoFlag)
 	if err != nil {
 		return err
@@ -120,6 +120,14 @@ func writeRendererWorkloadImagesGo(repoFlag, bundleOut, relativeOutput string) e
 		moduleIndex[module.Metadata.ID] = index
 	}
 
+	// Load the declarations after refreshing scaffolded image references. The
+	// same module and component identities own embedded and reference images.
+	if err := writeReferencedModuleScaffolds(repoRoot, bundleRoot); err != nil {
+		return err
+	}
+	if err := writeAppModuleDeclarations(repoRoot, catalog.Modules, moduleIndex); err != nil {
+		return err
+	}
 	internalModules := map[string]bool{}
 	for _, image := range internalRendererWorkloadImages {
 		internalModules[image.moduleID] = true
@@ -147,16 +155,6 @@ func writeRendererWorkloadImageConstants(repoRoot, relativeOutput string, images
 	if !internal {
 		if err := writeEntryReleases(&releases, modules, include); err != nil {
 			return err
-		}
-		if err := projectSingleServiceImages(repoRoot, modules, moduleIndex); err != nil {
-			return err
-		}
-		for moduleID, slug := range goldenComposeModules {
-			if index, ok := moduleIndex[moduleID]; ok {
-				if err := projectComposeImages(repoRoot, slug, modules[index]); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	var source bytes.Buffer

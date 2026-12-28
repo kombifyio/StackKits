@@ -117,6 +117,9 @@ import "list"
 // #AppModuleV3CatalogMeta carries optional delivery and catalog presentation
 // metadata so standard modules need no per-app Go deployment graph.
 #AppModuleV3CatalogMeta: {
+	// Keep the declaration for an earlier installation after catalog removal.
+	// An unknown module reference without this marker is an error.
+	retired?:                  true
 	displayName?:              string & !=""
 	description?:              string & !=""
 	bundleKind?:               string & !=""
@@ -140,7 +143,11 @@ import "list"
 	routeRequiredOnOIDC?:      bool
 	originOptional?:           bool
 	originUnsetAdmitted?:      bool
+	// The workload bundle schema describes the stable wire format. Its
+	// component graph and image pins are checked separately at both ends.
+	schemaFormat?:             "workload-bundle/v2"
 	schemaBoundary?:           string
+	_exactSchema: (schemaFormat == _|_ || (schemaBoundary != _|_ && schemaBoundary != "" && (admitsEarlierContract == _|_ || admitsEarlierContract == false))) & true
 	supportedSiteKinds?:       [...("home" | "cloud")]
 	allowAnyResources?:        bool
 	forbidAccelerator?:        bool
@@ -551,6 +558,10 @@ import "list"
 	servicePort?: int & >0 & <65536
 	secrets: [#AppModuleV3Slug]: #AppModuleV3SecretSlot
 	configFiles: [...#AppModuleV3ConfigFile] | *[]
+	// The exact legacy schema has no field for a config file digest.
+	if catalog != _|_ if catalog.schemaFormat != _|_ {
+		configFiles: []
+	}
 	// Name each backed volume once, even when a helper mounts it too.
 	_backupVolumes: [
 		for c in components for v in c.volumes if v.backup if v.sharedFrom == _|_ {

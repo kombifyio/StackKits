@@ -106,13 +106,7 @@ func main() {
 			err = writeProductKitsGo(*repoFlag, *outFlag, *productKitsGoOutputFlag)
 		}
 		if err == nil && strings.TrimSpace(*rendererImagesGoOutputFlag) != "" {
-			err = writeRendererWorkloadImagesGo(*repoFlag, *outFlag, *rendererImagesGoOutputFlag)
-			if err == nil {
-				err = writeReferencedModuleScaffolds(*repoFlag, *outFlag)
-			}
-			if err == nil {
-				err = writeAppModuleDeclarations(*repoFlag)
-			}
+			err = writeRuntimeProjections(*repoFlag, *outFlag, *rendererImagesGoOutputFlag)
 		}
 		if err == nil && strings.TrimSpace(*contractFixtureOutFlag) != "" {
 			err = runContractFixture(*repoFlag, *contractFixtureOutFlag)
@@ -129,8 +123,6 @@ func main() {
 // releases come only from the compiled catalog.
 type rendererWorkloadImage struct {
 	moduleID, goPrefix, componentRef string
-	// goldenModule owns the AppModuleV3 Compose reference for this runtime.
-	goldenModule string
 	// entrypoint also projects the entry component's governed entrypoint.
 	entrypoint bool
 }
@@ -140,28 +132,11 @@ type rendererWorkloadImage struct {
 // generated file that the public export removes with their renderers.
 var internalRendererWorkloadImages []rendererWorkloadImage
 
-// goldenComposeModules maps runtime modules whose golden Compose references
-// have their immutable image pins kept in step by bundlegen.
-var goldenComposeModules = map[string]string{
-	"stackkits-jellyfin-runtime":    "jellyfin",
-	"stackkits-vaultwarden-runtime": "vaultwarden",
-	"stackkits-private-ai-runtime":  "ollama",
-	"stackkits-immich-runtime":      "immich",
-	"stackkits-n8n-runtime":         "n8n",
-	"stackkits-pterodactyl-runtime": "pterodactyl",
-	"stackkits-stalwart-runtime":    "stalwart",
-}
-
 var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementCA", componentRef: "step-ca"},
 	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementDNS", componentRef: "lan-dns"},
 	{moduleID: "stackkits-home-assistant-runtime", goPrefix: "homeAssistant"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI"},
-	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passbolt"},
-	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passboltMariaDB", componentRef: "passbolt-mariadb"},
-	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloud"},
-	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloudPostgres", componentRef: "nextcloud-postgres"},
-	{moduleID: "stackkits-nextcloud-runtime", goPrefix: "nextcloudValkey", componentRef: "nextcloud-valkey"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteGateway"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteWeb", componentRef: "ente-web"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteMuseum", componentRef: "ente-museum"},
@@ -179,7 +154,6 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-woodpecker-runtime", goPrefix: "woodpeckerAgent", componentRef: "woodpecker-agent"},
 	{moduleID: "stackkits-redroid-runtime", goPrefix: "redroid"},
 	{moduleID: "stackkits-adguard-home-runtime", goPrefix: "adguardHome"},
-	{moduleID: "stackkits-forgejo-runtime", goPrefix: "forgejo"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "ollama", componentRef: "ollama"},
 	{moduleID: "stackkits-anythingllm-runtime", goPrefix: "anythingLLM", entrypoint: true},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "kombifyAIConnector", componentRef: "kombify-ai-connector"},

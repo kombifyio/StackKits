@@ -187,6 +187,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "passbolt"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "passbolt"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef][entryComponent] & {
+		displayName:       "Passbolt"
+		schemaFormat:      "workload-bundle/v2"
+		schemaBoundary:    "provider-lifecycle:not-owned|components:passbolt,mariadb|health:http-status-8080|secret-material:not-included"
+		dataBinding:       "workload"
+		dataClasses:       ["secret"]
+		routeProtocols:    ["https"]
+		routeRequired:     true
+		allowAnyResources: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

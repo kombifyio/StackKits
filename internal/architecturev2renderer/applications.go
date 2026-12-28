@@ -81,7 +81,6 @@ type WorkloadBundleDescriptor struct {
 	AdminPasswordRef string
 	AdminTokenRef    string
 	JWTSecretRef     string
-	SecretRef        string
 	EntryComponent   SelectedPaaSWorkloadComponentDescriptor
 	// AdGuard Home resolver policy.
 	DNSPolicy   AdguardHomeDNSPolicy

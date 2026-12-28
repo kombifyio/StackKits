@@ -68,7 +68,7 @@ const (
 	openWebUIComfyUIWorkflowNodes = `[{"type":"model","key":"ckpt_name","node_ids":["4"]},{"type":"prompt","key":"text","node_ids":["6"]},{"type":"width","key":"width","node_ids":["5"]},{"type":"height","key":"height","node_ids":["5"]},{"type":"n","key":"batch_size","node_ids":["5"]},{"type":"steps","key":"steps","node_ids":["3"]},{"type":"seed","key":"seed","node_ids":["3"]}]`
 )
 
-// governedCompanionEnvironments lists the only primary components that may be
+// governedCompanionEnvironments lists the specialized AI components that may be
 // wired to their selected add-ons, and exactly how. The catalog declares the
 // wiring; the renderer materializes an entry only while its add-on is selected
 // on the node, so an unselected add-on renders nothing.
@@ -76,13 +76,6 @@ var governedCompanionEnvironments = map[string]struct {
 	component string
 	entries   []selectedPaaSCompanionEnvironment
 }{
-	// Nextcloud wires Euro-Office through the upstream eurooffice app configured
-	// by the plan-bound nextcloud-euro-office-setup action (DocumentServerUrl,
-	// DocumentServerInternalUrl, StorageUrl and custodied jwt-secret via stdin);
-	// the Nextcloud container itself receives no secret env var from companion wiring.
-	nextcloudWorkloadModuleID: {component: "nextcloud", entries: []selectedPaaSCompanionEnvironment{
-		{WorkloadRef: "files-office", AlternativeRef: "euro-office", Environment: map[string]string{}},
-	}},
 	privateAIWorkloadModuleID: {component: "open-webui", entries: []selectedPaaSCompanionEnvironment{
 		{WorkloadRef: "ai-documents", AlternativeRef: "docling", Environment: map[string]string{
 			"CONTENT_EXTRACTION_ENGINE": "docling", "DOCLING_SERVER_URL": "http://docling:5001",
@@ -159,13 +152,6 @@ var governedCompanionEnvironments = map[string]struct {
 			"STT_PROVIDER": "generic-openai", "STT_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1", "STT_OPEN_AI_COMPATIBLE_MODEL": "whisper-1",
 			"WHISPER_PROVIDER": "generic-openai", "WHISPER_GENERIC_OPEN_AI_BASE_URL": "http://speechkit:18080/v1", "WHISPER_GENERIC_OPEN_AI_MODEL": "whisper-1",
 			"TTS_PROVIDER": "generic-openai", "TTS_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1", "TTS_OPEN_AI_COMPATIBLE_MODEL": "tts-1", "TTS_OPEN_AI_COMPATIBLE_VOICE_MODEL": "af_bella",
-		}},
-	}},
-	// Forgejo enables Actions automatically when the governed Forgejo Actions
-	// Runner joins forgejo-internal; standalone Forgejo keeps Actions off.
-	forgejoWorkloadModuleID: {component: "forgejo", entries: []selectedPaaSCompanionEnvironment{
-		{WorkloadRef: "dev-ci", AlternativeRef: "forgejo-runner", Environment: map[string]string{
-			"FORGEJO__actions__ENABLED": "true",
 		}},
 	}},
 }
@@ -246,7 +232,8 @@ func validateApplicationDeliveryInputsWithCompanions(unit RenderUnit, moduleRef,
 		Required     bool            `json:"required"`
 		DefaultValue json.RawMessage `json:"defaultValue"`
 	}
-	if err := decodeStrict(unit.InputBindingsJSON(), &bindings); err != nil || len(bindings) != 2 {
+	if err := decodeStrict(unit.InputBindingsJSON(), &bindings); err != nil || len(bindings) != 2 ||
+		bindings[0].TargetRef == bindings[1].TargetRef {
 		return nil, nil, nil, fail(ErrInvalidPlan, path+".inputBindings", "delivery route and companion bindings differ from the compiler-owned contract")
 	}
 	for _, binding := range bindings {

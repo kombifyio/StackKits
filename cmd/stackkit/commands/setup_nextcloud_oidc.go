@@ -68,7 +68,7 @@ func nextcloudOIDCCustody(workspace string, bundle []byte) (*nextcloudOIDCCustod
 // the applied workload bundle, re-verifies that local admin access remains
 // intact, and checks that the Nextcloud container identity did not drift.
 func executeNextcloudOwnerSetup(ctx context.Context, client *http.Client, baseURL, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, release string) (nativeOwnerSetupObservation, error) {
-	bundle, err := architecturev2renderer.ParseNextcloudWorkloadBundle(deployment.Bundle)
+	bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-nextcloud-runtime", deployment.Bundle)
 	if err != nil {
 		return nativeOwnerSetupObservation{}, err
 	}

@@ -27,7 +27,12 @@ It installs gVisor from its apt source (signing key pinned in StackKits),
 adds `runtimes.runsc` to `/etc/docker/daemon.json` without touching other
 settings, and restarts Docker (which restarts every container). On other
 distributions follow https://gvisor.dev/docs/user_guide/install/ and register
-`runsc` by hand; `stackkit host preflight` shows the `sandbox-runtime` check.
+`runsc` by hand. Keep an existing registration, including the path and any
+other options. Its `runtimeArgs` must include `--network=host` and no
+conflicting network flag. This also applies to older path-only entries.
+After editing, restart Docker during a maintenance window and check
+`sandbox-runtime` with `stackkit host preflight`. A retry after an interrupted
+install reuses the exact staged registration and preserves the backup.
 
 ## First sign-in
 

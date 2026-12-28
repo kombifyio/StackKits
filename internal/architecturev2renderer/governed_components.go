@@ -34,10 +34,6 @@ type governedComponentGraph struct {
 	forbidAccelerator bool
 	// unorderedDependsOn compares DependsOn as sets instead of ordered slices.
 	unorderedDependsOn bool
-	// ignoreCompanionDecls clears catalog companion declarations before comparing
-	// (used only when build validates components before materializeCompanionEnvironment
-	// strips them; parse still rejects unmaterialized companion declarations in rendered).
-	ignoreCompanionDecls bool
 }
 
 func (g governedComponentGraph) validate(components []selectedPaaSRuntimeComponent, path string) error {
@@ -105,10 +101,6 @@ func normalizeGovernedComponent(c, want selectedPaaSRuntimeComponent, g governed
 	}
 	if g.allowAnyResources && want.Resources == nil {
 		c.Resources = nil
-	}
-	if g.ignoreCompanionDecls {
-		c.CompanionEnvironment = nil
-		c.CompanionSecretEnvironment = nil
 	}
 	if len(c.Health.Command) == 0 {
 		c.Health.Command = nil

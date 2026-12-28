@@ -140,6 +140,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "guacamole"
 	release:        "1.6.0"
 	entryComponent: "guacamole"
+	// D-2026-12-16-02 retired the standalone remote use case.
+	catalog: retired: true
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {

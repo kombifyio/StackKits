@@ -52,8 +52,11 @@ func discoverAppModules(repoRoot string) ([]string, error) {
 }
 
 type appModuleDeclaration struct {
-	module engine.AppModuleV3
-	raw    []byte
+	// Each directory has one default Compose reference. A companion variant
+	// has a separate module ID and must never overwrite that reference.
+	goldenSlug string
+	module     engine.AppModuleV3
+	raw        []byte
 }
 
 func loadAppModuleDeclarations(repoRoot string) ([]appModuleDeclaration, error) {
@@ -77,7 +80,11 @@ func loadAppModuleDeclarations(repoRoot string) ([]appModuleDeclaration, error) 
 			return nil, fmt.Errorf("duplicate AppModuleV3 moduleRef %s in %s and %s", module.ModuleRef, previous, path)
 		}
 		seen[module.ModuleRef] = path
-		declarations = append(declarations, appModuleDeclaration{module: module, raw: raw})
+		declaration := appModuleDeclaration{module: module, raw: raw}
+		if dir, field, found := strings.Cut(path, "#"); found && field == engine.AppModuleV3Field {
+			declaration.goldenSlug = filepath.Base(dir)
+		}
+		declarations = append(declarations, declaration)
 	}
 	return declarations, nil
 }
@@ -99,13 +106,12 @@ func emitAppModuleFacts(repoRoot string) error {
 // writeAppModuleDeclarations exports each production declaration into the
 // engine's embedded directory, so the installed CLI decodes JSON instead of
 // evaluating CUE. A file no production module owns is removed.
-func writeAppModuleDeclarations(repoFlag string) error {
-	repoRoot, err := filepath.Abs(repoFlag)
+func writeAppModuleDeclarations(repoRoot string, catalog []catalogRendererModule, index map[string]int) error {
+	modules, err := loadAppModuleDeclarations(repoRoot)
 	if err != nil {
 		return err
 	}
-	modules, err := loadAppModuleDeclarations(repoRoot)
-	if err != nil {
+	if err := projectAppModuleImages(repoRoot, modules, catalog, index); err != nil {
 		return err
 	}
 	owned := make(map[string]bool, len(modules))

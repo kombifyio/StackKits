@@ -307,6 +307,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	var result architecturev2.VerifiedApplyResult
 	if len(checkpoint.previous) > 0 {
 		result, err = applyAuthority.ReconcileProductApply(executionContext, architecturev2.ProductApplyReconcileInput{Current: current, Workspace: transaction, OutputLock: outputLock, Versions: g.versions, RequestDigest: checkpoint.RequestDigest})
+		err = explainProviderApplyFailure(err)
 	} else {
 		result, err = executeArchitectureV2ProductApply(
 			executionContext,

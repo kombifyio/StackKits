@@ -83,12 +83,8 @@ func nativeV2PrepareRefusal(report hostpreflight.Report) error {
 			report.Policy,
 		)}
 	}
-	reasons := make([]string, 0, len(blocked))
-	for _, check := range blocked {
-		reasons = append(reasons, check.ID+": "+check.Summary)
-	}
-	return &exitCodeError{code: ExitCodeHostBlocked, err: fmt.Errorf(
+	return hostBlockedError(blocked, fmt.Errorf(
 		"native-v2 host validation failed (%s); no host changes were made",
-		strings.Join(reasons, "; "),
-	)}
+		blockedHostReasons(blocked),
+	))
 }

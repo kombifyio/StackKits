@@ -10,13 +10,11 @@ import (
 	"github.com/kombifyio/stackkits/internal/engine"
 )
 
-// governedHomeIdentityComponents lists the only application components that
+// governedHomeIdentityComponents lists specialized components that
 // may reach the home identity provider server-side and hold a Pocket ID
 // client. Both rights exist for native OIDC sign-in; they are never generic.
 var governedHomeIdentityComponents = map[string]string{
 	homeAssistantWorkloadModuleID: "home-assistant",
-	nextcloudWorkloadModuleID:     "nextcloud",
-	forgejoWorkloadModuleID:       "forgejo",
 }
 
 var pocketIDTemplatePlaceholder = regexp.MustCompile(`\{\{[^}]*\}\}`)
@@ -33,9 +31,6 @@ func validateHomeIdentityRights(moduleRef string, component selectedPaaSRuntimeC
 		return err
 	}
 	if err := validateHomeAssistantOIDC(moduleRef, component, path); err != nil {
-		return err
-	}
-	if err := validateNextcloudOIDC(moduleRef, component, path); err != nil {
 		return err
 	}
 	access, client := component.HomeIdentityAccess, component.PocketIDClient

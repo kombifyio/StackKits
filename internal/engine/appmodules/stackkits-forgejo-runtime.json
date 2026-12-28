@@ -3,15 +3,8 @@
   "moduleRef": "stackkits-forgejo-runtime",
   "workloadRef": "dev",
   "alternativeRef": "forgejo",
-  "release": "16.0.5-rootless",
+  "release": "17.0.5-rootless",
   "entryComponent": "forgejo",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
-  },
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -22,6 +15,30 @@
     "provided": [],
     "conflicts": [],
     "requiresWorkloads": []
+  },
+  "catalog": {
+    "allowAnyResources": true,
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "Forgejo",
+    "originSelector": "single-site",
+    "routeProtocols": [
+      "https"
+    ],
+    "schemaBoundary": "provider-lifecycle:not-owned|components:forgejo|secret-material:not-included|companions:dev-ci/forgejo-runner",
+    "schemaFormat": "workload-bundle/v2",
+    "templateRef": "builtin://workloads/forgejo/bundle/v2.json",
+    "templateVersion": "2.0.0",
+    "unitRef": "forgejo"
+  },
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
   },
   "lifecycle": {
     "minFunctionalLevel": "clean",
@@ -73,8 +90,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "codeberg.org/forgejo/forgejo:16.0.5-rootless",
-        "digest": "sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"
+        "ref": "codeberg.org/forgejo/forgejo:17.0.5-rootless",
+        "digest": "sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9"
       },
       "command": [
         "/bin/sh",

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // containerRuntimeNamePattern bounds the runtime names a daemon may report;
@@ -22,46 +23,72 @@ var containerRuntimeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]*$`)
 // gVisor still intercepts every syscall and owns the filesystem view.
 const GvisorRunscNetworkArg = "--network=host"
 
-// ObserveContainerRuntimes lists the OCI runtimes the local Docker daemon has
-// registered (runc, runsc, ...), sorted. It returns nil when the daemon was
-// not observed, so an absent fact is never mistaken for "no sandbox runtime".
-func ObserveContainerRuntimes(ctx context.Context, source LocalSource) []string {
+// DockerRuntimes retains the registration separately from admission. A
+// differently configured runsc belongs to the operator and must not be
+// overwritten by an installer looking for a missing runtime.
+type DockerRuntimes struct {
+	Runtimes          []string `json:"runtimes,omitempty"`
+	RunscNeedsNetwork bool     `json:"runscNeedsNetwork,omitempty"`
+}
+
+// Usable returns the runtimes eligible for governed workloads. The inventory
+// carries only these names and keeps nil for an unobserved daemon.
+func (d DockerRuntimes) Usable() []string {
+	if !d.RunscNeedsNetwork {
+		return d.Runtimes
+	}
+	return slices.DeleteFunc(slices.Clone(d.Runtimes), func(name string) bool { return name == "runsc" })
+}
+
+// ObserveContainerRuntimes reads the local Docker daemon's runtime registrations.
+func ObserveContainerRuntimes(ctx context.Context, source LocalSource) DockerRuntimes {
 	if source == nil {
 		source = osLocalSource{}
 	}
 	if _, err := source.LookPath("docker"); err != nil {
-		return nil
+		return DockerRuntimes{}
 	}
 	output, err := source.Run(ctx, "docker", "info", "--format", "{{json .Runtimes}}")
 	if err != nil {
-		return nil
+		return DockerRuntimes{}
 	}
 	return ParseDockerRuntimes(output)
 }
 
-// ParseDockerRuntimes parses `docker info --format '{{json .Runtimes}}'`: a
-// map from runtime name to its configuration. nil when it is not parseable.
-// runsc counts only when registered with GvisorRunscNetworkArg: without it a
-// sandboxed component cannot resolve its services, so it is not the runtime
-// the governed components need and the gvisor-runsc resolution applies.
-func ParseDockerRuntimes(output []byte) []string {
+// ParseDockerRuntimes parses the name-to-configuration map from docker info.
+// An absent, null or unreadable map does not prove a registration is missing.
+func ParseDockerRuntimes(output []byte) DockerRuntimes {
 	var runtimes map[string]struct {
 		RuntimeArgs []string `json:"runtimeArgs"`
 	}
 	if err := json.Unmarshal(output, &runtimes); err != nil || runtimes == nil {
-		return nil
+		return DockerRuntimes{}
 	}
-	names := make([]string, 0, len(runtimes))
+	result := DockerRuntimes{Runtimes: make([]string, 0, len(runtimes))}
 	for name, runtime := range runtimes {
-		if name == "runsc" && !slices.Contains(runtime.RuntimeArgs, GvisorRunscNetworkArg) {
-			continue
+		if name == "runsc" {
+			result.RunscNeedsNetwork = !usesDockerNetwork(runtime.RuntimeArgs)
 		}
 		if containerRuntimeNamePattern.MatchString(name) {
-			names = append(names, name)
+			result.Runtimes = append(result.Runtimes, name)
 		}
 	}
-	sort.Strings(names)
-	return names
+	sort.Strings(result.Runtimes)
+	return result
+}
+
+// A conflicting network option could override the expected one.
+func usesDockerNetwork(args []string) bool {
+	if !slices.Contains(args, GvisorRunscNetworkArg) {
+		return false
+	}
+	for _, arg := range args {
+		flag, _, _ := strings.Cut(arg, "=")
+		if (flag == "-network" || flag == "--network") && arg != GvisorRunscNetworkArg {
+			return false
+		}
+	}
+	return true
 }
 
 func validateContainerRuntimeFacts(runtimes []string) error {

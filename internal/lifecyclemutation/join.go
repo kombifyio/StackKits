@@ -32,29 +32,78 @@ func InspectUpgradeTargetApplySnapshot(workspace string, request JoinRequest) (s
 	if request.Phase != PhaseTargetApplyStarted || request.Command != "apply" {
 		return "", errors.New("prior runtime ownership requires target upgrade Apply")
 	}
-	if err := InspectJoin(workspace, request); err != nil {
-		return "", err
-	}
-	root, err := confinedfs.Open(workspace)
+	record, _, err := inspectUpgradeTarget(workspace, request)
 	if err != nil {
 		return "", err
+	}
+	return record.Checkpoint.ExecutorStateSnapshotID, nil
+}
+
+// InspectApplicationUpgrade admits only a verified release replacing another
+// release, with both rollback anchors. Advanced changes and coordinated
+// rollback also use target phases, but may not migrate application data.
+// Return the space left for a data return in the same journal.
+func InspectApplicationUpgrade(workspace string, request JoinRequest) (Record, int, error) {
+	if request.Phase != PhaseTargetGenerateStarted && request.Phase != PhaseTargetApplyStarted {
+		return Record{}, 0, errors.New("application migration requires target upgrade Generate or Apply")
+	}
+	record, room, err := inspectUpgradeTarget(workspace, request)
+	if err != nil {
+		return Record{}, 0, err
+	}
+	if !record.RepeatableUpgrade() || record.Checkpoint.KopiaAnchorID == "" ||
+		record.Target.ExecutableSHA256 != request.ExecutableSHA256 {
+		return Record{}, 0, errors.New("application migration requires a checkpointed release upgrade")
+	}
+	return record, room, nil
+}
+
+// Use one signed journal read for the caller identity and the checkpoint.
+func inspectUpgradeTarget(workspace string, request JoinRequest) (Record, int, error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return Record{}, 0, err
 	}
 	defer root.Close()
 	transaction, err := root.BeginTransaction()
 	if err != nil {
-		return "", err
+		return Record{}, 0, err
 	}
 	defer transaction.Close()
 	record, _, exists, err := loadRecord(workspace, transaction)
 	if err != nil {
-		return "", err
+		return Record{}, 0, err
 	}
-	if !exists || record.Kind != KindUpgrade || record.Status != StatusActive ||
-		record.OperationID != request.OperationID || record.Phase != request.Phase ||
-		record.Checkpoint.ExecutorStateSnapshotID == "" {
-		return "", errors.New("prior runtime ownership has no matching signed upgrade checkpoint")
+	if !exists || record.Kind != KindUpgrade || record.Checkpoint.ExecutorStateSnapshotID == "" {
+		return Record{}, 0, errors.New("prior runtime ownership has no matching signed upgrade checkpoint")
 	}
-	return record.Checkpoint.ExecutorStateSnapshotID, nil
+	if err := requireCurrentJoin(record, request); err != nil {
+		return Record{}, 0, err
+	}
+	room, err := operationRecordRoom(transaction, record.OperationID)
+	if err != nil {
+		return Record{}, 0, err
+	}
+	return record, room, nil
+}
+
+func requireCurrentJoin(record Record, request JoinRequest) error {
+	if record.Status != StatusActive ||
+		record.OperationID != request.OperationID ||
+		record.Phase != request.Phase {
+		return errors.New("internal lifecycle join differs from the exact current signed operation")
+	}
+	expectedVersion, expectedCommand := joinAuthority(record)
+	if request.BinaryVersion != expectedVersion ||
+		request.Command != expectedCommand ||
+		record.Join == nil ||
+		request.BinaryVersion != record.Join.BinaryVersion ||
+		request.Command != record.Join.Command ||
+		request.ExecutableSHA256 != record.Join.ExecutableSHA256 ||
+		digestNonce(request.Nonce) != record.Join.NonceSHA256 {
+		return errors.New("internal lifecycle join binary version or command is not authorized")
+	}
+	return nil
 }
 
 // admitJoin validates and atomically consumes the exact one-use child nonce.
@@ -86,20 +135,11 @@ func inspectJoin(workspace string, request JoinRequest, claim bool) (*confinedfs
 	if err != nil {
 		return nil, err
 	}
-	if !exists || record.Status != StatusActive ||
-		record.OperationID != request.OperationID ||
-		record.Phase != request.Phase {
+	if !exists {
 		return nil, errors.New("internal lifecycle join differs from the exact current signed operation")
 	}
-	expectedVersion, expectedCommand := joinAuthority(record)
-	if request.BinaryVersion != expectedVersion ||
-		request.Command != expectedCommand ||
-		record.Join == nil ||
-		request.BinaryVersion != record.Join.BinaryVersion ||
-		request.Command != record.Join.Command ||
-		request.ExecutableSHA256 != record.Join.ExecutableSHA256 ||
-		digestNonce(request.Nonce) != record.Join.NonceSHA256 {
-		return nil, errors.New("internal lifecycle join binary version or command is not authorized")
+	if err := requireCurrentJoin(record, request); err != nil {
+		return nil, err
 	}
 	if !claim {
 		return nil, nil

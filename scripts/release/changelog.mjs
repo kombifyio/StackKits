@@ -1,3 +1,5 @@
+import { stripTrackingReferences } from './release-notes.mjs'
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -107,7 +109,9 @@ function toReleaseNote(rawLine, index) {
 }
 
 export function parseChangelogSections(markdown) {
-  markdown = markdown.replace(/^## Unreleased[ \t]*\r?$/gm, '## [Unreleased]')
+  // Current tag-derived entries use "## X.Y.Z (date)". Earlier releases
+  // use Markdown links or bracketed versions.
+  markdown = markdown.replace(/^## (Unreleased|\d+\.\d+\.\d+)(?=[ \t]|\r?$)/gm, '## [$1]')
   const headerExpression = /^## \[([^\]]+)\](?:\([^)]+\))?(?:[ \t]+(?:[-\u2014][ \t]+(.+)|\(([^)]+)\)))?[ \t]*\r?$/gm
   const matches = [...markdown.matchAll(headerExpression)]
   const sections = []
@@ -124,7 +128,7 @@ export function parseChangelogSections(markdown) {
     sections.push({
       version,
       date: (match[2] ?? match[3])?.trim() ?? '',
-      body: markdown.slice(sectionStart, sectionEnd).trim(),
+      body: stripTrackingReferences(markdown.slice(sectionStart, sectionEnd)).trim(),
     })
   }
 

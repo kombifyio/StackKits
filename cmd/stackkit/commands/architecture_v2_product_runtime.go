@@ -447,7 +447,7 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		return nil, fmt.Errorf("register OpenTofu runtime owners: %w", err)
 	}
 	registrations = append(registrations, openTofu...)
-	nativeStandalone, err := nativehost.NewOSStandaloneComposeWorkloadOperations(workspaceRoot)
+	nativeStandalone, err := nativehost.NewOSStandaloneComposeWorkloadOperationsForApply(workspaceRoot, standaloneApplicationReleaseAuthority(workspaceRoot, "apply"))
 	if err != nil {
 		return nil, fmt.Errorf("configure standalone Compose application adapter: %w", err)
 	}

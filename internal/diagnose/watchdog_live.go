@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/nodelease"
 )
 
@@ -487,6 +488,14 @@ func reclaimDanglingImagesLive(ctx context.Context, workspace string, policy Rep
 			Status: "refused",
 			Reason: RedactSecrets(authErr.Error()),
 		}, false
+	}
+	// A digest-only prior image may look dangling after its container
+	// was replaced. The node lease covers commands, the signed journal
+	// also protects the gaps between children and interrupted upgrades.
+	if record, active, err := lifecyclemutation.ActiveRecord(workspace); err != nil {
+		return WatchdogRepairOutcome{Effect: effect, Status: "refused", Reason: "lifecycle_unreadable"}, false
+	} else if active && record.Kind == lifecyclemutation.KindUpgrade {
+		return WatchdogRepairOutcome{Effect: effect, Status: "refused", Reason: "lifecycle_custody"}, false
 	}
 	breaker := OpenCircuitBreaker(workspace)
 	breaker.Now = func() time.Time { return now }

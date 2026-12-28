@@ -287,7 +287,7 @@ func Resolutions() []Resolution {
 		{
 			ID: "gvisor-runsc", Title: "Register the gVisor sandbox runtime",
 			AppliesTo: CheckSandboxRuntime, Mode: ModeApply,
-			Summary:       "A selected agent-executing component (agent harness or control plane) runs its container under gVisor (runsc), which Docker on this host has not registered with the container network namespace.",
+			Summary:       "A selected component requires gVisor (runsc) with the network namespace Docker created for its container.",
 			Distributions: debianFamily,
 			Files: []FileChange{
 				{Path: gvisorKeyring, Mode: 0o644, Content: gvisorArchiveKey},
@@ -374,6 +374,16 @@ func ResolutionsForReport(report Report) []Resolution {
 	}
 	matched := make([]Resolution, 0, len(wanted))
 	for _, resolution := range Resolutions() {
+		if resolution.ID == "gvisor-runsc" && !missingRunsc(report) {
+			if wanted[CheckSandboxRuntime] {
+				check := FindCheck(report, CheckSandboxRuntime)
+				matched = append(matched, Resolution{
+					ID: "review-sandbox-runtime", Title: "Review the sandbox runtime registration",
+					AppliesTo: check.ID, Mode: ModeHint, Summary: check.Summary, Guidance: check.Remediation,
+				})
+			}
+			continue
+		}
 		if wanted[resolution.AppliesTo] && answersHost(resolution, wsl) {
 			matched = append(matched, resolution)
 		}

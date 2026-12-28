@@ -1,7 +1,11 @@
 // Package nextcloud -- Nextcloud files module alternative.
 package nextcloud
 
-import "github.com/kombifyio/stackkits/foundation"
+import (
+	"regexp"
+
+	"github.com/kombifyio/stackkits/foundation"
+)
 
 _runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-nextcloud-runtime"]
 
@@ -130,10 +134,12 @@ Contract: foundation.#ModuleContract & {
 			}
 
 			upstream: {
+				// Upgrades follow the pinned Apache image's major and variant.
+				let line = regexp.FindSubmatch("^([0-9]+)[.][0-9]+[.][0-9]+(-apache)$", _runtimeImages["nextcloud"].release)
 				github: repo:    "nextcloud/server"
 				registry: image: "docker.io/library/nextcloud"
 				track:   "minor"
-				pinLine: "35-apache"
+				pinLine: line[1] + line[2]
 			}
 
 			volumes: [
@@ -314,6 +320,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "nextcloud"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "nextcloud"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef][entryComponent] & {
+		displayName:       "Nextcloud"
+		schemaFormat:      "workload-bundle/v2"
+		schemaBoundary:    "companions:workload-companion-list-v1|overwrite-cli-url:route-origin|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included|upstream-cron:5m|identity:pocketid-oidc-native|ingress-auth:native|oidc-login:3.4.0+pkce-s256|php:home-ca-curl|startup:healthy-postgres-tcp-valkey"
+		dataBinding:       "workload"
+		dataClasses:       ["personal"]
+		routeProtocols:    ["https"]
+		routeRequired:     true
+		routeNativeOnly:   true
+		routeAuthRequired: true
+		allowAnyResources: true
+	}
 	delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

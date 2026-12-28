@@ -3,10 +3,10 @@ package hostpreflight
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -263,17 +263,17 @@ func observeCPUBaseline(architecture string) *bool {
 
 // dockerInfo is the subset of docker info this admission needs.
 type dockerInfo struct {
-	ServerVersion   string         `json:"ServerVersion"`
-	OperatingSystem string         `json:"OperatingSystem"`
-	Driver          string         `json:"Driver"`
-	CgroupDriver    string         `json:"CgroupDriver"`
-	CgroupVersion   string         `json:"CgroupVersion"`
-	MemoryLimit     bool           `json:"MemoryLimit"`
-	SwapLimit       bool           `json:"SwapLimit"`
-	DockerRootDir   string         `json:"DockerRootDir"`
-	SecurityOptions []string       `json:"SecurityOptions"`
-	CDISpecDirs     []string       `json:"CDISpecDirs"`
-	Runtimes        map[string]any `json:"Runtimes"`
+	ServerVersion   string          `json:"ServerVersion"`
+	OperatingSystem string          `json:"OperatingSystem"`
+	Driver          string          `json:"Driver"`
+	CgroupDriver    string          `json:"CgroupDriver"`
+	CgroupVersion   string          `json:"CgroupVersion"`
+	MemoryLimit     bool            `json:"MemoryLimit"`
+	SwapLimit       bool            `json:"SwapLimit"`
+	DockerRootDir   string          `json:"DockerRootDir"`
+	SecurityOptions []string        `json:"SecurityOptions"`
+	CDISpecDirs     []string        `json:"CDISpecDirs"`
+	Runtimes        json.RawMessage `json:"Runtimes"`
 }
 
 func observeDocker(ctx context.Context) DockerFacts {
@@ -286,8 +286,12 @@ func observeDocker(ctx context.Context) DockerFacts {
 
 	bounded, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	output, err := exec.CommandContext(bounded, "docker", "info", "--format", "{{json .}}").CombinedOutput()
+	output, err := exec.CommandContext(bounded, "docker", "info", "--format", "{{json .}}").Output()
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			output = append(output, exit.Stderr...)
+		}
 		text := strings.TrimSpace(string(output))
 		facts.Diagnostic = boundedDiagnostic(text)
 		facts.PermissionDenied = strings.Contains(strings.ToLower(text), "permission denied")
@@ -308,10 +312,9 @@ func observeDocker(ctx context.Context) DockerFacts {
 	facts.SwapLimitSupported = info.SwapLimit
 	facts.RootDir = info.DockerRootDir
 	facts.CDIEnabled = len(info.CDISpecDirs) > 0
-	for name := range info.Runtimes {
-		facts.Runtimes = append(facts.Runtimes, name)
-	}
-	sort.Strings(facts.Runtimes)
+	// Use Apply's admission rule, including the network namespace argument
+	// required for a working runsc registration.
+	facts.DockerRuntimes = hostconformance.ParseDockerRuntimes(info.Runtimes)
 	for _, option := range info.SecurityOptions {
 		if strings.Contains(option, "rootless") {
 			facts.Rootless = true

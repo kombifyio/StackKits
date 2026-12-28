@@ -54,16 +54,11 @@ func observeJournalCommit(ctx context.Context, child preparedExecution, replayed
 
 // criticalRuntimeTargets reports whether a prepared child carries core work.
 //
-// The steps of one operation are independent by construction. A workload that
-// fails takes only itself down, so the remaining workloads must still be
-// attempted -- that is the difference between a stack that is missing one app
-// and a stack that was never installed. Core work is the shared foundation the
-// workloads sit on, so a failure there makes the rest meaningless and stops the
-// rollout. A child without runtime targets is treated as core, because nothing
-// proves it is safe to skip past.
+// A core may have its own workload ref. A child without runtime targets is
+// also treated as critical because nothing proves it is safe to skip past.
 func criticalRuntimeTargets(targets []runtimeexecutor.RuntimeTarget) bool {
 	for _, target := range targets {
-		if target.WorkloadRef == "" {
+		if applyoutcome.IsCoreRuntime(target.ModuleRef, target.WorkloadRef) {
 			return true
 		}
 	}
@@ -77,8 +72,34 @@ func criticalRuntimeTargets(targets []runtimeexecutor.RuntimeTarget) bool {
 // foundation the other steps need, so they are still attempted and the unit
 // is reported degraded instead of failing the rollout.
 func stopsRollout(child preparedExecution, err error) bool {
-	return child.critical && !applyoutcome.DegradedOnly(err)
+	if !child.critical || applyoutcome.DegradedOnly(err) {
+		return false
+	}
+	// A channel can contain a healthy core and an independently failed app.
+	// Use the owner's disposition only for this exact request. Never pick
+	// one branch of a joined error and hide a separate channel fault.
+	if child.scope == ScopeChannel {
+		for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+			switch nested := cause.(type) {
+			case *ReconcileRequiredError:
+				return nested.Critical() || nested.operation.ParentRequestDigest != child.request.RequestDigest
+			case *settledDirectFailure:
+				return nested.requestDigest != child.request.RequestDigest
+			}
+		}
+	}
+	return true
 }
+
+// settledDirectFailure carries the same non-critical disposition as a
+// journaled partial result, without inventing a journal or replay evidence.
+type settledDirectFailure struct {
+	requestDigest string
+	cause         error
+}
+
+func (e *settledDirectFailure) Error() string { return e.cause.Error() }
+func (e *settledDirectFailure) Unwrap() error { return e.cause }
 
 func normalizeCompensationMode(mode runtimeapply.CompensationMode) (runtimeapply.CompensationMode, error) {
 	if mode == "" {
@@ -113,7 +134,7 @@ func executePrepared(
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("runtime dispatch requires at least one prepared child")
 	}
 	if nilRuntimeApplyJournal(journal) {
-		return executePreparedDirect(ctx, prepared)
+		return executePreparedDirect(ctx, parent.RequestDigest, prepared)
 	}
 	if ctx.Value(journalParentKey{}) == nil {
 		ctx = context.WithValue(ctx, journalParentKey{}, parent.RequestDigest)
@@ -348,7 +369,7 @@ func executePrepared(
 	return outcome, nil
 }
 
-func executePreparedDirect(ctx context.Context, prepared []preparedExecution) (runtimeexecutor.ExecutionOutcome, error) {
+func executePreparedDirect(ctx context.Context, requestDigest string, prepared []preparedExecution) (runtimeexecutor.ExecutionOutcome, error) {
 	outcome := runtimeexecutor.ExecutionOutcome{}
 	failures := make([]error, 0, len(prepared))
 	gate := platformGate{}
@@ -364,7 +385,7 @@ func executePreparedDirect(ctx context.Context, prepared []preparedExecution) (r
 		appendResult(&outcome, result)
 	}
 	if len(failures) > 0 {
-		return runtimeexecutor.ExecutionOutcome{}, errors.Join(failures...)
+		return runtimeexecutor.ExecutionOutcome{}, &settledDirectFailure{requestDigest: requestDigest, cause: errors.Join(failures...)}
 	}
 	sortExecutionOutcome(&outcome)
 	return outcome, nil

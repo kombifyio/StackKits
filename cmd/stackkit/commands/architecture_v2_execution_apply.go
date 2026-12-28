@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
+	"github.com/kombifyio/stackkits/internal/tofu"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"gopkg.in/yaml.v3"
 	"path"
@@ -33,11 +34,26 @@ func executeArchitectureV2ProductApply(
 	if err == nil {
 		return result, nil
 	}
+	// Fresh host evidence cannot repair the provider package or the root.
+	if providerApplyFailure(err) {
+		return architecturev2.VerifiedApplyResult{}, explainProviderApplyFailure(err)
+	}
 	var reconcile *architecturev2.ProductApplyReconcileRequiredError
 	if !errors.As(err, &reconcile) || reconcile.RequestDigest() == "" {
 		return architecturev2.VerifiedApplyResult{}, err
 	}
 	return reconcileArchitectureV2ProductApply(ctx, authority, input, resolveInput, reconcile.RequestDigest(), err)
+}
+
+func providerApplyFailure(err error) bool {
+	return errors.Is(err, tofu.ErrProviderClosureInvalid) || errors.Is(err, tofu.ErrProviderMirrorMissing)
+}
+
+func explainProviderApplyFailure(err error) error {
+	if !providerApplyFailure(err) {
+		return err
+	}
+	return fmt.Errorf("check the OpenTofu root and provider pins. If providers are missing or mismatched, restore them from the same complete StackKit release archive as the installed CLI before retrying Apply: %w", err)
 }
 
 func reconcileArchitectureV2ProductApply(
@@ -60,7 +76,7 @@ func reconcileArchitectureV2ProductApply(
 		RequestDigest: requestDigest,
 	})
 	if err != nil {
-		return architecturev2.VerifiedApplyResult{}, errors.Join(primaryErr, err)
+		return architecturev2.VerifiedApplyResult{}, explainProviderApplyFailure(errors.Join(primaryErr, err))
 	}
 	return result, nil
 }

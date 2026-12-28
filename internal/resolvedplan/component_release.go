@@ -218,6 +218,16 @@ func StableComponentRelease(release string) bool {
 	return ok && !componentPreReleaseMarker.MatchString(tag.suffix)
 }
 
+// ComponentReleaseCore returns the numeric parts of a release tag, padded
+// with zeros. Compare data versions independently of registry, prefix and
+// variant. Image selection still requires the exact release line.
+func ComponentReleaseCore(release string) ([4]int, bool) {
+	tag, ok := parseComponentReleaseTag(release)
+	var core [4]int
+	copy(core[:], tag.core)
+	return core, ok
+}
+
 // ComponentReleaseLater orders two release tags by their numeric core;
 // comparable is false unless both are on one release line (the same prefix
 // and variant suffix).

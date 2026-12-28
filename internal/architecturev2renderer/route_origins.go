@@ -82,19 +82,3 @@ func PocketIDCallbackURLsForOrigins(templates, origins []string) []string {
 	}
 	return callbacks
 }
-
-// additionalRouteOrigins are the HTTPS origins (no path) of a delivery route's
-// non-primary addresses, on the route's port, in plan order.
-func additionalRouteOrigins(route *applicationDeliveryRoute) []string {
-	if route == nil {
-		return nil
-	}
-	var origins []string
-	for _, host := range route.additionalHosts() {
-		if route.Port != 0 && route.Port != 443 {
-			host = net.JoinHostPort(host, strconv.Itoa(route.Port))
-		}
-		origins = append(origins, "https://"+host)
-	}
-	return origins
-}

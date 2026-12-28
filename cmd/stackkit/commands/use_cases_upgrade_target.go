@@ -180,6 +180,14 @@ func releaseUpdateTarget(selected releaseWorkload, o useCaseUpgradeOptions) (res
 	if state != resolvedplan.ComponentReleaseApplied {
 		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedSuperseded, "release %s is not after the StackKits default %s of %s", target.Version, selected.choice.Admitted[0].Release, selected.workload)
 	}
+	// A catalog can test releases on both sides of a major boundary.
+	// Refuse here, before the scoped command opens a rollback checkpoint
+	// that neither Generate nor Apply could use for a Kit migration.
+	before, beforeOK := resolvedplan.ComponentReleaseCore(selected.current.Release)
+	after, afterOK := resolvedplan.ComponentReleaseCore(target.Version)
+	if beforeOK && afterOK && !resolvedplan.SameReleaseMajor(before[0], after[0]) {
+		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedOutOfTrack, "%s cannot move from %s to %s in a scoped update; review a supported StackKits release with stackkit upgrade", selected.workload, selected.current.Release, target.Version)
+	}
 	if o.automatic && !resolvedplan.ComponentReleaseInTrack(selected.choice.Track, selected.current.Release, target.Version) {
 		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedOutOfTrack, "automatic update to %s leaves the installed release track of %s", target.Version, selected.current.Release)
 	}

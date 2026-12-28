@@ -3,9 +3,6 @@ package architecturev2renderer
 import (
 	"bytes"
 	"encoding/json"
-	"net"
-	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/kombifyio/stackkits/foundation"
@@ -23,14 +20,11 @@ const (
 // application links. Runtime loopback ports and request headers are not URL
 // authorities. Files and Git share this projection.
 func applicationHTTPSRootURL(route *applicationDeliveryRoute) (string, error) {
-	if route == nil || route.Host == "" || route.Protocol != "https" || !route.TLS.Required {
+	value, err := appModuleRouteEnvValue("https-root-url", route)
+	if err != nil {
 		return "", fail(ErrInvalidPlan, "application.deliveryRoute", "native application links require a declared HTTPS route")
 	}
-	host := route.Host
-	if route.Port != 0 && route.Port != 443 {
-		host = net.JoinHostPort(host, strconv.Itoa(route.Port))
-	}
-	return (&url.URL{Scheme: "https", Host: host, Path: strings.TrimRight(route.Path, "/") + "/"}).String(), nil
+	return value, nil
 }
 
 type applicationDeliveryTLS struct {

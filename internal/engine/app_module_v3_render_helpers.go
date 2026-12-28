@@ -44,10 +44,10 @@ func appModuleWithSettings(component AppModuleV3Component, settings map[string]s
 	return component, nil
 }
 
-// appModuleWithCompanions adds the wiring of every selected companion to a
+// AppModuleWithCompanions adds the wiring of every selected companion to a
 // component and returns the internal hosts the companions call it by. The
 // declaration stays untouched.
-func appModuleWithCompanions(component AppModuleV3Component, selected []AppModuleCompanion) (AppModuleV3Component, []string) {
+func AppModuleWithCompanions(component AppModuleV3Component, selected []AppModuleCompanion) (AppModuleV3Component, []string) {
 	var authorities []string
 	environment, secrets := maps.Clone(component.Environment), maps.Clone(component.SecretEnvironment)
 	for _, companion := range component.Companions {

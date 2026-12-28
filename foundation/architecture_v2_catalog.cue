@@ -10509,8 +10509,8 @@ _architectureV2Modules: list.Concat([[
 					"role":      "application"
 					"lifecycle": "daemon"
 					"image": {
-						"ref":    "codeberg.org/forgejo/forgejo:16.0.5-rootless"
-						"digest": "sha256:5effb7305584aca479b29fde6f9631a6dbe86ae798ae02eeea33a3666f0c0bf8"
+						"ref":    "codeberg.org/forgejo/forgejo:17.0.5-rootless"
+						"digest": "sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9"
 					}
 					"dependsOn": []
 					"networkRefs": [

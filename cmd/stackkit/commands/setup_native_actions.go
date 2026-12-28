@@ -39,13 +39,13 @@ func custodiedOwnerPasswordRef(deployment nativehost.SelectedPaaSWorkloadDeploym
 		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-paperless-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.NextcloudOwnerLoginAction:
-		bundle, err := architecturev2renderer.ParseNextcloudWorkloadBundle(deployment.Bundle)
+		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-nextcloud-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.GiteaOwnerLoginAction:
 		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-gitea-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	case appsetup.ForgejoOwnerLoginAction:
-		bundle, err := architecturev2renderer.ParseForgejoWorkloadBundle(deployment.Bundle)
+		bundle, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-forgejo-runtime", deployment.Bundle)
 		return bundle.OwnerPasswordRef, err
 	default:
 		return "", errors.New("the selected application has no custodied owner login action")

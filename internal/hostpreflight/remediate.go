@@ -59,25 +59,31 @@ type Record struct {
 // process may not carry out. It is a refusal, not a failure: nothing ran.
 var ErrResolutionNotExecutable = errors.New("resolution cannot be carried out here")
 
-// Executable reports whether ApplyResolution could run this resolution now,
-// and why not when it could not. It performs no probing and changes nothing,
-// so a caller can list honest options before asking for consent.
-func Executable(resolution Resolution) (bool, string) {
+// CheckResolution performs the same read-only checks for preview and execution.
+// A live Docker probe is needed only for a runsc installation.
+func CheckResolution(ctx context.Context, resolution Resolution) error {
 	switch {
 	case resolution.Mode != ModeApply:
-		return false, "this is advice: the change is outside what StackKits may do for you"
+		return errors.New("this is advice: the change is outside what StackKits may do for you")
 	case runtime.GOOS != "linux":
-		return false, "host remediation applies to Linux hosts only"
+		return errors.New("host remediation applies to Linux hosts only")
 	case resolution.WSL == WSLOnly && !hostconformance.OnWSL(nil):
-		return false, "this fix applies to WSL2 hosts only"
+		return errors.New("this fix applies to WSL2 hosts only")
 	case resolution.WSL == WSLNever && hostconformance.OnWSL(nil):
-		return false, "this fix does not apply to a WSL2 host: the GPU driver there is the Windows NVIDIA driver, and a Linux NVIDIA driver inside WSL breaks GPU paravirtualization; see " + ResolutionNVIDIAWindowsDriver
-	case resolution.RequiresRoot && os.Geteuid() != 0:
-		return false, "run this again as root (sudo stackkit host remediate --apply " + resolution.ID + " --yes)"
-	case !supportsDistribution(resolution, hostDistributionIDs()):
-		return false, "this fix installs packages for " + strings.Join(resolution.Distributions, " and ") + " hosts only; " + strings.Join(resolution.Guidance, " ")
+		return errors.New("this fix does not apply to a WSL2 host: the GPU driver there is the Windows NVIDIA driver, and a Linux NVIDIA driver inside WSL breaks GPU paravirtualization; see " + ResolutionNVIDIAWindowsDriver)
 	}
-	return true, ""
+	if resolution.ID == "gvisor-runsc" {
+		if err := checkRunscInstall(ctx, resolution); err != nil {
+			return err
+		}
+	}
+	switch {
+	case resolution.RequiresRoot && os.Geteuid() != 0:
+		return errors.New("run this again as root (sudo stackkit host remediate --apply " + resolution.ID + " --yes)")
+	case !supportsDistribution(resolution, hostDistributionIDs()):
+		return errors.New("this fix installs packages for " + strings.Join(resolution.Distributions, " and ") + " hosts only; " + strings.Join(resolution.Guidance, " "))
+	}
+	return nil
 }
 
 // ApplyResolution carries out one resolution and returns the account of it.
@@ -91,10 +97,14 @@ func ApplyResolution(ctx context.Context, resolution Resolution) (Record, error)
 		ID: resolution.ID, Title: resolution.Title, AppliesTo: resolution.AppliesTo,
 		StartedAt: time.Now().UTC(),
 	}
-	executable, reason := Executable(resolution)
-	if !executable {
-		record.Status, record.Reason, record.FinishedAt = "refused", reason, time.Now().UTC()
-		return record, fmt.Errorf("%w: %s", ErrResolutionNotExecutable, reason)
+	if err := CheckResolution(ctx, resolution); err != nil {
+		record.Reason, record.FinishedAt = err.Error(), time.Now().UTC()
+		if errors.Is(err, errRunscReady) {
+			record.Status = "skipped"
+			return record, nil
+		}
+		record.Status = "refused"
+		return record, fmt.Errorf("%s: %w: %w", resolution.ID, ErrResolutionNotExecutable, err)
 	}
 
 	record.Status = "applied"
@@ -169,8 +179,13 @@ func nextFileContent(change FileChange, existing []byte, exists bool) ([]byte, b
 	case change.Merge != nil:
 		document := map[string]any{}
 		if exists && len(strings.TrimSpace(string(existing))) > 0 {
-			if err := json.Unmarshal(existing, &document); err != nil {
-				return nil, false, fmt.Errorf("%s is not valid JSON; refusing to overwrite it", change.Path)
+			if err := json.Unmarshal(existing, &document); err != nil || document == nil {
+				return nil, false, fmt.Errorf("%s must be a JSON object. Refusing to overwrite it", change.Path)
+			}
+		}
+		if runtimes, ok := change.Merge["runtimes"].(map[string]any); ok {
+			if skip, err := checkRuntimeMerge(change, document, runtimes); skip || err != nil {
+				return nil, skip, err
 			}
 		}
 		mergeJSONObjects(document, change.Merge)

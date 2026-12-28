@@ -181,7 +181,7 @@ func ObserveNodeInventory(ctx context.Context, probe LocalProbe) (NodeInventoryF
 		StorageCapacity:             storageCapacity,
 		DockerDaemon:                observeLocalDockerDaemon(ctx, source),
 		Accelerators:                ObserveAccelerators(ctx, source),
-		ContainerRuntimes:           ObserveContainerRuntimes(ctx, source),
+		ContainerRuntimes:           ObserveContainerRuntimes(ctx, source).Usable(),
 		HostKernelCapabilities:      ObserveHostKernelCapabilities(source),
 	}, nil
 }

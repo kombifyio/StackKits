@@ -70,6 +70,7 @@ type standaloneComposeHTTPProber interface {
 // Docker Compose capability. Server and Docker-daemon lifecycle stay outside
 // this boundary.
 type osStandaloneComposeWorkloadOperations struct {
+	releases           ApplicationReleaseAuthority
 	ownFirewallReceipt *ownappfirewall.Receipt
 	ownFirewallRuleset string
 	ownFirewallFactory func(context.Context, string, bool, ...ownappfirewall.AllowTarget) (*ownappfirewall.Guard, error)
@@ -91,6 +92,12 @@ type osStandaloneComposeWorkloadOperations struct {
 // NewOSStandaloneComposeWorkloadOperations constructs the local no-PaaS
 // workload adapter for an existing owner workspace.
 func NewOSStandaloneComposeWorkloadOperations(workspaceRoot string) (NativeWorkloadComposeOperations, error) {
+	return NewOSStandaloneComposeWorkloadOperationsForApply(workspaceRoot, ApplicationReleaseAuthority{})
+}
+
+// NewOSStandaloneComposeWorkloadOperationsForApply binds an upgrade verifier
+// to the actual Apply executor. Other clients cannot approve a migration.
+func NewOSStandaloneComposeWorkloadOperationsForApply(workspaceRoot string, releases ApplicationReleaseAuthority) (NativeWorkloadComposeOperations, error) {
 	if strings.TrimSpace(workspaceRoot) == "" {
 		return nil, errors.New("standalone Compose operations require a workspace root")
 	}
@@ -104,6 +111,7 @@ func NewOSStandaloneComposeWorkloadOperations(workspaceRoot string) (NativeWorkl
 	}
 	return &osStandaloneComposeWorkloadOperations{
 		workspaceRoot: filepath.Clean(absolute),
+		releases:      releases,
 		runner:        osStandaloneComposeProcessRunner{},
 		prober:        osStandaloneComposeHTTPProber{},
 	}, nil

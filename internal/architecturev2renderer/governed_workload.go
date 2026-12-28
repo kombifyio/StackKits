@@ -265,6 +265,12 @@ func (w governedWorkload) build(unit RenderUnit, contract RendererContract) (sel
 	return bundle, nil
 }
 
+// A bundle must identify the same kind of concrete target on creation and
+// when it is read back from disk, even when no delivery route is present.
+func completeWorkloadTarget(site, node, instance string) bool {
+	return strings.TrimSpace(site) != "" && strings.TrimSpace(node) != "" && strings.TrimSpace(instance) != ""
+}
+
 // validateRuntime admits one container on one exact node with no daemon,
 // socket, interface or runtime-network authority.
 func (w governedWorkload) validateRuntime(unit RenderUnit, path string) (siteRef, nodeRef string, err error) {
@@ -280,6 +286,7 @@ func (w governedWorkload) validateRuntime(unit RenderUnit, path string) (siteRef
 	siteRef, hasSite := unit.SiteRef()
 	nodeRef, hasNode := unit.NodeRef()
 	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
+		!completeWorkloadTarget(siteRef, nodeRef, unit.InstanceID()) ||
 		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
 		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
 		return "", "", fail(ErrInvalidPlan, path+".instances", "%s requires one exact node-local target", w.name)
@@ -311,6 +318,9 @@ func (w governedWorkload) parse(data []byte) (WorkloadBundleDescriptor, error) {
 	var bundle selectedPaaSWorkloadBundle
 	if err := decodeStrict(data, &bundle); err != nil {
 		return none, wrap(ErrInvalidPlan, path, "decode closed "+w.name+" workload bundle", err)
+	}
+	if !completeWorkloadTarget(bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef) {
+		return none, fail(ErrInvalidPlan, path+".target", "%s requires an exact site, node, and instance target", w.name)
 	}
 	if w.earlierAPIVersion != "" && bundle.APIVersion == w.earlierAPIVersion {
 		w.apiVersion = w.earlierAPIVersion

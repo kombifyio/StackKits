@@ -181,7 +181,11 @@ func (session *Session) RecordRoom() (int, error) {
 	if session == nil || session.transaction == nil {
 		return 0, errors.New("active lifecycle mutation session is required")
 	}
-	entries, err := session.transaction.Walk(operationsRoot + "/" + session.record.OperationID)
+	return operationRecordRoom(session.transaction, session.record.OperationID)
+}
+
+func operationRecordRoom(tx *confinedfs.Transaction, operationID string) (int, error) {
+	entries, err := tx.Walk(operationsRoot + "/" + operationID)
 	return maxHistoryEntries - len(entries), err
 }
 

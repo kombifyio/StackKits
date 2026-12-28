@@ -3,10 +3,16 @@ package nativehost
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -15,18 +21,21 @@ import (
 	"github.com/kombifyio/stackkits/internal/applicationrelease"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 const (
-	applicationReleaseDowngradeUnrestored = "application_release_downgrade_unrestored"
-	applicationReleaseUnknown             = "application_release_unknown"
-	applicationReleaseOperationOpen       = "application_release_operation_open"
-	applicationDatabaseMajorUnmoved       = "application_database_major_unmoved"
+	applicationReleaseMajorRequiresUpgrade = "application_release_major_requires_upgrade"
+	applicationReleaseUncovered            = "application_release_rollback_unavailable"
+	applicationReleaseDowngradeUnrestored  = "application_release_downgrade_unrestored"
+	applicationReleaseUnknown              = "application_release_unknown"
+	applicationReleaseOperationOpen        = "application_release_operation_open"
+	applicationDatabaseMajorUnmoved        = "application_database_major_unmoved"
 )
 
-// ApplicationReleaseSafetyError refuses an Apply that would start an earlier
-// release of an application on data a later release may already have migrated.
+// ApplicationReleaseSafetyError protects data at Generate and before a
+// standalone application can start on a different release.
 type ApplicationReleaseSafetyError struct {
 	reason, workload, from, to string
 	// component is the companion database or cache whose version is refused;
@@ -34,7 +43,10 @@ type ApplicationReleaseSafetyError struct {
 	component string
 	// choice reports a workload whose catalog admits a release selection.
 	choice bool
+	cause  error
 }
+
+func (e *ApplicationReleaseSafetyError) Unwrap() error { return e.cause }
 
 // subject names what the refused release belongs to.
 func (e *ApplicationReleaseSafetyError) subject() string {
@@ -45,19 +57,37 @@ func (e *ApplicationReleaseSafetyError) subject() string {
 }
 
 func (e *ApplicationReleaseSafetyError) Error() string {
+	if e.reason == applicationReleaseUncovered {
+		return "StackKits cannot restore all data for " + e.subject() + " after changing from " + e.from + " to " + e.to
+	}
+	if e.reason == applicationReleaseMajorRequiresUpgrade {
+		return "Changing " + e.subject() + " from " + e.from + " to " + e.to + " requires a verified StackKits upgrade and rollback checkpoint"
+	}
 	if e.reason == applicationDatabaseMajorUnmoved {
 		return "Apply refused to start " + e.subject() + " " + e.to + " on data of " + e.from + " without the guided database move"
 	}
 	if e.reason == applicationReleaseOperationOpen {
-		return "Apply refused " + e.subject() + " " + e.to + " while release operation " + e.from + " governs it"
+		return "StackKits refused " + e.subject() + " " + e.to + " while release operation " + e.from + " governs it"
 	}
 	if e.reason == applicationReleaseDowngradeUnrestored {
 		return "Apply refused to start " + e.subject() + " " + e.to + " on data of " + e.from + " without the scoped release rollback"
 	}
-	return "Apply cannot establish the release of the existing " + e.workload + " data"
+	return "StackKits cannot establish the release of the existing " + e.workload + " data"
 }
 
 func (e *ApplicationReleaseSafetyError) ActionableError() actionableerror.Contract {
+	if e.reason == applicationReleaseUncovered {
+		return actionableerror.New("stackkit_command_denied", e.reason, e.Error()+".", []string{
+			"Keep the workspace intact. A major upgrade needs the same managed volumes on both sides.",
+			"Check the application manager, writable host paths and volumes outside the backup. Use a migration that covers this storage before switching releases.",
+		}, false)
+	}
+	if e.reason == applicationReleaseMajorRequiresUpgrade {
+		return actionableerror.New("stackkit_command_denied", e.reason, e.Error()+".", []string{
+			"Keep the workspace, local images and backup. After removal, check the signed deletion record and whether any project volumes or containers remain.",
+			"Run stackkit upgrade --dry-run from the applied release. For a supported upgrade, use stackkit upgrade --to <reviewed-release> --owner-approve with the exact version you reviewed.",
+		}, false)
+	}
 	if e.reason == applicationDatabaseMajorUnmoved {
 		return actionableerror.New("stackkit_command_denied", e.reason,
 			"StackKits blocked "+e.subject()+" "+e.to+" before changing runtime files or containers: its data is still the format of "+e.from+", which that version does not open.",
@@ -91,8 +121,8 @@ func (e *ApplicationReleaseSafetyError) ActionableError() actionableerror.Contra
 			guidance, false)
 	}
 	return actionableerror.New("stackkit_command_denied", e.reason,
-		"StackKits found existing "+e.workload+" runtime custody but cannot read its release.",
-		[]string{"Restore the matching StackKits workspace and runtime custody for this application, then retry."}, false)
+		"StackKits cannot verify the installed release and data of "+e.workload+".",
+		[]string{"Use the previously applied StackKits release. Restore its matching workspace and original Compose files from backup before retrying. Do not guess the installed image."}, false)
 }
 
 // requireApplicationReleaseTransition keeps an earlier release from opening
@@ -102,8 +132,8 @@ func (e *ApplicationReleaseSafetyError) ActionableError() actionableerror.Contra
 // restored, and nothing while a checkpoint or rollback is incomplete. Without
 // an open operation any move of applied runtime custody to an earlier release
 // is refused, and a release-choice workload with data but no custody is refused.
-// A StackKits release whose default is later than the expected release moves
-// forward past it and is admitted.
+// A later default can supersede an operation only within its major line.
+// Crossing a major with existing data requires a separate Kit upgrade.
 func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransition(
 	ctx context.Context,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
@@ -114,7 +144,7 @@ func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransit
 		return unknown
 	}
 	to := componentImageTag(target.ImageRef)
-	project := "stackkit-" + bundle.WorkloadRef + "-" + bundle.NodeRef
+	project := localbackuppolicy.StandaloneComposeProjectName(bundle.WorkloadRef, bundle.NodeRef)
 	// Every workload may move its entry release (`stackkit use-cases
 	// upgrade`), so its release operations are always consulted. A workload
 	// with tested releases or a running override is a release choice whose
@@ -123,6 +153,7 @@ func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransit
 	choice := len(architecturev2renderer.AdmittedWorkloadReleases(bundle.ModuleRef)) > 1 || (known && !atDefault)
 	record, open, err := applicationrelease.OpenFor(o.workspaceRoot, bundle.WorkloadRef)
 	if err != nil {
+		unknown.cause = err
 		return unknown
 	}
 	choice = choice || open || runsCompanionRelease(bundle)
@@ -130,9 +161,19 @@ func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransit
 	if governs && record.State != applicationrelease.StateCheckpointed && record.State != applicationrelease.StateRolledBack {
 		return &ApplicationReleaseSafetyError{reason: applicationReleaseOperationOpen, workload: bundle.WorkloadRef, component: record.ComponentRef, from: record.OperationID, to: to}
 	}
-	images, persisted, err := persistedApplicationImages(o.workspaceRoot, project)
+	prior, err := persistedApplicationCustody(o.workspaceRoot, project)
 	if err != nil {
+		unknown.cause = err
 		return unknown
+	}
+	if prior != nil && !bundle.OwnApplication {
+		entry := applicationEntryTarget{adapter: o.adapterRef, workload: bundle.WorkloadRef, module: bundle.ModuleRef, entry: bundle.EntryComponent,
+			site: bundle.SiteRef, node: bundle.NodeRef, ref: target.ImageRef, digest: target.ImageDigest}
+		entry.reinstall = o.releases.reinstallCheck(ctx, o.workspaceRoot, o.runner, bundle.WorkloadRef, bundle.NodeRef)
+		reinstall, err := entry.checkMajorUpgrade(ctx, prior, record, open, bundle.Components, o.releases.Upgrade)
+		if err != nil || reinstall {
+			return err
+		}
 	}
 	if governs && record.ComponentRef == "" {
 		expected := record.TargetRelease
@@ -140,30 +181,37 @@ func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransit
 			expected = record.PriorRelease
 		}
 		if to != expected {
-			// A StackKits release whose default is later than the selected
-			// release moves the application further forward, from a completed
-			// checkpoint as from restored prior data; the retained data stays
-			// the checkpoint of the prior release.
-			if later, comparable := releaseIsLater(to, expected); !comparable || !later {
+			if later, comparable := releaseIsLater(to, expected); !comparable || !later ||
+				!resolvedplan.ComponentReleaseInTrack(resolvedplan.ComponentReleaseTrackMinor, expected, to) {
 				return &ApplicationReleaseSafetyError{reason: applicationReleaseOperationOpen, workload: bundle.WorkloadRef, from: record.OperationID, to: to}
 			}
 		}
 	}
-	if !persisted {
-		// Without custody nothing runs that could be earlier, but an open
-		// database move still names the one version its data belongs to.
+	if prior == nil {
+		if !bundle.OwnApplication {
+			if err := o.releases.requireNoPriorInstall(bundle.WorkloadRef, bundle.NodeRef); err != nil {
+				return err
+			}
+		}
+		// Even a module with just one catalog pin may find data from a
+		// different release. Compose can reuse an unlabelled volume by name.
+		volumes, uncovered := applicationDataVolumes(bundle.Components)
+		protected := known && !bundle.OwnApplication && (len(volumes) > 0 || uncovered)
+		if protected || choice && !governs {
+			for _, filter := range applicationReleaseVolumeFilters(project, protected) {
+				raw, err := o.runner.Run(ctx, applicationReleaseVolumeDiscoveryArgs(filter), o.workspaceRoot)
+				if err != nil || len(bytes.TrimSpace(raw)) > 0 {
+					unknown.cause = err
+					return unknown
+				}
+			}
+		}
 		if governs && record.ComponentRef != "" {
-			return requireCompanionReleaseTransitions(bundle, images, record, governs)
-		}
-		if !choice || governs {
-			return nil
-		}
-		raw, err := o.runner.Run(ctx, applicationReleaseVolumeDiscoveryArgs(project), o.workspaceRoot)
-		if err != nil || len(bytes.TrimSpace(raw)) > 0 {
-			return unknown
+			return requireCompanionReleaseTransitions(bundle, nil, record, governs)
 		}
 		return nil
 	}
+	images := prior.images
 	if !governs || record.ComponentRef != "" {
 		image := images[bundle.EntryComponent]
 		if image == "" {
@@ -316,72 +364,103 @@ func PersistedApplicationEntryImage(workspaceRoot, project, entry string) (strin
 	if project == marketplaceProject {
 		return persistedMarketplaceEntryImage(workspaceRoot, entry)
 	}
-	return readPersistedEntryImage(applicationRuntimeDirectory(workspaceRoot, project), project, entry)
+	prior, err := persistedApplicationCustody(workspaceRoot, project)
+	return persistedEntryImage(prior, entry, err)
 }
 
 func applicationRuntimeDirectory(workspaceRoot, project string) string {
 	return filepath.Join(workspaceRoot, ".stackkit", "runtime", "applications", project)
 }
 
-// persistedApplicationImages reads every service image of one applied
-// standalone Compose project.
-func persistedApplicationImages(workspaceRoot, project string) (map[string]string, bool, error) {
-	return readPersistedImages(applicationRuntimeDirectory(workspaceRoot, project), project)
+// Inspect each application relative to its owner workspace. A linked parent
+// directory cannot redirect the release decision to another installation.
+func persistedApplicationCustody(workspaceRoot, project string) (*applicationComposeCustody, error) {
+	return readPersistedImages(workspaceRoot, ".stackkit/runtime/applications/"+project, project)
 }
 
-// readPersistedEntryImage reads the entry service image of the project's
-// persisted Compose custody; persisted is false for a project never applied.
 func readPersistedEntryImage(directory, project, entry string) (string, bool, error) {
-	images, persisted, err := readPersistedImages(directory, project)
-	if err != nil || !persisted {
+	prior, err := readPersistedImages(directory, "", project)
+	return persistedEntryImage(prior, entry, err)
+}
+
+func persistedEntryImage(prior *applicationComposeCustody, entry string, err error) (string, bool, error) {
+	if err != nil || prior == nil {
 		return "", false, err
 	}
-	if images[entry] == "" {
+	if prior.images[entry] == "" {
 		return "", false, errors.New("application Compose custody lacks its entry service")
 	}
-	return images[entry], true, nil
+	return prior.images[entry], true, nil
 }
 
-func readPersistedImages(directory, project string) (map[string]string, bool, error) {
+type applicationComposeCustody struct {
+	uncoveredMount bool
+	images         map[string]string
+	volumes        []string
+	composeDigest  string
+}
+
+func readPersistedImages(directory, relative, project string) (*applicationComposeCustody, error) {
 	info, err := os.Lstat(directory)
 	if os.IsNotExist(err) {
-		return nil, false, nil
+		return nil, nil
 	}
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, false, errors.New("application runtime custody is unavailable")
-	}
-	if standaloneComposeRuntimeCustodyAbsent(directory) {
-		return nil, false, nil
+		return nil, errors.New("application runtime custody is unavailable")
 	}
 	root, err := confinedfs.Open(directory)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer func() { _ = root.Close() }()
 	tx, err := root.BeginTransaction()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer func() { _ = tx.Close() }()
-	compose, composeInfo, err := tx.ReadStableBounded("compose.yaml", standaloneComposeOutputMax)
-	if err != nil || composeInfo == nil || !composeInfo.Mode().IsRegular() {
-		return nil, false, errors.New("application Compose custody is unavailable")
+	composePath := path.Join(relative, "compose.yaml")
+	// The OpenTofu wrapper directory can exist before a first Apply.
+	// An environment without its Compose file is incomplete custody.
+	exists, _, err := tx.Exists(composePath)
+	if err != nil {
+		return nil, err
 	}
+	if !exists {
+		envExists, _, err := tx.Exists(path.Join(relative, standaloneComposeEnvFile))
+		if err != nil || envExists {
+			return nil, errors.New("application Compose custody is incomplete")
+		}
+		return nil, nil
+	}
+	compose, composeInfo, err := tx.ReadStableBounded(composePath, standaloneComposeOutputMax)
+	if err != nil || composeInfo == nil || !composeInfo.Mode().IsRegular() {
+		return nil, errors.New("application Compose custody is unavailable")
+	}
+	defer clear(compose)
 	var document standaloneComposeDocument
 	decoder := yaml.NewDecoder(bytes.NewReader(compose))
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&document); err != nil || document.Name != project {
-		return nil, false, errors.New("application Compose custody differs from its project identity")
+	if err := decoder.Decode(&document); err != nil || document.Name != project || decoder.Decode(new(any)) != io.EOF {
+		return nil, errors.New("application Compose custody differs from its project identity")
 	}
 	images := make(map[string]string, len(document.Services))
 	for name, service := range document.Services {
 		images[name] = service.Image
 	}
-	return images, true, nil
+	return &applicationComposeCustody{images: images, uncoveredMount: hasUncoveredApplicationMount(document), volumes: slices.Sorted(maps.Keys(document.Volumes)),
+		composeDigest: fmt.Sprintf("sha256:%x", sha256.Sum256(compose))}, nil
 }
 
-func applicationReleaseVolumeDiscoveryArgs(project string) []string {
-	return []string{"volume", "ls", "--filter", "label=com.docker.compose.project=" + project, "--format", "{{.Name}}"}
+func applicationReleaseVolumeFilters(project string, named bool) []string {
+	filters := []string{"label=com.docker.compose.project=" + project}
+	if named {
+		filters = append(filters, "name=^"+project+"_")
+	}
+	return filters
+}
+
+func applicationReleaseVolumeDiscoveryArgs(filter string) []string {
+	return []string{"volume", "ls", "--filter", filter, "--format", "{{.Name}}"}
 }
 
 // validApplicationReleaseDiscoveryQuery admits only the read-only volume
@@ -391,6 +470,11 @@ func validApplicationReleaseDiscoveryQuery(args []string) bool {
 		return false
 	}
 	project, ok := strings.CutPrefix(args[3], "label=com.docker.compose.project=stackkit-")
+	if !ok {
+		if project, ok = strings.CutPrefix(args[3], "name=^stackkit-"); ok {
+			project, ok = strings.CutSuffix(project, "_")
+		}
+	}
 	return ok && applicationReleaseProjectPattern.MatchString(project)
 }
 

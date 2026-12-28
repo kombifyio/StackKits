@@ -12,6 +12,7 @@ Recorded failures in [CHANGELOG](../CHANGELOG.md):
 - Managed origin HTTP 526 / kombify.me certificate wait: `origin_tls_rejected`, `origin_certificate_missing`.
 - Kopia OOM: `oom_killed`.
 - PKI leaf before route: `pki_leaf_unavailable`.
+- Unverified Docker sandbox runtime list: `sandbox_runtime_unverified`.
 - Unprivileged unshare probe: `namespace_probe_unverified`.
 - Nominal RAM / MemTotal admission: `runtime-capacity-unsatisfied`.
 - EC2 Nitro virtualization label: `host_virtualization_unrecognized`.
@@ -96,6 +97,7 @@ A missing managed Origin CA certificate is a typed degraded completion; Standard
 | `retired_platform_present` | Komodo, Dokploy, Runtipi or the Coolify 4.1 built into the core still manages applications of this homelab, and this StackKits version no longer runs them. Nothing was changed. | Back up those applications, or remove them, with the StackKits version that installed them. Then restore the backup into a new StackKits workspace: docs/runbooks/paas-to-opentofu-restore-cutover.md. Do not delete their containers, volumes or `.stackkit` directory by hand. | false |
 | `root_required` | Apply changes host services, the firewall and the identity signer, which need root. Nothing was changed. | Run `sudo stackkit apply` from this workspace with the same flags. | false |
 | `runtime-capacity-unsatisfied` | The observed host capacity does not satisfy the selected module profiles. | Inspect the reported deficient resource and its observed and required values. Increase that resource or reduce selected profile demand, then regenerate; do not replace attested inventory with guessed capacity. | true |
+| `sandbox_runtime_unverified` | Host preflight refused to mutate this host. Docker did not report its registered sandbox runtimes. | Check access to the target Docker daemon and run `stackkit host preflight` before changing any runtime. | true |
 | `secret_unavailable` | A required runtime secret or environment value was not resolvable. | Establish workload secret custody, then retry. | false |
 | `selected_adapter_backup_restore_unavailable` | The workload's selected runtime adapter has no admitted backup/restore lifecycle, so its data is outside this node's signed backup source. | Keep the existing application data and runtime-manager custody. Use an explicitly approved transition to an adapter with admitted backup/restore, or wait for that selected adapter's complete data lifecycle. A Core-only snapshot does not prove backup coverage for this application. | false |
 | `stored_plan_invalid` | The stored ResolvedPlan is not accepted by this CLI's canonical Plan contract. | Keep the original Plan, manifest, release and Owner custody unchanged. Inspect the retained generation with `stackkit plan --source-generation --json` through its already installed attested source release; if unavailable, use `stackkit kit prepare-source-generation --help`. Follow the kit's supported upgrade policy; do not edit the Plan, replay the installer or use a newly resolved candidate as execution authority. | false |

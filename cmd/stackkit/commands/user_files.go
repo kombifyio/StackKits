@@ -229,7 +229,7 @@ func requiresCloudreveAccount(setup applicationlifecycle.SetupInput, moduleRef s
 	case setup.ActionRefs[0] == "cloudreve-owner-bootstrap" && moduleRef == "stackkits-cloudreve-runtime":
 		return true, nil
 	case setup.ActionRefs[0] == appsetup.NextcloudOwnerLoginAction && moduleRef == "stackkits-nextcloud-runtime":
-		if _, err := architecturev2renderer.ParseNextcloudWorkloadBundle(bundle); err != nil {
+		if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-nextcloud-runtime", bundle); err != nil {
 			return false, fmt.Errorf("verify Nextcloud sign-in bundle: %w", err)
 		}
 		return false, nil

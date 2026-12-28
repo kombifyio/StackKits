@@ -427,6 +427,11 @@ func validateAppModuleV3Metadata(module AppModuleV3, path string) error {
 		}
 	}
 	if module.Catalog != nil {
+		if format := module.Catalog.SchemaFormat; format != "" &&
+			(format != "workload-bundle/v2" || module.Catalog.SchemaBoundary == "" ||
+				module.Catalog.AdmitsEarlierContract || len(module.ConfigFiles) > 0) {
+			return fail(ErrInvalidModule, path+".catalog.schemaFormat", "a workload bundle requires its exact schema boundary and cannot omit file identity")
+		}
 		if (module.Catalog.TemplateRef == "") != (module.Catalog.TemplateVersion == "") {
 			return fail(ErrInvalidModule, path+".catalog", "templateRef and templateVersion must be supplied together")
 		}

@@ -92,10 +92,13 @@ func reportRemediationPlan(cmd *cobra.Command, report hostpreflight.Report) erro
 	matched := hostpreflight.ResolutionsForReport(report)
 	plan := remediationPlan{SchemaVersion: remediationSchemaVersion}
 	for _, resolution := range matched {
-		executable, reason := hostpreflight.Executable(resolution)
-		plan.Findings = append(plan.Findings, remediationEntry{
-			Resolution: resolution, Executable: executable, Reason: reason,
-		})
+		entry := remediationEntry{Resolution: resolution}
+		if err := hostpreflight.CheckResolution(cmd.Context(), resolution); err != nil {
+			entry.Reason = err.Error()
+		} else {
+			entry.Executable = true
+		}
+		plan.Findings = append(plan.Findings, entry)
 	}
 	if hostRemediateJSON {
 		return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", plan)
@@ -104,7 +107,13 @@ func reportRemediationPlan(cmd *cobra.Command, report hostpreflight.Report) erro
 		return nil
 	}
 	if len(plan.Findings) == 0 {
-		printSuccess("Host preflight found nothing that needs fixing")
+		if blocked := report.BlockedChecks(); len(blocked) > 0 {
+			printWarning("No automatic fix is available. %s", blockedHostReasons(blocked))
+		} else if report.Status == hostpreflight.StatusPass {
+			printSuccess("Host preflight found nothing that needs fixing")
+		} else {
+			printInfo("No matching host fixes. Run stackkit host preflight to review the findings.")
+		}
 		return nil
 	}
 	for _, entry := range plan.Findings {
@@ -140,9 +149,6 @@ func runHostRemediation(
 			resolution.ID, resolution.Summary,
 		)
 	}
-	if executable, reason := hostpreflight.Executable(resolution); !executable {
-		return fmt.Errorf("%s cannot run here: %s", resolution.ID, reason)
-	}
 
 	record, applyErr := hostpreflight.ApplyResolution(cmd.Context(), resolution)
 	record.Before = hostpreflight.FindCheck(before, resolution.AppliesTo)
@@ -166,7 +172,9 @@ func runHostRemediation(
 		}
 		return applyErr
 	}
-	printRemediationRecord(record)
+	if record.Status != "refused" {
+		printRemediationRecord(record)
+	}
 	return applyErr
 }
 
@@ -192,12 +200,11 @@ func runAutoRemediation(
 		if !resolution.AutoInstallerEligible {
 			continue
 		}
-		executable, reason := hostpreflight.Executable(resolution)
-		if !executable {
-			printVerbose("%s skipped: %s", resolution.ID, reason)
+		record, err := hostpreflight.ApplyResolution(cmd.Context(), resolution)
+		if record.Status == "refused" {
+			printVerbose("%s skipped: %s", resolution.ID, record.Reason)
 			continue
 		}
-		record, err := hostpreflight.ApplyResolution(cmd.Context(), resolution)
 		record.Before = hostpreflight.FindCheck(before, resolution.AppliesTo)
 		if err == nil {
 			after := evaluateHostPreflight(context.WithoutCancel(cmd.Context()), workspace, kit, policy)
@@ -239,6 +246,10 @@ func printRemediationRecord(record hostpreflight.Record) {
 		default:
 			printInfo("%s", target)
 		}
+	}
+	if record.Status == "skipped" {
+		printInfo("%s skipped: %s", record.ID, record.Reason)
+		return
 	}
 	if record.Status == "applied" && record.After != nil {
 		printSuccess("%s applied; %s is now %s", record.ID, record.AppliesTo, record.After.Status)

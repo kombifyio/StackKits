@@ -5,6 +5,10 @@
   "alternativeRef": "guacamole",
   "release": "1.6.0",
   "entryComponent": "guacamole",
+  "capabilities": {},
+  "catalog": {
+    "retired": true
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -17,7 +21,6 @@
     "requiredSafetyInit": []
   },
   "settings": [],
-  "capabilities": {},
   "route": {
     "serviceRef": "remote",
     "targetPort": 8080,

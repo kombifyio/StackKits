@@ -11,6 +11,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
@@ -115,8 +116,11 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 			return err
 		}
 	}
-	// Inspection can observe fresh facts without replacing the held Inventory.
-	if persistPath != "" && !options.inventoryReadOnly {
+	// Inspection observes fresh facts without replacing the held Inventory.
+	// Plan, Verify and drift detection also run beside a restored older release,
+	// whose closed schema rejects facts it does not know.
+	inspects := mode == architectureV2Plan || mode == architectureV2Verify
+	if persistPath != "" && !options.inventoryReadOnly && !inspects {
 		if err := persistInventoryDocument(persistPath, inventory); err != nil {
 			return err
 		}
@@ -220,9 +224,6 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		}
 		if err := validateArchitectureV2GenerateOptions(wd, options, current.OutputRoot()); err != nil {
 			return err
-		}
-		if _, err := authority.PersistCanonicalPlan(planPath, resolved.CanonicalPlan); err != nil {
-			return fmt.Errorf("persist current canonical ResolvedPlan for generation: %w", err)
 		}
 	}
 	execute := func(transaction *confinedfs.Transaction, outputLock *confinedfs.OutputLock) error {
@@ -369,6 +370,15 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	}
 	if mode == architectureV2Generate {
 		return withLifecycleMutation(wd, "generate", func() error {
+			// Keep the installed plan intact until the upgrade has proved
+			// its prior data and the child has claimed the exact signed phase.
+			authorize := standaloneApplicationReleaseAuthority(wd, "generate")
+			if err := nativehost.RequireApplicationReleaseGeneration(ctx, wd, current, authorize); err != nil {
+				return err
+			}
+			if _, err := authority.PersistCanonicalPlan(planPath, resolved.CanonicalPlan); err != nil {
+				return fmt.Errorf("persist current canonical ResolvedPlan for generation: %w", err)
+			}
 			if err := execute(nil, nil); err != nil || !storeSpec || strings.TrimSpace(lifecycleJoinOperation) != "" {
 				return err
 			}

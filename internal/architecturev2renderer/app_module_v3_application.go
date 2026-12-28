@@ -79,7 +79,7 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		}
 	}
 
-	schema := appModuleV3RendererSchema(module, entry, staticConfigFiles, catalog.SchemaBoundary)
+	schema := appModuleV3RendererSchema(module, entry, staticConfigFiles, kind, catalog)
 
 	secretSlots := make([]string, 0, len(module.Secrets))
 	for slot := range module.Secrets {
@@ -129,14 +129,16 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		}
 	}
 	expectedComponents, hasMediaLibrary, lanSettings := appModuleV3ExpectedComponents(module)
+	wiring, err := appModuleCompanionWiring(entry)
+	if err != nil {
+		return Application{}, err
+	}
+	expectedComponents[entryIdx].CompanionEnvironment = wiring
 	routeEnvMappings := maps.Clone(entry.EnvironmentFromRoute)
 
 	routeRule := appModuleV3RouteRule(name, catalog, endpoint)
 
-	// Select primary originEnv for governedWorkload if exactly one standard
-	// origin URL mapping is declared and no additional route-derived vars exist;
-	// otherwise handle all environmentFromRoute vars uniformly in materialize/rendered.
-	useMultiRouteEnv := len(routeEnvMappings) > 0
+	useRouteEnv := len(routeEnvMappings) > 0
 
 	w := governedWorkload{
 		kind:                  kind,
@@ -194,9 +196,6 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		if ref, ok := bundle.SecretRefs["jwt-secret"]; ok {
 			descriptor.JWTSecretRef = ref
 		}
-		if ref, ok := bundle.SecretRefs["database-password"]; ok {
-			descriptor.SecretRef = ref
-		}
 		if entryComp := w.entryIn(bundle.Components); entryComp != nil {
 			if rawPort := entryComp.Environment["FTLCONF_dns_port"]; rawPort != "" {
 				if port, err := strconv.Atoi(rawPort); err == nil && port > 0 && port <= 65535 {
@@ -235,7 +234,9 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 	prevMaterialize := w.materialize
 	prevRendered := w.rendered
 
-	if len(lanSettings) > 0 {
+	if len(wiring) > 0 {
+		w.inputs = governedCompanionInputs(lanSettings...)
+	} else if len(lanSettings) > 0 {
 		w.inputs = governedSettingInputs(lanSettings...)
 	}
 
@@ -263,12 +264,20 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 				}
 			}
 		}
-		if useMultiRouteEnv && (inputs.route != nil || !catalog.OriginOptional) {
+		var trusted []string
+		if len(wiring) > 0 {
+			hosts, err := materializeAppModuleCompanions(entry, w.entryIn(bundle.Components), inputs.companions, path+".runtime.components")
+			if err != nil {
+				return err
+			}
+			trusted = hosts
+		}
+		if useRouteEnv && (inputs.route != nil || !catalog.OriginOptional) {
 			entryComp := w.entryIn(bundle.Components)
 			if entryComp == nil {
 				return fail(ErrInvalidPlan, path+".runtime.components", "%s entry component is absent", name)
 			}
-			if err := materializeAppModuleRouteEnv(entryComp, routeEnvMappings, inputs.route, path+".runtime.components"); err != nil {
+			if err := materializeAppModuleRouteEnv(entryComp, routeEnvMappings, inputs.route, path+".runtime.components", trusted...); err != nil {
 				return err
 			}
 		}
@@ -297,7 +306,11 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 				}
 			}
 		}
-		if useMultiRouteEnv && (bundle.DeliveryRoute != nil || !catalog.OriginOptional) {
+		if len(wiring) > 0 {
+			if err := verifyAppModuleCompanions(entry, wiring, w.entryIn(components), bundle.DeliveryRoute, catalog, path+".components"); err != nil {
+				return err
+			}
+		} else if useRouteEnv && (bundle.DeliveryRoute != nil || !catalog.OriginOptional) {
 			entryComp := w.entryIn(components)
 			if entryComp == nil {
 				return fail(ErrInvalidPlan, path+".components", "%s entry component is absent", name)
@@ -393,13 +406,16 @@ func appModuleV3RouteRule(name string, catalog engine.AppModuleV3CatalogMeta, en
 	}
 }
 
-func appModuleV3RendererSchema(module engine.AppModuleV3, entry engine.AppModuleV3Component, files []selectedPaaSConfigFile, boundary string) string {
+func appModuleV3RendererSchema(module engine.AppModuleV3, entry engine.AppModuleV3Component, files []selectedPaaSConfigFile, kind string, catalog engine.AppModuleV3CatalogMeta) string {
+	if catalog.SchemaFormat == "workload-bundle/v2" {
+		return "stackkit.workload-bundle/v2|" + kind + "|application-adapter|route:" + applicationDeliveryRouteValueType + "|" + catalog.SchemaBoundary
+	}
 	schema := "stackkit.app-module/v3|" + module.ModuleRef + "|" + module.WorkloadRef + "|" + module.AlternativeRef + "|" + module.Release + "|" + entry.Image.Digest
 	if len(files) > 0 {
 		schema += "|files:" + governedConfigFilesDigest(files)
 	}
-	if boundary != "" {
-		schema += "|" + boundary
+	if catalog.SchemaBoundary != "" {
+		schema += "|" + catalog.SchemaBoundary
 	}
 	return schema
 }
@@ -605,37 +621,21 @@ func validateAppModuleV3ComponentGraph(
 	}.validate(normalizedActual, path)
 }
 
-func appModuleRouteEnvValue(source string, route *applicationDeliveryRoute) (string, error) {
+func appModuleRouteEnvValue(source string, route *applicationDeliveryRoute, trusted ...string) (string, error) {
 	if route == nil {
 		return "", fail(ErrInvalidPlan, "deliveryRoute", "route-derived environment requires a delivery route")
 	}
-	switch source {
-	case "https-root-url":
-		return applicationHTTPSRootURL(route)
-	case "https-base-url", "https-origin":
-		root, err := applicationHTTPSRootURL(route)
-		if err != nil {
-			return "", err
-		}
-		return strings.TrimSuffix(root, "/"), nil
-	case "route-host":
-		if route.Host == "" {
-			return "", fail(ErrInvalidPlan, "deliveryRoute.host", "delivery route host is required")
-		}
-		return route.Host, nil
-	case "https-trusted-origins":
-		root, err := applicationHTTPSRootURL(route)
-		if err != nil {
-			return "", err
-		}
-		origin := strings.TrimSuffix(root, "/")
-		return strings.Join(append([]string{origin}, additionalRouteOrigins(route)...), ","), nil
-	default:
-		return "", fail(ErrInvalidPlan, "environmentFromRoute", "unsupported route source %q", source)
+	value, err := engine.AppModuleRouteValue(source, engine.AppModuleRoute{
+		Host: route.Host, Port: route.Port, Path: route.Path, Protocol: route.Protocol,
+		TLSRequired: route.TLS.Required, AdditionalHosts: route.additionalHosts(),
+	}, trusted...)
+	if err != nil {
+		return "", wrap(ErrInvalidPlan, "deliveryRoute", "derive route value", err)
 	}
+	return value, nil
 }
 
-func materializeAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings map[string]string, route *applicationDeliveryRoute, path string) error {
+func materializeAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings map[string]string, route *applicationDeliveryRoute, path string, trusted ...string) error {
 	keys := make([]string, 0, len(mappings))
 	for k := range mappings {
 		keys = append(keys, k)
@@ -645,7 +645,7 @@ func materializeAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings 
 		if _, declared := entry.Environment[envName]; declared {
 			return fail(ErrInvalidPlan, path, "%s comes only from the delivery route", envName)
 		}
-		value, err := appModuleRouteEnvValue(mappings[envName], route)
+		value, err := appModuleRouteEnvValue(mappings[envName], route, trusted...)
 		if err != nil {
 			return err
 		}
@@ -657,14 +657,14 @@ func materializeAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings 
 	return nil
 }
 
-func verifyAndStripAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings map[string]string, route *applicationDeliveryRoute, unsetAdmitted bool, path string) error {
+func verifyAndStripAppModuleRouteEnv(entry *selectedPaaSRuntimeComponent, mappings map[string]string, route *applicationDeliveryRoute, unsetAdmitted bool, path string, trusted ...string) error {
 	keys := make([]string, 0, len(mappings))
 	for k := range mappings {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, envName := range keys {
-		want, err := appModuleRouteEnvValue(mappings[envName], route)
+		want, err := appModuleRouteEnvValue(mappings[envName], route, trusted...)
 		if err != nil {
 			return err
 		}
