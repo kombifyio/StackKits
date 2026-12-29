@@ -20,7 +20,72 @@
       "vault-owner-invite"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "open-signups",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "help": "Anyone who can open the app can create an account, so turn this on only while you are adding people.",
+      "label": "Let people create their own account",
+      "widens": "self-signup"
+    },
+    {
+      "id": "member-invitations",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Allow invitations",
+      "help": "People who manage an organization can invite others by e-mail address."
+    },
+    {
+      "id": "vault-trash-days",
+      "type": "integer",
+      "required": false,
+      "default": 0,
+      "help": "Deleted entries are gone for good after this time; 0 keeps them until someone empties the trash.",
+      "label": "Empty the trash after",
+      "max": 3650,
+      "min": 0,
+      "unit": "days"
+    },
+    {
+      "id": "send-links",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Allow Send",
+      "help": "People can share a text or a file through a link that ends by itself."
+    },
+    {
+      "id": "emergency-access",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Emergency access",
+      "help": "A person you trust can ask for access to your vault."
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -96,6 +161,56 @@
         "digest": "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"
       },
       "nativeSecretReader": "env-file",
+      "settingVariants": [
+        {
+          "settingRef": "open-signups",
+          "valueEnvironment": "SIGNUPS_ALLOWED"
+        },
+        {
+          "settingRef": "member-invitations",
+          "valueEnvironment": "INVITATIONS_ALLOWED"
+        },
+        {
+          "settingRef": "vault-trash-days",
+          "valueEnvironment": "TRASH_AUTO_DELETE_DAYS"
+        },
+        {
+          "settingRef": "send-links",
+          "valueEnvironment": "SENDS_ALLOWED"
+        },
+        {
+          "settingRef": "emergency-access",
+          "valueEnvironment": "EMERGENCY_ACCESS_ALLOWED"
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "LOG_LEVEL": "error"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "LOG_LEVEL": "warn"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "LOG_LEVEL": "info"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "LOG_LEVEL": "debug"
+          }
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "SIGNUPS_ALLOWED": "false"

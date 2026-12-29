@@ -15,6 +15,9 @@ services:
                     memory: 2g
                 reservations:
                     memory: 256m
+        command:
+            - dashboard
+            - /config
         volumes:
             - esphome-config:/config
         networks:

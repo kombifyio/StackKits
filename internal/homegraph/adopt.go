@@ -1,6 +1,9 @@
 package homegraph
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Side names the system whose value a decision keeps.
 type Side string
@@ -19,8 +22,17 @@ const (
 	ConflictRoomFloorMismatch  ConflictKind = "room_floor_mismatch"
 	ConflictDeviceRoomMismatch ConflictKind = "device_room_mismatch"
 	ConflictNameCollision      ConflictKind = "name_collision"
+	ConflictNameMismatch       ConflictKind = "name_mismatch"
+	ConflictLevelMismatch      ConflictKind = "level_mismatch"
 	ConflictDeletedOnOneSide   ConflictKind = "deleted_on_one_side"
 )
+
+// Decision is the person's answer to one conflict. A name_collision kept from
+// Home Assistant names the exact counterpart in HAID; no other conflict has one.
+type Decision struct {
+	Side Side
+	HAID string
+}
 
 // Match pairs one kombify object with the Home Assistant object it equals.
 type Match struct {
@@ -47,7 +59,8 @@ type Conflict struct {
 	HAID      string
 	Name      string
 	// Kombify and HA are the contradicting values as the person reads them
-	// (floor name, room name, or the object's name for the other kinds).
+	// (floor name, room name, floor level, or the object's name for the other
+	// kinds). An empty HA level means Home Assistant has none.
 	Kombify string
 	HA      string
 	// Candidates are the Home Assistant ids a name_collision is ambiguous
@@ -131,6 +144,7 @@ func planAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool, proposals 
 	fr := matchObjects(fk, fh, m.Floors, firstRun, true)
 	ap.collect("floor", fr, fName, hfName)
 	floorPair := pairMap(fr.pairs)
+	ap.floorFields(g.Floors, snap.Floors, floorPair)
 
 	haArea := map[string]HAArea{}
 	harName := map[string]string{}
@@ -156,6 +170,7 @@ func planAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool, proposals 
 	// Room to floor contradictions.
 	for _, p := range rr.pairs {
 		r, a := roomByID[p[0]], haArea[p[1]]
+		ap.nameMismatch("room", p[0], p[1], r.Name, a.Name)
 		kFloorHA, kFloorName := "", ""
 		if r.FloorID != nil {
 			kFloorHA, kFloorName = floorPair[*r.FloorID], fName[*r.FloorID]
@@ -202,6 +217,43 @@ func planAdoption(g Graph, snap HASnapshot, m Mapping, firstRun bool, proposals 
 			Subject: "device", KombifyID: p[0], HAID: p[1], Name: d.Name, Kombify: kRoomName, HA: haRoomName})
 	}
 	return ap
+}
+
+// floorFields lists the differing fields of matched floors, each on its own.
+func (ap *AdoptionPlan) floorFields(floors []Floor, native []HAFloor, pairs map[string]string) {
+	byID := make(map[string]HAFloor, len(native))
+	for _, h := range native {
+		byID[h.FloorID] = h
+	}
+	for _, f := range floors {
+		hid, ok := pairs[f.ID]
+		if !ok {
+			continue
+		}
+		h := byID[hid]
+		ap.nameMismatch("floor", f.ID, hid, f.Name, h.Name)
+		if ha := levelText(h.Level); ha != strconv.Itoa(f.Level) {
+			ap.Conflicts = append(ap.Conflicts, Conflict{ID: conflictID(ConflictLevelMismatch, f.ID), Kind: ConflictLevelMismatch,
+				Subject: "floor", KombifyID: f.ID, HAID: hid, Name: f.Name, Kombify: strconv.Itoa(f.Level), HA: ha})
+		}
+	}
+}
+
+// nameMismatch lists a matched floor or room both sides name differently.
+// Device names are left out: kombify never writes them to Home Assistant.
+func (ap *AdoptionPlan) nameMismatch(kind, kid, hid, name, native string) {
+	if native == "" || native == name {
+		return
+	}
+	ap.Conflicts = append(ap.Conflicts, Conflict{ID: conflictID(ConflictNameMismatch, kid), Kind: ConflictNameMismatch,
+		Subject: kind, KombifyID: kid, HAID: hid, Name: name, Kombify: name, HA: native})
+}
+
+func levelText(level *int) string {
+	if level == nil {
+		return ""
+	}
+	return strconv.Itoa(*level)
 }
 
 func pairMap(pairs [][2]string) map[string]string {

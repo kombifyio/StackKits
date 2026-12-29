@@ -46,14 +46,17 @@ const (
 	HealthSelfInstalled = "self-installed"
 )
 
-// Status is presence, version and health only: no account, instance or token.
+// Status is presence, version, pairing and health only: no account, instance or token.
 type Status struct {
 	Present bool   `json:"present"`
 	Version string `json:"version,omitempty"`
 	// Verified: the installed program has the digest its signed record names.
-	Verified bool   `json:"verified"`
-	Enabled  bool   `json:"enabled"`
-	Health   string `json:"health"`
+	Verified bool `json:"verified"`
+	// Paired: this server keeps a pairing, whether or not the service runs. An
+	// ended one stays until the owner removes it.
+	Paired  bool   `json:"paired"`
+	Enabled bool   `json:"enabled"`
+	Health  string `json:"health"`
 }
 
 // Host acts on one server.
@@ -91,6 +94,9 @@ func (host Host) Status(ctx context.Context) (Status, error) {
 	}
 	managed, err := host.exists(host.unitPath(declared))
 	if err != nil {
+		return Status{}, err
+	}
+	if status.Paired, err = host.exists(host.path(declared.State.Directory)); err != nil {
 		return Status{}, err
 	}
 	if !managed {

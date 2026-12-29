@@ -161,7 +161,7 @@ _assertPhotosWorkloadContract: [
 	runtimeKinds: ["container"]
 	runtimeDeliveries: ["application-adapter"]
 	setup: {mode: "on-demand", owner: "module", actionRefs: ["immich-owner-bootstrap"]}
-	settings: {allowedRefs: [], requiredRefs: []}
+	settings: ImmichAppSettings.inputs
 	secretInputs: {allowedRefs: ["database-password"], requiredRefs: ["database-password"]}
 }, {
 	id:   "photos"
@@ -178,7 +178,7 @@ _assertPhotosWorkloadContract: [
 	runtimeKinds: ["container"]
 	runtimeDeliveries: ["application-adapter"]
 	setup: {mode: "on-demand", owner: "module", actionRefs: ["immich-owner-bootstrap"]}
-	settings: {allowedRefs: [], requiredRefs: []}
+	settings: ImmichLiteAppSettings.inputs
 	secretInputs: {allowedRefs: ["database-password"], requiredRefs: ["database-password"]}
 }, {
 	id:   "photos"
@@ -195,13 +195,7 @@ _assertPhotosWorkloadContract: [
 	runtimeKinds: ["container"]
 	runtimeDeliveries: ["application-adapter"]
 	setup: {mode: "manual", owner: "operator", actionRefs: []}
-	settings: {
-		allowedRefs: ["disable-registration"]
-		requiredRefs: []
-		descriptors: [
-			{key: "disable-registration", type: "boolean", label: "Disable new account registration"},
-		]
-	}
+	settings: EntePhotosAppSettings.inputs
 	secretInputs: {
 		allowedRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
 		requiredRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]

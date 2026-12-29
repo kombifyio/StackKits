@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -266,6 +267,51 @@ func OpenRestoreActivationRecovery(
 	workspace, operationID string,
 ) (*Session, Record, error) {
 	return openRecoveryForKind(workspace, operationID, KindRestoreActivation)
+}
+
+// RetireNeverJournaled reports whether this home's journal holds no record of
+// exactly this operation. A mutation writes its first record under the lifecycle
+// lock before its first change and keeps the lock to its end, so such an
+// operation changed nothing and is not running. It cannot begin any more either:
+// the directory left here marks the ID as used, as a process that stopped before
+// its first record leaves it. Anything less certain is an error or false: a held
+// lock, a journal that does not verify, a home without its Owner.
+func RetireNeverJournaled(workspace, operationID string) (retired bool, returnErr error) {
+	if !operationPattern.MatchString(operationID) {
+		return false, errors.New("lifecycle mutation operation ID is invalid")
+	}
+	if _, err := localevidence.LoadOwnerCustody(workspace); err != nil {
+		return false, fmt.Errorf("load lifecycle mutation Owner: %w", err)
+	}
+	session, err := openLocked(workspace)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		returnErr = errors.Join(returnErr, session.Close())
+		retired = retired && returnErr == nil
+	}()
+	if _, _, _, err := loadRecord(workspace, session.transaction); err != nil {
+		return false, err
+	}
+	_, _, err = latestHistoryRecord(workspace, session.transaction, operationID)
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errNoSignedRecord) {
+		return false, err
+	}
+	operationRoot := operationsRoot + "/" + operationID
+	if err := session.transaction.MkdirAll(operationRoot, 0o700); err != nil {
+		return false, err
+	}
+	if err := backupcustody.ProtectPrivatePath(filepath.Join(workspace, filepath.FromSlash(operationRoot)), true); err != nil {
+		return false, err
+	}
+	if _, err := session.transaction.SyncDirectory(operationsRoot); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func openRecoveryForKind(workspace, operationID, kind string) (*Session, Record, error) {

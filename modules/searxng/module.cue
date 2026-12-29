@@ -93,6 +93,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.SearXNGAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -128,11 +129,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["searxng"]
-			entrypoint: ["/bin/sh", "-ec", "printf 'use_default_settings: true\\nsearch:\\n  formats:\\n    - html\\n    - json\\n' > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"]
+			entrypoint: ["/bin/sh", "-ec", "printf 'use_default_settings: true\\nsearch:\\n  safe_search: %s\\n  autocomplete: \"%s\"\\n  formats:\\n    - html\\n    - json\\n' \"${STACKKIT_SEARXNG_SAFE_SEARCH:-0}\" \"${STACKKIT_SEARXNG_AUTOCOMPLETE-duckduckgo}\" > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"]
 			environment: {
 				SEARXNG_LIMITER: "false"
 				SEARXNG_PUBLIC_INSTANCE: "false"
 			}
+			settingVariants: [
+				{settingRef: "safe-search", value: "off", environment: {STACKKIT_SEARXNG_SAFE_SEARCH: "0"}},
+				{settingRef: "safe-search", value: "moderate", environment: {STACKKIT_SEARXNG_SAFE_SEARCH: "1"}},
+				{settingRef: "safe-search", value: "strict", environment: {STACKKIT_SEARXNG_SAFE_SEARCH: "2"}},
+				{settingRef: "search-suggestions", value: "off", environment: {STACKKIT_SEARXNG_AUTOCOMPLETE: ""}},
+				{settingRef: "search-suggestions", value: "duckduckgo", environment: {STACKKIT_SEARXNG_AUTOCOMPLETE: "duckduckgo"}},
+				{settingRef: "search-suggestions", value: "startpage", environment: {STACKKIT_SEARXNG_AUTOCOMPLETE: "startpage"}},
+				{settingRef: "search-suggestions", value: "brave", environment: {STACKKIT_SEARXNG_AUTOCOMPLETE: "brave"}},
+				{settingRef: "search-suggestions", value: "wikipedia", environment: {STACKKIT_SEARXNG_AUTOCOMPLETE: "wikipedia"}},
+				{settingRef: "image-proxy", valueEnvironment: "SEARXNG_IMAGE_PROXY"},
+				{settingRef: "private-search-links", value: "true", environment: {SEARXNG_METHOD: "POST"}},
+				{settingRef: "private-search-links", value: "false", environment: {SEARXNG_METHOD: "GET"}},
+			]
 			secretEnvironment: {
 				SEARXNG_SECRET: "searxng-secret"
 			}

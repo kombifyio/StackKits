@@ -134,6 +134,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["audiobookshelf-owner-bootstrap"]
 	}
+	settings: foundation.AudiobookshelfAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -172,6 +173,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["audiobookshelf"]
 			environment: {}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+				{settingRef: "session-days", valueEnvironment: "REFRESH_TOKEN_EXPIRY", factor: 86400},
+				{settingRef: "podcast-wait-seconds", valueEnvironment: "PODCAST_DOWNLOAD_TIMEOUT", factor: 1000},
+				{settingRef: "podcast-retries", valueEnvironment: "MAX_FAILED_EPISODE_CHECKS"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "config", target: "/config", class: "persistent", backup: true},

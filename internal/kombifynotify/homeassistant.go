@@ -1,6 +1,7 @@
 package kombifynotify
 
 import (
+	"errors"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -9,14 +10,14 @@ import (
 const (
 	// RequestPath is the agent route Home Assistant posts to.
 	RequestPath = "/v1/user-notifications"
-	// SecretKey is the secrets.yaml key that holds the Authorization header.
-	SecretKey = "kombify_notify_authorization"
+	// HomeAssistantAuthorizationPath is outside /config, which Home
+	// Assistant archives in full, including the contents of bind mounts.
+	HomeAssistantAuthorizationPath = "/run/stackkit-notify/authorization.yaml"
 )
 
-// HomeAssistantPlatformYAML is the notify platform file for the gateway
-// address. It names no secret: the Authorization header is a !secret
-// reference that Home Assistant resolves from the secrets.yaml beside this
-// file.
+// HomeAssistantPlatformYAML names the private header file. An absolute
+// !include can read a scalar outside /config. A !secret would search only
+// the config directory and put the value back into native backups.
 //
 // Home Assistant's REST notify sends {"text": <message>} and merges only the
 // platform's own data_template, never a service call's data, so the template
@@ -37,18 +38,26 @@ func HomeAssistantPlatformYAML(gateway netip.Addr) (string, error) {
 	body.WriteString("  message_param_name: text\n")
 	body.WriteString("  target_param_name: member_username\n")
 	body.WriteString("  headers:\n")
-	body.WriteString("    Authorization: !secret " + SecretKey + "\n")
+	body.WriteString("    Authorization: !include " + HomeAssistantAuthorizationPath + "\n")
 	body.WriteString("  data_template:\n")
 	body.WriteString(`    automation_id: "{{ data.get('automation_id', '') if data else '' }}"` + "\n")
 	body.WriteString(`    audience: "{{ 'member' if target is defined else ((data.get('audience') or 'me') if data else 'me') }}"` + "\n")
 	return body.String(), nil
 }
 
-// HomeAssistantSecretsYAML is the secrets file beside the platform file. It is
-// the one generated artifact besides the token file that holds the secret and
-// is persisted owner-only; Home Assistant resolves the nearest secrets.yaml
-// from the including file's directory upward, so the owner's own
-// /config/secrets.yaml stays untouched.
-func HomeAssistantSecretsYAML(token string) string {
-	return SecretKey + ": " + strconv.Quote("Bearer "+token) + "\n"
+// HomeAssistantAuthorizationYAML is a single private scalar. No credential
+// is written into the platform YAML or the owner's configuration volume.
+func HomeAssistantAuthorizationYAML(token string) string {
+	return strconv.Quote("Bearer "+token) + "\n"
+}
+
+// RemovedAuthorization recognizes exactly the private scalar generated for a
+// managed container. It never writes the value back to the listener.
+func RemovedAuthorization(data []byte) (string, error) {
+	header, err := strconv.Unquote(strings.TrimSuffix(string(data), "\n"))
+	value, ok := strings.CutPrefix(header, "Bearer ")
+	if err != nil || !ok || !strings.HasPrefix(value, tokenPrefix) || !validToken(value) || HomeAssistantAuthorizationYAML(value) != string(data) {
+		return "", errors.New("invalid Smart Home header for removal")
+	}
+	return value, nil
 }

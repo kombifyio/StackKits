@@ -119,10 +119,10 @@ func (o *observation) ssh(ctx context.Context) []Control {
 	if settings == nil {
 		return []Control{o.unknown(password, failure), o.unknown(root, failure), o.unknown(port, failure)}
 	}
-	return []Control{o.sshPassword(password, *settings), o.sshRoot(root, *settings), o.sshPort(ctx, port, *settings)}
+	return []Control{o.sshPassword(ctx, password, *settings), o.sshRoot(ctx, root, *settings), o.sshPort(ctx, port, *settings)}
 }
 
-func (o *observation) sshPassword(c Control, s sshdObservation) Control {
+func (o *observation) sshPassword(ctx context.Context, c Control, s sshdObservation) Control {
 	var offending []string
 	for _, key := range []string{"passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitemptypasswords"} {
 		if value := s.first(key); value != "" && value != "no" {
@@ -133,20 +133,12 @@ func (o *observation) sshPassword(c Control, s sshdObservation) Control {
 		return o.unknown(c, "sshd -T did not report passwordauthentication")
 	}
 	if len(offending) > 0 {
-		reason := "sshd accepts a login method that is not a public key"
-		if blocked, detail := loginKeyProblem(o.accountsWithLoginKeys(&s), o.sessionUser(o.inSSHSession())); blocked {
-			// Password logins stay on rather than lock the owner out; the
-			// drift is an open finding with the step that closes it.
-			c.ReasonCode = ReasonNoAuthorizedKey
-			c.Remediation.Action = keyGuidance(o.sessionUser(o.inSSHSession()))
-			reason = ReasonNoAuthorizedKey + ": " + detail + "; " + c.Remediation.Action
-		}
-		return o.finish(c, StateDrifted, strings.Join(offending, ", "), reason)
+		return o.passwordLoginDrift(ctx, c, strings.Join(offending, ", "), "sshd accepts a login method that is not a public key")
 	}
 	return o.finish(c, StateCompliant, "passwordauthentication no, kbdinteractiveauthentication no", "")
 }
 
-func (o *observation) sshRoot(c Control, s sshdObservation) Control {
+func (o *observation) sshRoot(ctx context.Context, c Control, s sshdObservation) Control {
 	value := s.first("permitrootlogin")
 	switch value {
 	case "":
@@ -159,7 +151,23 @@ func (o *observation) sshRoot(c Control, s sshdObservation) Control {
 		}
 		return o.finish(c, StateCompliant, "permitrootlogin "+value+" (key-only)", "")
 	}
-	return o.finish(c, StateDrifted, "permitrootlogin "+value, "root may log in with a password")
+	const reason = "root may log in with a password"
+	if c.Remediation.Capability != RemediationAutomatic {
+		return o.finish(c, StateDrifted, "permitrootlogin "+value, reason)
+	}
+	return o.passwordLoginDrift(ctx, c, "permitrootlogin "+value, reason)
+}
+
+// passwordLoginDrift reports a password login that is still on. Without a
+// proven key login of the owner it stays on rather than lock them out, and the
+// drift is an open finding with the step that closes it.
+func (o *observation) passwordLoginDrift(ctx context.Context, c Control, observed, reason string) Control {
+	if _, problem := o.provenLogin(ctx); problem != "" {
+		c.ReasonCode = ReasonNoAuthorizedKey
+		c.Remediation.Action = loginGuidance
+		reason = loginRefusal(problem)
+	}
+	return o.finish(c, StateDrifted, observed, reason)
 }
 
 func (o *observation) sshPort(ctx context.Context, c Control, s sshdObservation) Control {

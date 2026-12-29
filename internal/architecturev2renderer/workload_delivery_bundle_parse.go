@@ -22,9 +22,13 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 	if err := decodeStrict(data, &bundle); err != nil {
 		return ApplicationDeliveryBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed workload bundle", err)
 	}
+	application, known := ApplicationByModule(bundle.Workload.ModuleRef)
+	profiled := known && application.profiledBundle
+	if bundle.Workload.ModuleRef == mosquittoWorkloadModuleID && !profiled {
+		return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, path+".workload.moduleRef", "broker requires its registered profile reader")
+	}
 	allowedVersion := bundle.APIVersion == "stackkit.workload-bundle/v2" ||
-		(bundle.APIVersion == mosquittoWorkloadAPIVersion && bundle.Workload.ModuleRef == mosquittoWorkloadModuleID) ||
-		(bundle.APIVersion == adguardHomeWorkloadAPIVersion && bundle.Workload.ModuleRef == adguardHomeWorkloadModuleID) ||
+		(bundle.APIVersion == "stackkit."+profileBundleFormat && profiled) ||
 		(bundle.APIVersion == guacamoleWorkloadAPIVersion && bundle.Workload.ModuleRef == guacamoleWorkloadModuleID)
 	if !allowedVersion ||
 		bundle.Workload.Delivery != "application-adapter" ||
@@ -56,11 +60,11 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
 	}
-	if bundle.Workload.ModuleRef == mosquittoWorkloadModuleID {
-		if _, err := ParseMosquittoWorkloadBundle(data); err != nil {
+	if profiled {
+		if _, err := application.Parse(data); err != nil {
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
-	} else if bundle.Workload.ModuleRef != adguardHomeWorkloadModuleID && bundle.Workload.ModuleRef != guacamoleWorkloadModuleID && len(bundle.ComputeProfile) != 0 {
+	} else if bundle.Workload.ModuleRef != guacamoleWorkloadModuleID && len(bundle.ComputeProfile) != 0 {
 		return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, path+".computeProfile", "workload does not admit a compute profile projection")
 	}
 	secretRefs := make(map[string]string, len(bundle.SecretRefs))
@@ -254,6 +258,9 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 		return ApplicationDeliveryBundleDescriptor{}, err
 	}
 	if err := applyWorkloadMemoryLimits(&descriptor, bundle.Workload.MemoryLimitOverrides, path+".workload.memoryLimitOverrides"); err != nil {
+		return ApplicationDeliveryBundleDescriptor{}, err
+	}
+	if err := applyWorkloadModuleSettings(&descriptor, bundle.Workload.Settings, path+".workload.settings"); err != nil {
 		return ApplicationDeliveryBundleDescriptor{}, err
 	}
 	if bundle.DaemonSocketPath != "" {

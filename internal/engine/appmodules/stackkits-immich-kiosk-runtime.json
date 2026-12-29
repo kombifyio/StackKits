@@ -20,7 +20,115 @@
       "immich-add-on-api-key"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "slide-seconds",
+      "type": "integer",
+      "required": false,
+      "default": 60,
+      "help": "The next photo appears after this time.",
+      "label": "Show each photo for",
+      "max": 3600,
+      "min": 5,
+      "unit": "seconds"
+    },
+    {
+      "id": "photo-layout",
+      "type": "enum",
+      "required": false,
+      "default": "single",
+      "enumValues": [
+        "single",
+        "portrait",
+        "landscape",
+        "splitview",
+        "splitview-landscape"
+      ],
+      "enumLabels": {
+        "single": "One photo",
+        "portrait": "Only upright photos",
+        "landscape": "Only wide photos",
+        "splitview": "Two upright photos side by side",
+        "splitview-landscape": "Two wide photos, one above the other"
+      },
+      "help": "How photos fill the screen.",
+      "label": "Layout"
+    },
+    {
+      "id": "photo-transition",
+      "type": "enum",
+      "required": false,
+      "default": "none",
+      "enumValues": [
+        "none",
+        "fade",
+        "cross-fade"
+      ],
+      "enumLabels": {
+        "none": "Immediately",
+        "fade": "Fade out and in",
+        "cross-fade": "Blend into each other"
+      },
+      "help": "How one photo turns into the next.",
+      "label": "Change of photos"
+    },
+    {
+      "id": "show-videos",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show videos",
+      "help": "The slideshow also plays videos."
+    },
+    {
+      "id": "show-memories",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show memories",
+      "help": "The slideshow also shows photos from this day in earlier years."
+    },
+    {
+      "id": "show-photo-date",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show when a photo was taken",
+      "help": "The date stands on the photo when the app knows it."
+    },
+    {
+      "id": "show-photo-place",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show where a photo was taken",
+      "help": "The place stands on the photo when the app knows it."
+    },
+    {
+      "id": "show-clock",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show the time",
+      "help": "The current time stands on top of the photo."
+    },
+    {
+      "id": "show-date",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show the date",
+      "help": "Today's date stands on top of the photo."
+    },
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "Europe/London",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -96,6 +204,48 @@
         "digest": "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"
       },
       "nativeSecretReader": "file-suffix",
+      "settingVariants": [
+        {
+          "settingRef": "slide-seconds",
+          "valueEnvironment": "KIOSK_DURATION"
+        },
+        {
+          "settingRef": "photo-layout",
+          "valueEnvironment": "KIOSK_LAYOUT"
+        },
+        {
+          "settingRef": "photo-transition",
+          "valueEnvironment": "KIOSK_TRANSITION"
+        },
+        {
+          "settingRef": "show-videos",
+          "valueEnvironment": "KIOSK_SHOW_VIDEOS"
+        },
+        {
+          "settingRef": "show-memories",
+          "valueEnvironment": "KIOSK_MEMORIES"
+        },
+        {
+          "settingRef": "show-photo-date",
+          "valueEnvironment": "KIOSK_SHOW_IMAGE_DATE"
+        },
+        {
+          "settingRef": "show-photo-place",
+          "valueEnvironment": "KIOSK_SHOW_IMAGE_LOCATION"
+        },
+        {
+          "settingRef": "show-clock",
+          "valueEnvironment": "KIOSK_SHOW_TIME"
+        },
+        {
+          "settingRef": "show-date",
+          "valueEnvironment": "KIOSK_SHOW_DATE"
+        },
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "KIOSK_IMMICH_URL": "http://immich-server:2283"

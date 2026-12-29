@@ -5333,7 +5333,7 @@
       "group": "reference",
       "usage": "stackkit connector pair [flags]",
       "short": "Pair this server with your kombify account and switch the connector on (requires root)",
-      "description": "Asks for the pairing command that kombify shows for this server, at a hidden prompt. The one-time token in it goes to the connector and is stored nowhere: not in the shell history, a log or a file. Run it in the homelab's folder; the connector is offered on Basement Kit and Cloud Kit.",
+      "description": "Asks for the pairing command that kombify shows for this server, at a hidden prompt. The one-time token in it goes to the connector and is stored nowhere: not in the shell history, a log or a file. Run it in the homelab's folder.",
       "runnable": true,
       "examples": [],
       "flags": [],
@@ -5361,7 +5361,7 @@
       "group": "reference",
       "usage": "stackkit connector status [flags]",
       "short": "Show whether the connector is there, its version and whether it runs",
-      "description": "Reports presence, version and health only, never an account, a connection or a credential. Health is unavailable, off, running, stopped, unpaired (kombify ended the pairing) or self-installed (a service from an earlier pairing command that StackKits does not manage). Running means the service runs, not that kombify answers it.",
+      "description": "Reports presence, version, whether the server is paired and health only, never an account, a connection or a credential. Health is unavailable, off, running, stopped, unpaired (kombify ended the pairing) or self-installed (a service from an earlier pairing command that StackKits does not manage). Running means the service runs, not that kombify answers it.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -8818,7 +8818,7 @@
       "group": "reference",
       "usage": "stackkit host security repair [flags]",
       "short": "Restore drifted baseline controls without cutting the management path",
-      "description": "Plan, or with --apply carry out, the restoration of drifted controls.\n\nWithout --apply nothing is changed: the command measures the host and prints\nwhat each repair would do. With --apply only the named (--control) or drifted\ncontrols are touched, and every change is checked first:\n\n  - the firewall always keeps admitting the ssh sessions in use and every\n    --management-source on every sshd port, and a policy that would not is\n    refused before it is loaded;\n  - password logins are disabled only when an account holds an authorized key;\n    without one they stay on, the step is refused with reason no_authorized_key\n    and the rest of the baseline is still repaired. The previous sshd and\n    firewall configuration is restored if the new one does not validate or does\n    not take effect;\n  - fail2ban never bans the management path.\n\nA control that cannot be observed, or that the owner approved an exception for,\nis not touched. A Cloud site's firewall and root login are restored by 'stackkit\napply'. Each step records the control before and after, and a repeated repair\nof a compliant control changes nothing.",
+      "description": "Plan, or with --apply carry out, the restoration of drifted controls.\n\nWithout --apply nothing is changed: the command measures the host and prints\nwhat each repair would do. With --apply only the named (--control) or drifted\ncontrols are touched, and every change is checked first:\n\n  - the firewall always keeps admitting the ssh sessions in use and every\n    --management-source on every sshd port, and a policy that would not is\n    refused before it is loaded;\n  - password logins, root's included, are disabled only after the account in\n    use signed in to this server with its own SSH key in the last two hours and\n    that key still works; until then they stay on, the step is refused with\n    reason no_authorized_key and the rest of the baseline is still repaired. The previous sshd and\n    firewall configuration is restored if the new one does not validate or does\n    not take effect;\n  - fail2ban never bans the management path.\n\nA control that cannot be observed, or that the owner approved an exception for,\nis not touched. A Cloud site's firewall and root login are restored by 'stackkit\napply'. Each step records the control before and after, and a repeated repair\nof a compliant control changes nothing.",
       "runnable": true,
       "examples": [
         {

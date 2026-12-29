@@ -58,11 +58,6 @@ import "list"
 	widens?: #UseCaseWidening
 }
 
-// How a setting or option widens a use case beyond the safe default
-// (docs/USE_CASE_STANDARD.md D4): reachable without an account, open account
-// creation, or user data sent to an outside provider.
-#UseCaseWidening: "public-access" | "self-signup" | "external-data"
-
 #UseCaseSetting: {
 	id:   =~"^[a-z][a-z0-9-]+$"
 	name: string & =~"^.+$"
@@ -725,7 +720,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					depth:       "summary"
 					help:        "Recognise faces and search photos by what is in them. Needs more memory on the Node."
 					default:     true
-					realization: "recorded"
+					realization: "install"
 				},
 				{
 					id:    "library-volume"
@@ -973,7 +968,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					help:        "Let people create their own vault account. Off means the owner invites them."
 					widens:      "self-signup"
 					default:     false
-					realization: "recorded"
+					realization: "install"
 				},
 			]
 		}

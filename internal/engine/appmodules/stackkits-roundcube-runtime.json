@@ -20,7 +20,55 @@
       "roundcube-mailbox-login"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "language",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it"
+      ],
+      "enumLabels": {
+        "auto": "Follow the browser",
+        "en": "English",
+        "de": "Deutsch",
+        "fr": "Français",
+        "es": "Español",
+        "it": "Italiano"
+      },
+      "help": "The language people see until they choose their own.",
+      "label": "Default language"
+    },
+    {
+      "id": "session-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 1440,
+      "min": 5,
+      "step": 5,
+      "unit": "minutes"
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 5,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 100,
+      "min": 1,
+      "unit": "MB"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -129,6 +177,60 @@
       "entrypoint": [
         "/bin/sh",
         "/var/roundcube/config/stackkit/init.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "language",
+          "value": "auto",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": ""
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "en",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": "en_US"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "de",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": "de_DE"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "fr",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": "fr_FR"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "es",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": "es_ES"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "it",
+          "environment": {
+            "STACKKIT_MAIL_LANGUAGE": "it_IT"
+          }
+        },
+        {
+          "settingRef": "session-minutes",
+          "valueEnvironment": "STACKKIT_MAIL_SESSION_MINUTES"
+        },
+        {
+          "settingRef": "max-upload-size",
+          "environment": {
+            "ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE": "{value}M"
+          }
+        }
       ],
       "stopSignal": "SIGTERM",
       "dependsOn": [],

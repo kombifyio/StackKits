@@ -81,6 +81,14 @@
       "title": "El Companion no puede controlar esta casa",
       "description": "kombify no ha podido conectar esta casa. El Companion no puede consultar ni accionar nada aquí. kombify lo sigue intentando por su cuenta. Si este aviso no desaparece, elimina kombify en Configuración > Dispositivos y servicios y vuelve a añadirlo."
     },
+    "home_taken": {
+      "title": "kombify ya tiene una conexión para este Home Assistant",
+      "description": "Un Home Assistant con el mismo identificador de instalación ya está conectado a tu cuenta. Puede ser el original si aquí usas una copia o una copia de seguridad restaurada. kombify no traspasa su conexión. Si esto es una copia, elimina kombify aquí; la otra conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
+    },
+    "home_identity_unavailable": {
+      "title": "No se pudo identificar este hogar",
+      "description": "Home Assistant no pudo proporcionar el identificador de la instalación. El Companion no puede consultar ni controlar dispositivos en este hogar. Comprueba el almacenamiento de Home Assistant y vuelve a cargar la integración de kombify."
+    },
     "home_unreachable": {
       "title": "Esta casa no está conectada a kombify en este momento",
       "description": "El Companion no puede consultar ni accionar nada aquí hasta que vuelva la conexión. Comprueba tu conexión a internet. Después, kombify se conecta solo."

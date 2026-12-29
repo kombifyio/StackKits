@@ -21,6 +21,7 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 		setupMode:           "on-demand"
 		setupActionRefs: ["immich-owner-bootstrap"]
 	}
+	settings: foundation.ImmichLiteAppSettings.fields
 	capabilities: {
 		required: ["service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -116,6 +117,14 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 				REDIS_HOSTNAME:                  "immich-valkey"
 				REDIS_PORT:                      "6379"
 			}
+			settingVariants: [
+				{settingRef: "process-damaged-images", valueEnvironment: "IMMICH_PROCESS_INVALID_IMAGES"},
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+				{settingRef: "log-level", value: "error", environment: {IMMICH_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {IMMICH_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {IMMICH_LOG_LEVEL: "log"}},
+				{settingRef: "log-level", value: "debug", environment: {IMMICH_LOG_LEVEL: "debug"}},
+			]
 			secretEnvironment: {
 				DB_PASSWORD: "database-password"
 			}

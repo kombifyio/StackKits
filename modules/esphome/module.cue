@@ -110,6 +110,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.ESPHomeAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -146,7 +147,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["esphome"]
+			// The image's own command, spelled out so that log-level can extend it.
+			command: ["dashboard", "/config"]
 			environment: {}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+				{settingRef: "log-level", arguments: ["--log-level", "{value}"]},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "config", target: "/config", class: "persistent", backup: true},

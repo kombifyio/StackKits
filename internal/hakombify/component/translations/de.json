@@ -81,6 +81,14 @@
       "title": "Der Companion kann dieses Zuhause nicht steuern",
       "description": "kombify konnte dieses Zuhause nicht verbinden. Der Companion kann hier nichts abfragen oder schalten. kombify versucht es von selbst weiter. Bleibt dieser Hinweis, entferne kombify unter Einstellungen > Geräte & Dienste und füge es dann neu hinzu."
     },
+    "home_taken": {
+      "title": "kombify hat schon eine Verbindung für dieses Home Assistant",
+      "description": "Ein Home Assistant mit derselben Installations-ID ist bereits mit deinem Konto verbunden. Das kann das Original sein, wenn du hier eine Kopie oder eine wiederhergestellte Sicherung nutzt. kombify gibt die Verbindung nicht weiter. Ist das hier eine Kopie, entferne kombify hier; die andere Verbindung bleibt bestehen. Willst du dieses Home Assistant nutzen, trenne die alte Verbindung in Companion Studio unter Home Assistant. Melde dich danach hier neu an und weise deine Agenten neu zu."
+    },
+    "home_identity_unavailable": {
+      "title": "Die Zuordnung zu diesem Zuhause fehlt",
+      "description": "Home Assistant konnte seine Installations-ID nicht bereitstellen. Der Companion kann hier keine Geräte abfragen oder schalten. Prüfe den Speicher von Home Assistant und lade die kombify-Integration neu."
+    },
     "home_unreachable": {
       "title": "Dieses Zuhause ist gerade nicht mit kombify verbunden",
       "description": "Der Companion kann hier nichts abfragen oder schalten, bis die Verbindung zurück ist. Prüfe deine Internetverbindung. Danach verbindet sich kombify von selbst."

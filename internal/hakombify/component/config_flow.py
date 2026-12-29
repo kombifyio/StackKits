@@ -14,6 +14,7 @@ from .const import (
     ASSISTANT_SELECTABLE,
     CONF_ASSISTANT,
     CONF_CONNECTION_ID,
+    CONF_CONNECTION_REFUSED,
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
@@ -123,7 +124,10 @@ class KombifyConfigFlow(ConfigFlow, domain=DOMAIN):
         if self.source == SOURCE_REAUTH:
             self._abort_if_unique_id_mismatch(reason="wrong_account")
             entry = self._get_reauth_entry()
-            data = {key: value for key, value in entry.data.items() if key != CONF_CONNECTION_ID}
+            # The home keeps its connection and what agents may do there. Only a refused one is given up for a new one.
+            data = dict(entry.data)
+            if data.pop(CONF_CONNECTION_REFUSED, None):
+                data.pop(CONF_CONNECTION_ID, None)
             return self.async_update_reload_and_abort(
                 entry, data={**data, CONF_REFRESH_TOKEN: self._sign_in.refresh_token}
             )

@@ -108,6 +108,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.DockurWindowsAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -143,6 +144,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				RAM_SIZE:  "4G"
 				VERSION:   "11"
 			}
+			settingVariants: [
+				{settingRef: "disk-size", environment: {DISK_SIZE: "{value}G"}},
+				{settingRef: "vm-memory", environment: {RAM_SIZE: "{value}G"}},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "storage", target: "/storage", class: "cache"},

@@ -106,6 +106,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "paperclip"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.PaperclipAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "manual"
@@ -152,6 +153,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PORT: "3100"
 				SERVE_UI: "true"
 			}
+			settingVariants: [
+				{settingRef: "disable-registration", valueEnvironment: "PAPERCLIP_AUTH_DISABLE_SIGN_UP"},
+				{settingRef: "schedules", valueEnvironment: "HEARTBEAT_SCHEDULER_ENABLED"},
+				{settingRef: "max-upload-size", valueEnvironment: "PAPERCLIP_ATTACHMENT_MAX_BYTES", factor: 1048576},
+				{settingRef: "database-copies", valueEnvironment: "PAPERCLIP_DB_BACKUP_ENABLED"},
+				{settingRef: "database-copy-days", valueEnvironment: "PAPERCLIP_DB_BACKUP_RETENTION_DAYS"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "home", target: "/paperclip", class: "persistent", backup: true},

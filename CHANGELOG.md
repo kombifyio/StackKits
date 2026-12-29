@@ -903,7 +903,113 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.46 (2026-12-29)
+
+### Added
+
+* **homelab:** carry kombify-connect 0.7.0 and kombify for Home Assistant 0.1.10
+
+### Fixed
+
+* **home-graph:** decide each Home Assistant name and each ambiguous room on its own
+* **docs:** the options guide links only to published documents
+
+## 0.72.45 (2026-12-29)
+
+### Added
+
+* **settings:** owners change the settings of every catalog app, and arrange Homelab's navigation
+* **homelab:** take rights on an adopted Home Assistant back at once and release it across updates
+
+### Fixed
+
+* **host-security:** switch off SSH password logins only after your own key login is proven
+* **homelab:** keep a Home Assistant plan valid across token renewal and ask about every gap
+* **docs:** the public export passes again
+* **release:** verify the exact Windows publisher on signed artifacts
+
+## 0.72.44 (2026-12-29)
+
+### Fixed
+
+* **homelab:** diagnose failed service log reads without exposing process output
+
+## 0.72.43 (2026-12-29)
+
+### Fixed
+
+* **ha:** verify backups and preserve room names in managed Home Assistant
+
+## 0.72.42 (2026-12-29)
+
+### Added
+
+* **state-console:** add localization owning inputs, fix catalog findings and narrow-viewport layout
+
+## 0.72.41 (2026-12-29)
+
+### Fixed
+
+* **homelab:** check the link sooner when its original Cloud address returns
+
+## 0.72.40 (2026-12-29)
+
+### Fixed
+
+* **stackkits:** verify native Home Assistant backups before changing rooms
+
+## 0.72.39 (2026-12-29)
+
+### Fixed
+
+* **stackkits:** protect managed Home Assistant recovery and retire notification access
+
+## 0.72.38 (2026-12-29)
+
+### Added
+
+* **homelab:** bind the Home Assistant draft to its installed release and external services
+
+### Fixed
+
+* **rollback:** keep the release record of an undone app so it can be added again
+
+## 0.72.37 (2026-12-28)
+
+### Added
+
+* **homelab:** list each add-on, community integration and storage of an existing Home Assistant
+* **homelab:** read a Home Assistant OS or supervised installation without operating it
+* **languages:** add French to the State Console and accept French Boxes
+
+## 0.72.36 (2026-12-28)
+
+### Fixed
+
+* **runtime:** submit the current verified StackKits pin to the Homelab merge batch
+
+## 0.72.35 (2026-12-28)
+
+### Added
+
+* **homelab:** name each Home Assistant installation the inventory found
+* **homelab:** restore a server from its newest backup, and undo it
+
+## 0.72.34 (2026-12-28)
+
+### Added
+
+* **connector:** offer the kombify connector on a Modern Homelab too
+* **homelab:** show and pair the server connector, hide pairing codes in logs
+
 ## 0.72.33 (2026-12-28)
+
+### Highlights
+
+- New installations and upgrades now select the newest public StackKits release. If the installer cannot identify that release, it stops before installing anything.
+- The compatibility page shows which checks have passed for that exact release. Earlier results do not carry over to a new version.
+
+During `stackkit upgrade`, each application pauses for about 1 to 5 minutes.
 
 ### Fixed
 

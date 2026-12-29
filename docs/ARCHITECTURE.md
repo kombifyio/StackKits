@@ -2164,8 +2164,11 @@ of `stackkit advanced change-set apply` runs the same path.
     `docker compose down` without `-v`; a native Docker-provider root (ADR-0045
     Stage 2) removes its containers and networks and forgets its
     `destroy = false` data volumes. Data volumes stay either way; then the
-    root (and a workload's or module's project directory with its
-    `compose.yaml` and `.env`) is removed.
+    root (and a workload's or module's project directory with its `.env`) is
+    removed. The `compose.yaml` of a workload stays, as after a removal
+    that keeps the data: it names the release that wrote the kept data, so
+    the same application can be added again. The wrapper root owns that file
+    and deletes it, so the rollback copies it before the destroy.
   - `restored` and `recreated`: the checkpoint `.env`, `compose.yaml`,
     `main.tf` and `terraform.tfstate` are written back (a recreated root must
     still hold the executor's root marker), then `tofu apply -replace` on the
@@ -2275,8 +2278,8 @@ of `stackkit advanced change-set apply` runs the same path.
   none. It takes no pre-mutation snapshot (the target checkpoint is loaded,
   nothing is quiesced), every kept stack gets its checkpoint files written
   before its forced apply and every stack the checkpoint lacks is destroyed
-  with its project directory, so the seal's strict custody check runs only
-  after every drifted file was rewritten or removed. Basement run 23494c81
+  with its root, so the seal's strict custody check, which covers only the
+  checkpoint's stacks, runs after every drifted file of them was rewritten. Basement run 23494c81
   rolled back from a drifted Files `compose.yaml` this way. An Advanced
   reconcile follows the same order by restoring governed files before its
   checkpoint.
@@ -2613,7 +2616,7 @@ The v0.8 single-node Basement plan has a complete local Product Apply compositio
 | Module | Current truth | Required independent runtime owner |
 | --- | --- | --- |
 | `security-baseline` | Exact node-local host adapter; first bounded pilot | Keep the script/contract-bound adapter and evidence path |
-| `stackkits-home-host-security-runtime` | Home-only owner of inbound firewall, ssh and brute-force baseline. CUE-owned input-free policy artifact enforced through `internal/hostsecurity` (the engine behind `stackkit host security repair`); reports healthy only when every control is compliant or an owner-approved exception. Never closes the ssh session in use or a configured management network; keeps password logins as an open `no_authorized_key` finding when no account holds an authorized key. In the full runtime-owner registry, not the single-target security-baseline path. Live home-host evidence pending | Declared-service ports are not yet a plan input, so apply-time firewall trusts LAN, overlay interfaces and container bridges on every port; `host security repair --resolved-plan` restricts to declared ports |
+| `stackkits-home-host-security-runtime` | Home-only owner of inbound firewall, ssh and brute-force baseline. CUE-owned input-free policy artifact enforced through `internal/hostsecurity` (the engine behind `stackkit host security repair`); reports healthy only when every control is compliant or an owner-approved exception. Never closes the ssh session in use or a configured management network; keeps password logins as an open `no_authorized_key` finding until the owner has proven a key login of their own. In the full runtime-owner registry, not the single-target security-baseline path. Live home-host evidence pending | Declared-service ports are not yet a plan input, so apply-time firewall trusts LAN, overlay interfaces and container bridges on every port; `host security repair --resolved-plan` restricts to declared ports |
 | `stackkits-core-host-bootstrap` | Node-local, provider-free pilot: prepares declared StackKit storage roots, observes an already bootstrapped Docker runtime | Bind to an authenticated execution channel before product registration; expand only via new typed operations and evidence |
 | `stackkits-core-topology` | Declarative Home/Cloud site-topology authority; selects no runtime module, does no host or provider work | Keep site/node intent in the plan; lower only explicit downstream owners |
 | `stackkits-service-catalog` | Declarative catalog authority selected directly into the plan | Keep workload/service selection in CUE; explicit owners consume the resolved catalog |

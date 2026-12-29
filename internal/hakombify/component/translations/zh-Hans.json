@@ -81,6 +81,14 @@
       "title": "Companion 无法控制此家庭",
       "description": "kombify 未能连接此家庭。Companion 无法在此读取或控制任何设备。kombify 会自动继续尝试。如果此通知一直存在，请在“设置 > 设备与服务”中移除 kombify，然后重新添加。"
     },
+    "home_taken": {
+      "title": "kombify 已有此 Home Assistant 的连接",
+      "description": "具有相同安装 ID 的 Home Assistant 已连接到你的账户。如果你在此使用的是副本或已恢复的备份，那个可能就是原来的 Home Assistant。kombify 不会转交其连接。如果这是副本，请在此处移除 kombify；另一个连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的 Home Assistant 下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
+    },
+    "home_identity_unavailable": {
+      "title": "无法识别此家庭",
+      "description": "Home Assistant 无法提供安装 ID。Companion 无法在此家庭查看或控制设备。请检查 Home Assistant 的存储，然后重新加载 kombify 集成。"
+    },
     "home_unreachable": {
       "title": "此家庭目前未连接到 kombify",
       "description": "在连接恢复之前，Companion 无法在此读取或控制任何设备。请检查您的互联网连接。之后 kombify 会自动重新连接。"

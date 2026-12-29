@@ -256,6 +256,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	entryComponent: "panel"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["pterodactyl"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.PterodactylAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		requiredSafetyInit: ["panel-bootstrap"]
@@ -312,6 +313,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				WINGS_UID:      "988"
 				WINGS_USERNAME: "pterodactyl"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "logs", target: "/var/log/pterodactyl", class: "cache"},
@@ -403,6 +407,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				SESSION_DRIVER:                "redis"
 				TRUSTED_PROXIES:               "*"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "APP_TIMEZONE"},
+				{settingRef: "session-hours", valueEnvironment: "SESSION_LIFETIME", factor: 60},
+				{settingRef: "activity-days", valueEnvironment: "APP_ACTIVITY_PRUNE_DAYS"},
+				{settingRef: "max-edit-size", valueEnvironment: "PTERODACTYL_FILES_MAX_EDIT_SIZE", factor: 1048576},
+			]
 			environmentFromRoute: {
 				APP_URL:             "https-base-url"
 				STACKKIT_ROUTE_HOST: "route-host"

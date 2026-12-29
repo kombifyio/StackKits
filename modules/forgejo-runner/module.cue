@@ -109,6 +109,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.ForgejoRunnerAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -149,8 +150,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["forgejo-runner"]
-			command: ["/bin/sh", "-ec", "mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) && grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) && (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) && usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) && printf 'log:\\n  level: info\\nrunner:\\n  file: /data/.runner\\n  capacity: 2\\n  timeout: 1h\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"]
+			command: ["/bin/sh", "-ec", "mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) && grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) && (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) && usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) && printf 'log:\\n  level: %s\\nrunner:\\n  file: /data/.runner\\n  capacity: %s\\n  timeout: %s\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' \"${STACKKIT_RUNNER_LOG_LEVEL:-info}\" \"${STACKKIT_RUNNER_CAPACITY:-2}\" \"${STACKKIT_RUNNER_TIMEOUT:-1h}\" > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"]
 			environment: {}
+			settingVariants: [
+				{settingRef: "parallel-jobs", valueEnvironment: "STACKKIT_RUNNER_CAPACITY"},
+				{settingRef: "max-run-hours", environment: {STACKKIT_RUNNER_TIMEOUT: "{value}h"}},
+				{settingRef: "log-level", value: "error", environment: {STACKKIT_RUNNER_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {STACKKIT_RUNNER_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {STACKKIT_RUNNER_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {STACKKIT_RUNNER_LOG_LEVEL: "debug"}},
+			]
 			secretEnvironment: {
 				FORGEJO_RUNNER_REGISTRATION_TOKEN: "registration-token"
 			}

@@ -208,27 +208,105 @@ func bindRootProviderMirror(workspaceRoot, runtimeRoot, mirror string) error {
 	return writeAtomic(absolute, tofu.OfflineCLIConfig(mirror), 0o600)
 }
 
+// keptComposeFile holds a workload's Compose file while its root is destroyed.
+const keptComposeFile = opentofu.ComposeFile + ".kept"
+
+// workloadProject is the project directory of a workload root, or "".
+func workloadProject(runtimeRoot string) string {
+	project := path.Dir(runtimeRoot)
+	if path.Dir(project) != path.Join(".stackkit", "runtime", opentofu.ApplicationsDir) {
+		return ""
+	}
+	return project
+}
+
+// keepComposeFile copies a workload's Compose file before `tofu destroy`,
+// because the wrapper root owns the file and deletes it. The file says which
+// release wrote the data volumes, which stay; without it a later installation
+// refuses them. A repeat after the file is gone keeps the first copy.
+func keepComposeFile(workspaceRoot, runtimeRoot string) error {
+	project := workloadProject(runtimeRoot)
+	if project == "" {
+		return nil
+	}
+	source, err := confinedFile(workspaceRoot, path.Join(project, opentofu.ComposeFile), false)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(source)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("%s must be a regular file", path.Join(project, opentofu.ComposeFile))
+	}
+	compose, err := os.ReadFile(source)
+	if err != nil {
+		return fmt.Errorf("read the Compose file of %s: %w", project, err)
+	}
+	return writeAtomic(filepath.Join(filepath.Dir(source), keptComposeFile), compose, 0o600)
+}
+
 // removeRoot deletes a destroyed stack's runtime root and, for a workload or
-// module stack, its project directory (Compose file and .env) too. Data
-// volumes are Docker objects and stay.
+// module stack, its project directory with the .env too. Data volumes are
+// Docker objects and stay, and with them a workload's Compose file, as after a
+// removal that keeps the data.
 func removeRoot(workspaceRoot, runtimeRoot string) error {
-	target := runtimeRoot
-	parent := path.Dir(runtimeRoot)
-	switch path.Dir(parent) {
-	case path.Join(".stackkit", "runtime", opentofu.ApplicationsDir),
-		path.Join(".stackkit", "runtime", opentofu.ModulesDir):
-		target = parent
+	if project := workloadProject(runtimeRoot); project != "" {
+		return removeWorkloadProject(workspaceRoot, project)
+	}
+	if parent := path.Dir(runtimeRoot); path.Dir(parent) == path.Join(".stackkit", "runtime", opentofu.ModulesDir) {
+		return removeDirectory(workspaceRoot, parent)
+	}
+	return removeDirectory(workspaceRoot, runtimeRoot)
+}
+
+// removeWorkloadProject empties a workload's project directory except for its
+// Compose file. The root goes last: until then a repeated rollback destroys it
+// again. A root without a state may stand beside the Compose file of an earlier
+// installation, so that file stays then too.
+func removeWorkloadProject(workspaceRoot, project string) error {
+	exists, err := directoryExists(workspaceRoot, project)
+	if err != nil || !exists {
+		return err
+	}
+	absolute, err := confinedFile(workspaceRoot, project, false)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(absolute, keptComposeFile), filepath.Join(absolute, opentofu.ComposeFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("put back the Compose file of %s: %w", project, err)
+	}
+	entries, err := os.ReadDir(absolute)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", project, err)
+	}
+	kept := false
+	for _, entry := range entries {
+		switch entry.Name() {
+		case opentofu.ComposeFile:
+			kept = true
+		case opentofu.RootDirName:
+		default:
+			if err := os.RemoveAll(filepath.Join(absolute, entry.Name())); err != nil {
+				return fmt.Errorf("remove %s: %w", path.Join(project, entry.Name()), err)
+			}
+		}
+	}
+	if err := removeDirectory(workspaceRoot, path.Join(project, opentofu.RootDirName)); err != nil || kept {
+		return err
+	}
+	return removeDirectory(workspaceRoot, project)
+}
+
+func removeDirectory(workspaceRoot, target string) error {
+	exists, err := directoryExists(workspaceRoot, target)
+	if err != nil || !exists {
+		return err
 	}
 	absolute, err := confinedFile(workspaceRoot, target, false)
 	if err != nil {
 		return err
-	}
-	info, err := os.Lstat(absolute)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s must be a plain directory", target)
 	}
 	if err := os.RemoveAll(absolute); err != nil {
 		return fmt.Errorf("remove %s: %w", filepath.ToSlash(target), err)

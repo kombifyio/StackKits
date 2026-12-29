@@ -95,7 +95,19 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "mosquitto"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "mosquitto"
-	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["mosquitto"]
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["mosquitto"] & {
+		computeProfiles:   foundation.AppModuleV3CatalogComputeProfiles[moduleRef]
+		// Applied v3 allocations from #2096 through the last bespoke renderer.
+		// Only the live catalog above can supply a new plan.
+		retainedProfileHashes: {
+			low:      ["sha256:bfb0b7eceff16ea7f2e70c561eefb22bd6c20830ca073b73569a1696826bf626"]
+			standard: ["sha256:7164ce91e8eb381a0f7a664e8b6c7c74115400051a522454282ef7e18c9c2d76"]
+			high:     ["sha256:a5c6c0e4453b6c862358b81c128fb8594c5296c16335eb3238395462ef5462b8"]
+		}
+		schemaFormat:      "workload-bundle/v3"
+		schemaBoundary:    "provider-lifecycle:not-owned|components:mosquitto|release:\(release)|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network"
+		forbidAccelerator: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

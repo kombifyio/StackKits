@@ -179,6 +179,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.N8nAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -239,6 +240,19 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				N8N_SECURE_COOKIE:                   "true"
 				N8N_VERSION_NOTIFICATIONS_ENABLED:   "false"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "GENERIC_TIMEZONE", environment: {TZ: "{value}"}},
+				{settingRef: "history-days", valueEnvironment: "EXECUTIONS_DATA_MAX_AGE", factor: 24},
+				{settingRef: "keep-successful-runs", value: "true", environment: {EXECUTIONS_DATA_SAVE_ON_SUCCESS: "all"}},
+				{settingRef: "keep-successful-runs", value: "false", environment: {EXECUTIONS_DATA_SAVE_ON_SUCCESS: "none"}},
+				{settingRef: "max-upload-size", valueEnvironment: "N8N_FORMDATA_FILE_SIZE_MAX"},
+				{settingRef: "workflow-templates", valueEnvironment: "N8N_TEMPLATES_ENABLED"},
+				{settingRef: "session-days", valueEnvironment: "N8N_USER_MANAGEMENT_JWT_DURATION_HOURS", factor: 24},
+				{settingRef: "log-level", value: "error", environment: {N8N_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {N8N_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {N8N_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {N8N_LOG_LEVEL: "debug"}},
+			]
 			environmentFromRoute: {
 				N8N_HOST:        "route-host"
 				N8N_WEBHOOK_URL: "https-root-url"

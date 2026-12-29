@@ -46,7 +46,7 @@ services:
             - 127.0.0.1::80
         stop_signal: SIGTERM
         labels:
-            io.stackkit.config-digest: sha256:2b5a5baa018acdc238a1a1a771ddc93838706d34b20f0b3420741912f567b6d6
+            io.stackkit.config-digest: sha256:48810537dfcaf0f80c4b916e0f09aac50c1bb3a2bbf0f348e92b3a97e114c29a
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"

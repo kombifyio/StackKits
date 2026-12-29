@@ -334,6 +334,82 @@ pass under ADR-0055. The module's `delivery.contract` is
 - `tmpfs`, `shmSize`, `ulimits` and `readOnly` are typed but fail the render
   closed until the workload Compose model gains those keys.
 
+### Owner settings of an application
+
+What an owner can change on an installed application is declared once per
+application as typed fields. The configure page of Homelab Runtime, its agent
+tools and `stackkit` read the same fields and write the same values to
+`workloads.<id>.settings` in the StackSpec.
+
+Declare the fields as a `#AppModuleV3SettingSet` in
+[`foundation/app_settings_*.cue`](../foundation/app_settings_shared.cue):
+
+```cue
+ExampleAppSettings: #AppModuleV3SettingSet & {
+	fields: [
+		_ownerSetting.timeZone & {default: "UTC"},
+		{
+			id: "history-days", type: "integer"
+			label: "Keep past runs"
+			help:  "Older runs disappear from the history."
+			unit:  "days", min: 1, max: 365, default: 30
+		},
+	]
+}
+```
+
+1. The catalog alternative takes `settings: ExampleAppSettings.inputs`, the
+   module takes `settings: foundation.ExampleAppSettings.fields`.
+2. The module's component gives every field its effect with `settingVariants`:
+
+   | Form | Effect |
+   |---|---|
+   | `{settingRef, valueEnvironment: "X"}` | the variable holds the value |
+   | the same with `factor: 86400` | a whole number in the unit the application reads |
+   | `{settingRef, environment: {X: "{value}h"}}` | the value inside a text |
+   | `{settingRef, value: "dark", environment: {X: "…"}}` | one entry per option; every option needs one |
+   | `{settingRef, arguments: ["--flag={value}"]}` | command arguments, only behind a fully declared `command` |
+   | `{settingRef, jsonEnvironment: {name, path}}` | one field of a JSON object in a variable that several settings share |
+
+3. Run `mise run generate:architecture-v2`. It refuses a field that changes
+   nothing, an option without an effect, a variable another binding owns, and a
+   `default` that differs from what the component declares.
+
+Rules for a field:
+
+- Only declare what the pinned image reads at every start. Check the name and the
+  accepted values in the documentation or source of that release. Leave out what
+  the application reads only at its first start or keeps in its own database.
+- `default` is the value the pinned release runs with while the owner has set
+  nothing. An unset field changes neither the plan nor the Compose project.
+- `label` and one `help` sentence are customer words. The same `id` means the same
+  in every application and carries the same words, because one translation serves
+  them all; take shared fields from `_ownerSetting`. The generator enforces it.
+- Types are `boolean`, `string`, `integer` (with `min`, `max`, `step`, `unit`),
+  `enum` (with `enumValues` and `enumLabels`), `time-zone`, `ipv4` and `url`. A text
+  takes `maxLength` and `pattern`.
+- A field that opens the application beyond its safe default is a `boolean` that
+  is off and names `widens` (rule D4 in `USE_CASE_STANDARD.md`). No field turns off
+  sign-in, and no field holds a secret: those are secret slots.
+- `planInput: true` marks a value the compiler, the route or a renderer interprets.
+  Its render unit names it in `publicInputRefs`.
+- An application without any such field says so:
+  `settings: notApplicable: reason: "…"`. The generator accepts no installable
+  application without either.
+- A use-case setting of the Wizard with `realization: "install"` and no
+  `workloadRef` reaches the application setting with the same `id`.
+  Changing a `realization` changes the portable catalog:
+  `stackkit contract-proof` then asks for the new digest and an `Installs` entry in
+  `releaseMigrations` (`internal/stackblueprint/migrate.go`), so that saved
+  blueprints stay readable.
+
+A value is checked against its field before anything is planned
+(`usecasecatalog.ConfigurationSetting.CheckValue`); the refusal names the setting
+and the rule. Applying a change recreates the containers of the application and
+keeps its volumes. Homelab Runtime words fields in every shipped language under
+`configure.setting.<id>` in `homelab/app/messages/`; an unknown field shows the
+words of the release.
+
 ## Promotion Gates
 
 | Promotion | Minimum tests |

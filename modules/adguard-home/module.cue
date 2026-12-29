@@ -91,6 +91,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "adguard-home"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "adguard-home"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["adguard-home"] & {
+		displayName:       "AdguardHome"
+		bundleKind:        "AdguardHomeWorkloadBundle"
+		computeProfiles:   foundation.AppModuleV3CatalogComputeProfiles[moduleRef]
+		schemaFormat:      "workload-bundle/v3"
+		schemaBoundary:    "compute-profile:module-compute-profile-v1|allocation:cpu-ram-only|dns-policy:private-selected-clients-v1|dns-rate:20-unchanged|dns-port:53535-opt-in|dhcp:off|querylog:off|owner:bcrypt-file|startup:sha256:b4994455865c0ccd2e9a7ecdf720713c4e2ba61132e156dc72e7c61003899427"
+		forbidAccelerator: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

@@ -199,7 +199,8 @@ func runServiceLogs(cmd *cobra.Command, serviceKey string, tail int, cursor stri
 	if _, bound, err := (applicationlifecycle.Store{Workspace: getWorkDir()}).AdoptionBinding(serviceKey); err != nil {
 		return machineAwareCommandError(cmd, err)
 	} else if bound {
-		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit logs; use application verify for current source evidence"))
+		return machineAwareCommandError(cmd, &servicecontrol.Error{ReasonCode: "service_logs_not_supported",
+			Message: "adopted lifecycle does not admit logs; use application verify for current source evidence"})
 	}
 	authority, err := serviceAuthority(commandContext(cmd))
 	if err != nil {

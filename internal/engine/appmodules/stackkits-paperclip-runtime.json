@@ -28,7 +28,54 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "disable-registration",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Disable new account registration",
+      "help": "Nobody can create another account; turn this on once everyone in your home has one."
+    },
+    {
+      "id": "schedules",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Work on a schedule",
+      "help": "Agents start planned work on their own; turn this off to start everything yourself."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 500,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "database-copies",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Extra copies of the database",
+      "help": "The app also writes its own copies next to its data; your server backup runs either way."
+    },
+    {
+      "id": "database-copy-days",
+      "type": "integer",
+      "required": false,
+      "default": 7,
+      "help": "Older copies are removed.",
+      "label": "Keep extra copies for",
+      "max": 90,
+      "min": 1,
+      "unit": "days"
+    }
+  ],
   "route": {
     "serviceRef": "ai-control-plane",
     "targetPort": 3100,
@@ -83,6 +130,29 @@
         "/bin/sh",
         "-ec",
         "export DATABASE_URL=\"$(node -e 'const u = new URL(\"postgres://paperclip@paperclip-postgres:5432/paperclip\"); u.password = require(\"fs\").readFileSync(process.env.STACKKIT_PAPERCLIP_DB_PASSWORD_FILE, \"utf8\"); process.stdout.write(u.href);')\"; export BETTER_AUTH_SECRET=\"$(cat \"$STACKKIT_SESSION_SECRET_FILE\")\"; unset STACKKIT_PAPERCLIP_DB_PASSWORD_FILE STACKKIT_SESSION_SECRET_FILE; exec /usr/bin/tini -- docker-entrypoint.sh node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "disable-registration",
+          "valueEnvironment": "PAPERCLIP_AUTH_DISABLE_SIGN_UP"
+        },
+        {
+          "settingRef": "schedules",
+          "valueEnvironment": "HEARTBEAT_SCHEDULER_ENABLED"
+        },
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "PAPERCLIP_ATTACHMENT_MAX_BYTES",
+          "factor": 1048576
+        },
+        {
+          "settingRef": "database-copies",
+          "valueEnvironment": "PAPERCLIP_DB_BACKUP_ENABLED"
+        },
+        {
+          "settingRef": "database-copy-days",
+          "valueEnvironment": "PAPERCLIP_DB_BACKUP_RETENTION_DAYS"
+        }
       ],
       "dependsOn": [
         "paperclip-postgres"

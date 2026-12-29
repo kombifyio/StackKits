@@ -34,7 +34,12 @@
     {
       "id": "comfyui-api-nodes",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "ComfyUI may send prompts and pictures to outside providers, which can cost money on your account there.",
+      "label": "ComfyUI API nodes",
+      "planInput": true,
+      "widens": "external-data"
     }
   ],
   "workloadRef": "ai-image-video",

@@ -134,6 +134,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowAnyResources: true
 	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.ForgejoAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "on-demand"
@@ -180,6 +181,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				FORGEJO__service__DISABLE_REGISTRATION: "true"
 				FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
 			}
+			settingVariants: [
+				{settingRef: "instance-name", valueEnvironment: "FORGEJO____APP_NAME"},
+				{settingRef: "default-theme", value: "auto", environment: {FORGEJO__ui__DEFAULT_THEME: "forgejo-auto"}},
+				{settingRef: "default-theme", value: "light", environment: {FORGEJO__ui__DEFAULT_THEME: "forgejo-light"}},
+				{settingRef: "default-theme", value: "dark", environment: {FORGEJO__ui__DEFAULT_THEME: "forgejo-dark"}},
+				{settingRef: "time-zone", valueEnvironment: "FORGEJO__time__DEFAULT_UI_LOCATION"},
+				{settingRef: "max-upload-size", valueEnvironment: "FORGEJO__repository_0X2E_upload__FILE_MAX_SIZE"},
+				{settingRef: "attachment-size", valueEnvironment: "FORGEJO__attachment__MAX_SIZE"},
+				{settingRef: "session-days", valueEnvironment: "FORGEJO__security__LOGIN_REMEMBER_DAYS"},
+				{settingRef: "default-branch", valueEnvironment: "FORGEJO__repository__DEFAULT_BRANCH"},
+				{settingRef: "mirror-interval-hours", environment: {FORGEJO__mirror__DEFAULT_INTERVAL: "{value}h"}},
+				{settingRef: "open-signups", value: "true", environment: {FORGEJO__service__DISABLE_REGISTRATION: "false"}},
+				{settingRef: "open-signups", value: "false", environment: {FORGEJO__service__DISABLE_REGISTRATION: "true"}},
+				{settingRef: "log-level", value: "error", environment: {FORGEJO__log__LEVEL: "Error"}},
+				{settingRef: "log-level", value: "warning", environment: {FORGEJO__log__LEVEL: "Warn"}},
+				{settingRef: "log-level", value: "info", environment: {FORGEJO__log__LEVEL: "Info"}},
+				{settingRef: "log-level", value: "debug", environment: {FORGEJO__log__LEVEL: "Debug"}},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/var/lib/gitea", class: "persistent", backup: true},

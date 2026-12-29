@@ -105,6 +105,78 @@ For Home Assistant, optional USB/serial radio devices (`/dev/ttyUSB*`,
 (`db_url:`), and official image digest drift are recorded as structured
 preservation notices while keeping `/config` read-only and hashed.
 
+### Home Assistant OS and supervised installations
+
+`stackkit application inspect smart-home` also reads the Home Assistant
+container that a Supervisor manages, on Home Assistant OS and on a supervised
+installation. It needs the same Owner grant and runs the same read-only probe.
+The result carries the profile `home-assistant-supervisor-read/v1` with mode
+`observe` and admits no operation: `adopt` refuses it, and nothing on the host
+or in the installation is changed.
+
+`source.unproven` names what the read cannot state completely. Radio devices are
+taken from the integrations' configuration. Devices that only an add-on uses are
+not visible, so `devices` is always listed there with `addons_not_read`, or with
+`not_readable` when the integrations' configuration could not be read. The
+Supervisor's access token never enters the result or its digests.
+
+### What a Home Assistant installation consists of
+
+The plan of a Home Assistant inspection also carries `contents`: every add-on,
+custom integration, community package, database, network storage and external
+service as one item.
+The probe reads them from Home Assistant's own device registry, the HACS store,
+the integrations' manifests and the recorder setting. It asks no Supervisor and
+needs no further access.
+
+| Kind | Read from | Never stated |
+| --- | --- | --- |
+| `addon` | device registry, written by Home Assistant for each installed add-on | options, devices; for a local add-on also slug and name |
+| `custom_integration` | `custom_components/`, HACS store, device registry | the manifest name when it was installed by hand |
+| `community_package` | HACS store (cards, themes and other categories) | repository owner |
+| `database` | recorder setting or the local database file | address, user, password, database name |
+| `network_storage` | device registry, written for each storage the Supervisor mounts | its name, server and path |
+| `external_service` | the integrations' configuration and the top level of `configuration.yaml`, for `mqtt` and every integration whose manifest in the installed release says `integration_type: service` | address, account, credentials |
+
+`contents.unproven` names each kind that is not listed completely. An absent
+item of such a kind is unknown, not absent from the installation.
+`manual_not_listed` means that `www` or `themes` hold more than HACS installed. An item leaves out every field that the read could not prove.
+Listing an item neither adopts nor manages it. Several brokers appear as several
+items, and a service whose place is not proven has the location `unknown`.
+
+`contentsDigest` covers all of `contents` except the number of registered
+devices, and `planDigest` covers `contentsDigest`. When a listed part, the
+configuration, the accounts or the container change after the inspection, `adopt`
+refuses the earlier plan with `stale_revision` before it writes anything. The
+receipt keeps the digest, so a later update of a part does not break the
+adoption.
+
+Home Assistant renews the access token of an OAuth connection on its own. For
+such a connection the configuration digest leaves out the access token, its
+expiry and the time the entry was last changed, so a renewal alone keeps the plan
+valid. Everything else counts: account, provider, scope, target, options,
+passwords, API keys and the refresh token, which proves that the connection is
+the same. A provider that also replaces the refresh token therefore still voids
+the plan.
+
+### Which settings the installed release accepts
+
+`contents.settings` lists the basic settings (the `homeassistant:` section) with
+type and allowed values. The probe parses the source files of the release inside
+the container and never runs them. It states them only when that release is the
+one the installation last started; otherwise `contents.unproven.setting` says why
+(`version_differs`, `not_readable` or `not_conclusive`). No other release and no
+default stands in for it.
+Next to a list, `contents.unproven.setting` means that this installation makes a
+basic setting the release does not list, including one it only drops, or that the
+probe could not tell. It reads plain block lines of `configuration.yaml` and
+follows no include, package, merge key or inline mapping. The key itself is not
+reported.
+
+A setting with `unproven: type` or `unproven: allowed` is checked by code of the
+release that does not state its rule as data. Configured values never enter the
+result. Settings of single integrations are not covered and stay unknown.
+
 The workspace needs its existing canonical StackSpec, resolved plan and local
 Owner custody. The target workload (`smart-home`, `vault`, or `files`) need not
 already be selected: inspection prepares its proposed selection through the
@@ -145,6 +217,17 @@ operation is durably marked before execution; retries reconcile read-only and
 never blindly repeat a restart. Fresh generation, Apply, setup and removal are
 blocked while the binding remains active. Release relinquishes power-control
 custody and retains the application, its power state and its data.
+
+Release stays available after another StackKits version or plan resolves for
+this workspace. The signed receipt names what ends, and the release receipt
+records the authority that ended it. Verification, start, stop and restart are
+then refused with `stale_revision` until the application is released, inspected
+and adopted again.
+
+When the owner updates the application and Docker no longer knows the adopted
+container, a newly inspected and approved plan for its successor replaces the
+binding. While the adopted container still exists, running or stopped, a second
+adoption is refused and the first one has to be released.
 
 ### Restart and recovery
 

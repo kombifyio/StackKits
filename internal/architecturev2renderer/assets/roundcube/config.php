@@ -32,7 +32,9 @@ $config['enable_installer'] = false;
 $config['login_rate_limit'] = 3;
 $config['login_autocomplete'] = 0;
 $config['ip_check'] = true;
-$config['session_lifetime'] = 30;
+// Owner settings (modules/roundcube settingVariants); unset keeps the defaults.
+$config['session_lifetime'] = (int) (getenv('STACKKIT_MAIL_SESSION_MINUTES') ?: 30);
+$config['language'] = getenv('STACKKIT_MAIL_LANGUAGE') ?: null;
 $config['session_samesite'] = 'Lax';
 $config['display_product_info'] = 1;
 $config['use_https'] = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';

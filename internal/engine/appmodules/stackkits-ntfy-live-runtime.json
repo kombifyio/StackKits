@@ -20,7 +20,60 @@
       "ntfy-live-delivery-check"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "message-size-kb",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "help": "Longer messages are refused.",
+      "label": "Longest message",
+      "max": 64,
+      "min": 1,
+      "unit": "KB"
+    },
+    {
+      "id": "request-burst",
+      "type": "integer",
+      "required": false,
+      "default": 60,
+      "help": "A device may send this many messages at once before it has to slow down.",
+      "label": "Messages in a row",
+      "max": 1000,
+      "min": 10
+    },
+    {
+      "id": "keepalive-seconds",
+      "type": "integer",
+      "required": false,
+      "default": 45,
+      "help": "A shorter time notices a lost connection sooner and uses more battery.",
+      "label": "Check the connection every",
+      "max": 300,
+      "min": 10,
+      "unit": "seconds"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "warning",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -76,6 +129,52 @@
         "--enable-login=false",
         "--enable-signup=false",
         "--enable-reservations=false"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "message-size-kb",
+          "environment": {
+            "NTFY_MESSAGE_SIZE_LIMIT": "{value}k"
+          }
+        },
+        {
+          "settingRef": "request-burst",
+          "valueEnvironment": "NTFY_VISITOR_REQUEST_LIMIT_BURST"
+        },
+        {
+          "settingRef": "keepalive-seconds",
+          "environment": {
+            "NTFY_KEEPALIVE_INTERVAL": "{value}s"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "NTFY_LOG_LEVEL": "ERROR"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "NTFY_LOG_LEVEL": "WARN"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "NTFY_LOG_LEVEL": "INFO"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "NTFY_LOG_LEVEL": "DEBUG"
+          }
+        }
       ],
       "dependsOn": [],
       "environment": {

@@ -101,6 +101,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.LiteLLMAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -144,6 +145,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				LITELLM_LOCAL_MODEL_COST_MAP: "True"
 				LITELLM_LOG: "INFO"
 			}
+			settingVariants: [
+				{settingRef: "answer-wait-minutes", valueEnvironment: "REQUEST_TIMEOUT", factor: 60},
+				{settingRef: "worker-processes", valueEnvironment: "NUM_WORKERS"},
+				{settingRef: "log-level", value: "error", environment: {LITELLM_LOG: "ERROR"}},
+				{settingRef: "log-level", value: "warning", environment: {LITELLM_LOG: "WARNING"}},
+				{settingRef: "log-level", value: "info", environment: {LITELLM_LOG: "INFO"}},
+				{settingRef: "log-level", value: "debug", environment: {LITELLM_LOG: "DEBUG"}},
+			]
 			secretEnvironment: {
 				LITELLM_MASTER_KEY: "master-key"
 			}

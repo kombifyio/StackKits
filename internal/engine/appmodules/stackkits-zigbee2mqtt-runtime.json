@@ -31,12 +31,14 @@
     {
       "id": "usb-device",
       "type": "path",
-      "required": true
+      "required": true,
+      "planInput": true
     },
     {
       "id": "mqtt-server",
       "type": "url",
-      "required": true
+      "required": true,
+      "planInput": true
     },
     {
       "id": "zigbee-adapter",
@@ -49,7 +51,63 @@
         "zigate",
         "zboss",
         "zoh"
-      ]
+      ],
+      "planInput": true
+    },
+    {
+      "id": "device-availability",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Check whether devices answer",
+      "help": "You see which devices are offline."
+    },
+    {
+      "id": "last-seen",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Show when a device last reported",
+      "help": "Adds the time of the last message to every device."
+    },
+    {
+      "id": "firmware-checks",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Look for device updates",
+      "help": "The app asks regularly whether a device has newer firmware and tells you."
+    },
+    {
+      "id": "firmware-check-hours",
+      "type": "integer",
+      "required": false,
+      "default": 24,
+      "help": "How often the app asks for newer firmware.",
+      "label": "Look for device updates every",
+      "max": 168,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
     }
   ],
   "workloadRef": "smart-home-zigbee",
@@ -97,6 +155,49 @@
         "ref": "ghcr.io/koenkk/zigbee2mqtt:2.14.1",
         "digest": "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
       },
+      "settingVariants": [
+        {
+          "settingRef": "device-availability",
+          "valueEnvironment": "ZIGBEE2MQTT_CONFIG_AVAILABILITY_ENABLED"
+        },
+        {
+          "settingRef": "last-seen",
+          "value": "true",
+          "environment": {
+            "ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN": "ISO_8601_local"
+          }
+        },
+        {
+          "settingRef": "last-seen",
+          "value": "false",
+          "environment": {
+            "ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN": "disable"
+          }
+        },
+        {
+          "settingRef": "firmware-checks",
+          "value": "true",
+          "environment": {
+            "ZIGBEE2MQTT_CONFIG_OTA_DISABLE_AUTOMATIC_UPDATE_CHECK": "false"
+          }
+        },
+        {
+          "settingRef": "firmware-checks",
+          "value": "false",
+          "environment": {
+            "ZIGBEE2MQTT_CONFIG_OTA_DISABLE_AUTOMATIC_UPDATE_CHECK": "true"
+          }
+        },
+        {
+          "settingRef": "firmware-check-hours",
+          "valueEnvironment": "ZIGBEE2MQTT_CONFIG_OTA_UPDATE_CHECK_INTERVAL",
+          "factor": 60
+        },
+        {
+          "settingRef": "log-level",
+          "valueEnvironment": "ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "Z2M_ONBOARD_NO_SERVER": "1",

@@ -99,6 +99,7 @@ type HASnapshot struct {
 // implements it.
 type Registry interface {
 	Snapshot(ctx context.Context) (HASnapshot, error)
+	NativeBackup(ctx context.Context, installation string) (string, error)
 	CreateFloor(ctx context.Context, name string, level int) (HAFloor, error)
 	UpdateFloor(ctx context.Context, id string, name *string, level *int) error
 	CreateArea(ctx context.Context, name string, floorID *string, labels []string) (HAArea, error)
@@ -121,10 +122,11 @@ type AreaUpdate struct {
 // Client is a Home Assistant WebSocket API client. It serializes calls; it is
 // safe for concurrent use. The access token lives only inside the client.
 type Client struct {
-	token string
-	mu    sync.Mutex
-	conn  *websocket.Conn
-	next  int64
+	backupRequest func(string) (string, error)
+	token         string
+	mu            sync.Mutex
+	conn          *websocket.Conn
+	next          int64
 }
 
 type haMessage struct {
@@ -143,6 +145,8 @@ type haMessage struct {
 // the connection stays usable.
 type commandRefusal struct{ typ, code, message string }
 
+var errInvalidResult = errors.New("homegraph: invalid Home Assistant result")
+
 func (e *commandRefusal) Error() string {
 	return fmt.Sprintf("homegraph: %s failed: %s %s", e.typ, e.code, e.message)
 }
@@ -152,7 +156,7 @@ func (e *commandRefusal) Error() string {
 // authenticates with the access token. The destination is decided by
 // httpClient: on a node it is the confined Home Assistant transport, so no
 // further address rule applies here. Only the scheme and host are checked.
-func NewClient(ctx context.Context, httpClient *http.Client, origin, token string) (*Client, error) {
+func NewClient(ctx context.Context, httpClient *http.Client, origin, token string, backupRequest func(string) (string, error)) (*Client, error) {
 	if token == "" {
 		return nil, errors.New("homegraph: empty Home Assistant token")
 	}
@@ -163,7 +167,7 @@ func NewClient(ctx context.Context, httpClient *http.Client, origin, token strin
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{token: token}
+	c := &Client{token: token, backupRequest: backupRequest}
 	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(dialCtx, wsURL, &websocket.DialOptions{HTTPClient: httpClient})
@@ -269,7 +273,7 @@ func (c *Client) Call(ctx context.Context, typ string, params map[string]any, ou
 			continue
 		}
 		if m.Success == nil {
-			return fmt.Errorf("homegraph: %s has no success status", typ)
+			return fmt.Errorf("%w: %s has no success status", errInvalidResult, typ)
 		}
 		if !*m.Success {
 			code, msg := "unknown", ""
@@ -282,7 +286,7 @@ func (c *Client) Call(ctx context.Context, typ string, params map[string]any, ou
 			return nil
 		}
 		if err := json.Unmarshal(m.Result, out); err != nil {
-			return fmt.Errorf("homegraph: decode %s: %w", typ, err)
+			return fmt.Errorf("%w: decode %s: %w", errInvalidResult, typ, err)
 		}
 		return nil
 	}
@@ -313,6 +317,56 @@ func (c *Client) installation(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	return answer.Installation, nil
+}
+
+// A transient refusal, disconnect or pending job retries the same durable
+// request. A mismatched receipt or a damaged archive needs investigation.
+var (
+	ErrBackupPending    = errors.New("homegraph: native Home Assistant backup not ready")
+	ErrBackupUnverified = errors.New("homegraph: native Home Assistant backup not verified")
+	nativeBackupID      = regexp.MustCompile("^[0-9a-f]{8}$")
+	nativeRequestID     = regexp.MustCompile("^[0-9a-f]{32}$")
+)
+
+// NativeBackup checks one specific request over the same administrator
+// connection as the registries. A slow backup continues inside Core.
+func (c *Client) NativeBackup(ctx context.Context, installation string) (string, error) {
+	if !installationID.MatchString(installation) {
+		return "", ErrInstallationUnproven
+	}
+	if c.backupRequest == nil {
+		return "", ErrBackupUnverified
+	}
+	request, err := c.backupRequest(installation)
+	if err != nil || !nativeRequestID.MatchString(request) {
+		return "", ErrBackupUnverified
+	}
+	var answer map[string]string
+	params := map[string]any{"installation": installation, "request": request}
+	if err := c.Call(ctx, "stackkits/home_graph_backup", params, &answer); err != nil {
+		var refused *commandRefusal
+		if errors.Is(err, errInvalidResult) ||
+			(errors.As(err, &refused) && refused.code != "backup_pending" && refused.code != "unknown_command") {
+			return "", ErrBackupUnverified
+		}
+		return "", ErrBackupPending
+	}
+	if len(answer) != 3 || answer["request"] != request || answer["installation"] != installation ||
+		!nativeBackupID.MatchString(answer["backup_id"]) {
+		return "", ErrBackupUnverified
+	}
+	return answer["backup_id"], nil
+}
+
+func verifiedBackup(ctx context.Context, reg Registry, installation string) (string, error) {
+	id, err := reg.NativeBackup(ctx, installation)
+	if errors.Is(err, ErrBackupPending) {
+		return "", ErrBackupPending
+	}
+	if err != nil || !nativeBackupID.MatchString(id) {
+		return "", ErrBackupUnverified
+	}
+	return id, nil
 }
 
 // Snapshot reads the floor, area, label, device and entity registries and the

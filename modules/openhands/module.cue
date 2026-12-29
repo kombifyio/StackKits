@@ -101,6 +101,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	alternativeRef: "openhands"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "openhands"
+	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["openhands"] & {
+		displayName:       "OpenHands"
+		bundleKind:        "OpenHandsWorkloadBundle"
+		routePrivateOnly:  true
+		forbidAccelerator: true
+	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {

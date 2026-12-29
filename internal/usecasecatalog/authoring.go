@@ -58,6 +58,7 @@ func attachAuthoringVocabulary(source *sourceCatalog, workloads, modules []map[s
 		source.UseCases[index].DefaultAlternative = authoring.DefaultAlternative
 		source.UseCases[index].Alternatives = authoring.Alternatives
 	}
+	words := map[string]ConfigurationSetting{}
 	for index, useCase := range source.UseCases {
 		addOns := make([]AuthoringWorkload, 0, len(source.AddOnWorkloads[useCase.ID]))
 		for _, workload := range source.AddOnWorkloads[useCase.ID] {
@@ -73,6 +74,9 @@ func attachAuthoringVocabulary(source *sourceCatalog, workloads, modules []map[s
 			return err
 		}
 		if err := validateSettingAcceleratorProfiles(source.UseCases[index], modules); err != nil {
+			return err
+		}
+		if err := validateApplicationSettings(source.UseCases[index], words); err != nil {
 			return err
 		}
 		if err := validateCapabilityWorkloads(source.UseCases[index], workloads); err != nil {
@@ -346,6 +350,50 @@ func validateSettingWorkloads(useCase UseCase, workloads []map[string]any) error
 		}
 		if !applications[setting.WorkloadRef] {
 			return fmt.Errorf("use case %s setting %s selects unknown application workload %s", useCase.ID, setting.ID, setting.WorkloadRef)
+		}
+	}
+	return nil
+}
+
+// validateApplicationSettings holds every installable application to one
+// promise: it lists what its owner can set, or says why there is nothing. A
+// setting ID has the same words in every application, because one translation
+// serves them all, and a toggle that installs reaches an application setting of
+// the same ID.
+func validateApplicationSettings(useCase UseCase, words map[string]ConfigurationSetting) error {
+	alternatives, declared := slices.Clone(useCase.Alternatives), map[string]bool{}
+	for _, addOn := range useCase.AddOns {
+		alternatives = append(alternatives, addOn.Alternatives...)
+	}
+	for _, alternative := range alternatives {
+		path := fmt.Sprintf("use case %s application %s", useCase.ID, alternative.ID)
+		inputs := alternative.Configuration
+		if inputs == nil || (len(inputs.Settings) == 0) == (inputs.NotApplicable == nil) {
+			return fmt.Errorf("%s must declare either owner settings with a label or settings.notApplicable.reason", path)
+		}
+		for _, id := range inputs.allowed {
+			declared[id] = true
+		}
+		for _, setting := range inputs.Settings {
+			if setting.Help == "" {
+				return fmt.Errorf("%s setting %s has no help sentence", path, setting.Key)
+			}
+			if setting.Default == nil {
+				return fmt.Errorf("%s setting %s does not say what the application runs with while it is unset", path, setting.Key)
+			}
+			if err := setting.CheckValue(setting.Default); err != nil && setting.Default != "" {
+				return fmt.Errorf("%s setting %s: the default %w", path, setting.Key, err)
+			}
+			known, seen := words[setting.Key]
+			if seen && (known.Label != setting.Label || known.Help != setting.Help || known.Unit != setting.Unit) {
+				return fmt.Errorf("%s setting %s has other words than the same setting of another application", path, setting.Key)
+			}
+			words[setting.Key] = setting
+		}
+	}
+	for _, setting := range useCase.Settings {
+		if setting.Kind == "toggle" && setting.Realization == "install" && setting.WorkloadRef == "" && !declared[setting.ID] {
+			return fmt.Errorf("use case %s setting %s installs, but no application of the use case has a setting of that ID", useCase.ID, setting.ID)
 		}
 	}
 	return nil

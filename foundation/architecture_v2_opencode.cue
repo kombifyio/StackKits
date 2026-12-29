@@ -36,7 +36,7 @@ _architectureV2OpenCodeAlternative: {
 	}
 	setup: {mode: "manual", owner: "operator", actionRefs: []}
 	infrastructure: _architectureV2OpenCodeInfrastructure
-	inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+	inputs: {settings: OpenCodeAppSettings.inputs, secretInputs: {allowedRefs: [], requiredRefs: []}}
 }
 
 _architectureV2OpenCodeProviders: [{

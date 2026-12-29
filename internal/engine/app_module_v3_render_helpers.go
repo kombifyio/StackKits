@@ -8,42 +8,6 @@ import (
 	"strings"
 )
 
-// appModuleWithSettings applies the variant each of the owner's settings
-// selects. A value no variant answers is refused. The declaration stays
-// untouched.
-func appModuleWithSettings(component AppModuleV3Component, settings map[string]string) (AppModuleV3Component, error) {
-	if len(component.SettingVariants) == 0 {
-		return component, nil
-	}
-	environment, secrets := maps.Clone(component.Environment), maps.Clone(component.SecretEnvironment)
-	command, answered := slices.Clone(component.Command), map[string]bool{}
-	for _, variant := range component.SettingVariants {
-		if value := settings[variant.SettingRef]; value != "" {
-			matches := variant.Value == "" || variant.Value == value
-			answered[variant.SettingRef] = answered[variant.SettingRef] || matches
-			if !matches {
-				continue
-			}
-		} else if !variant.Default {
-			continue
-		}
-		command = append(command, variant.Arguments...)
-		maps.Copy(environment, variant.Environment)
-		if variant.ValueEnvironment != "" {
-			environment[variant.ValueEnvironment] = settings[variant.SettingRef]
-		}
-		maps.Copy(secrets, variant.SecretEnvironment)
-		component.Egress = component.Egress || variant.Egress
-	}
-	for setting, matched := range answered {
-		if !matched {
-			return component, fmt.Errorf("setting %q has no declared variant for the owner's value", setting)
-		}
-	}
-	component.Command, component.Environment, component.SecretEnvironment = command, environment, secrets
-	return component, nil
-}
-
 // AppModuleWithCompanions adds the wiring of every selected companion to a
 // component and returns the internal hosts the companions call it by. The
 // declaration stays untouched.

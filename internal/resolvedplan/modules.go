@@ -159,10 +159,15 @@ func (c *Compiler) resolveSelectedModule(spec *specView, resolved *resolution, m
 		if err := requireComponentReleaseAdapter(workloadID, workload); err != nil {
 			return nil, nil, nil, err
 		}
+		if err := checkWorkloadSettingValues(workloadID, workload); err != nil {
+			return nil, nil, nil, err
+		}
+		ownSettings, planSettings := splitModuleSettings(workload.alternative, workload.settings)
 		rawIntent = map[string]any{
-			"enabled":    true,
-			"settings":   workload.settings,
-			"secretRefs": workload.secretRefs,
+			"enabled":        true,
+			"settings":       planSettings,
+			"moduleSettings": ownSettings,
+			"secretRefs":     workload.secretRefs,
 		}
 		// Native v2alpha2 keeps module-local profile selectors in spec.modules
 		// even when the workload implementation itself is selected via

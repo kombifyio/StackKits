@@ -100,24 +100,24 @@ func (o *osHomeHostSecurityOperations) recordObservation(evidence hostsecurity.E
 	}
 	for _, control := range evidence.Controls {
 		observation.Controls = append(observation.Controls, HomeHostSecurityControlState{ID: control.ID, State: string(control.State), ReasonCode: control.ReasonCode})
-		if control.ID == hostsecurity.ControlSSHPassword && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey {
+		if passwordLoginControl(control.ID) && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey {
 			finding := control.ID + ": " + hostsecurity.ReasonNoAuthorizedKey + ": " + control.Remediation.Action
 			observation.Findings = append(observation.Findings, finding)
 			// The apply succeeds, so the owner must be told where it matters.
-			fmt.Fprintln(os.Stderr, "kombify host security: password logins stay enabled. "+finding)
+			fmt.Fprintln(os.Stderr, "kombify host security: a password login stays enabled. "+finding)
 		}
 	}
 	return observation, nil
 }
 
 // onlyNoAuthorizedKeyBlocked reports whether every refusal in the report is the
-// tolerated no-authorized-key finding on ssh password authentication.
+// tolerated no-authorized-key finding on a password login.
 func onlyNoAuthorizedKeyBlocked(report hostsecurity.RepairReport) bool {
 	for _, step := range report.Steps {
 		if step.Status != hostsecurity.StepBlocked {
 			continue
 		}
-		if step.Control != hostsecurity.ControlSSHPassword || step.ReasonCode != hostsecurity.ReasonNoAuthorizedKey {
+		if !passwordLoginControl(step.Control) || step.ReasonCode != hostsecurity.ReasonNoAuthorizedKey {
 			return false
 		}
 	}

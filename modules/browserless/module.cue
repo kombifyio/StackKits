@@ -108,6 +108,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.BrowserlessAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -146,6 +147,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PORT:       "3000"
 				TIMEOUT:    "60000"
 			}
+			settingVariants: [
+				{settingRef: "parallel-jobs", valueEnvironment: "CONCURRENT"},
+				{settingRef: "queue-length", valueEnvironment: "QUEUED"},
+				{settingRef: "max-run-seconds", valueEnvironment: "TIMEOUT", factor: 1000},
+				{settingRef: "max-request-size", valueEnvironment: "MAX_PAYLOAD_SIZE", factor: 1048576},
+			]
 			secretEnvironment: {
 				TOKEN: "token"
 			}

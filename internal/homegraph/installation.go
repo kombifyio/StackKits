@@ -76,6 +76,7 @@ func (id *InstallationRef) UnmarshalJSON(b []byte) error {
 
 func (m Mapping) hasScope() bool {
 	return installationID.MatchString(m.Installation) && reSpace.MatchString(m.SpaceID) && m.MinRevision >= 0 &&
+		(m.NativeBackupID == "" || nativeBackupID.MatchString(m.NativeBackupID)) &&
 		(m.PendingCommit == "" || (m.TargetRequired && m.MinRevision > 0 && rePlanDigest.MatchString(m.PendingCommit)))
 }
 

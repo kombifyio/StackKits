@@ -33,24 +33,37 @@
   "release": "2026.12.3",
   "settings": [
     {
-      "id": "kombify-notify",
-      "type": "boolean",
-      "required": false
-    },
-    {
       "id": "lan-discovery",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": true,
+      "help": "Home Assistant finds devices in your home network by itself.",
+      "label": "Home LAN discovery",
+      "planInput": true
     },
     {
       "id": "matter-server",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Adds the service that connects Matter devices; it needs home LAN discovery.",
+      "label": "Matter Server",
+      "planInput": true
     },
     {
       "id": "homekit-bridge-ip",
       "type": "ipv4",
-      "required": false
+      "required": false,
+      "default": "",
+      "help": "Enter the address of this server in your home network to use your devices in Apple Home, or leave it empty.",
+      "label": "Private IPv4 address for Apple Home",
+      "planInput": true
+    },
+    {
+      "id": "kombify-notify",
+      "type": "boolean",
+      "required": false,
+      "planInput": true
     }
   ],
   "workloadRef": "smart-home",

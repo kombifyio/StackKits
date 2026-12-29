@@ -300,6 +300,7 @@ The command-result data uses `stackkit.home-graph-sync-result/v1`: `revision`,
 devices, a nullable `graph` (the HA-leading mirror), and `syncedAt`. Failures carry the stable reason codes
 `home_graph_connector_unavailable`, `home_graph_request_invalid`,
 `home_graph_apply_failed`, `home_graph_adoption_pending`,
+`home_graph_backup_pending`, `home_graph_backup_failed`,
 `home_graph_installation_changed` and
 `home_graph_installation_unproven`. The release catalog exposes the operation as
 `application.home-graph.sync`.
@@ -341,11 +342,78 @@ than one Home Assistant:
   mapping stays in use for its own installation until an apply for the new one
   has completed; that apply first copies it to
   `.stackkit/home-graph/backups/home-graph-mapping-<time>-<pid>.json`.
-- **A new, empty Home Assistant on a node without links:** the first
-  synchronization writes and binds the mapping.
+- **A new, empty Home Assistant on a node without links** gets its first
+  changes only after the native backup below. The same applies to a home
+  linked by an older release that has no record of that backup. The node
+  remembers the backup id with this installation and household, so later
+  syncs do not keep making copies. Reading the inventory makes no backup.
 
 The installation is read again right before the first write and after the last
 one. A run in which it changed never counts as a success.
+
+### Backups before room changes in the managed container
+
+The node requests a manual Core backup over its administrator connection
+to the verified installation. Look for **StackKits rooms** in Home Assistant
+under **Settings → System → Backups**. Home Assistant keeps it locally in
+`/config/backups` until you delete it. Keep the backup private and keep the
+emergency kit separately if you use encryption. StackKits checks the actual
+archive, including the installation record and configuration, on that same
+Home Assistant. No backup file, key or instance ID travels to Cloud.
+
+Before creating an archive, StackKits checks the available space against
+the uncompressed files Core includes, an allowance for archive overhead
+and 64 MiB of headroom. It cannot reserve the space against other writers.
+Required configuration, registry and database files must be ordinary files
+with their own names. Additional files may share a hard link or use a
+relative symbolic link to a file included in the archive. Check for broken
+links, directory links, external targets, named pipes or special devices if
+the backup cannot start.
+
+Before asking Core, the node saves an operation reference under
+`.stackkit/home-graph/backup-requests/` with mode 0600. It is bound to the
+installation and request, including the household, revision and any
+confirmed choices. The reference stays on the node after an interruption.
+A retry for the same operation can finish checking its existing archive.
+Core's creation time must include a time zone and be within the last 24
+hours, even when a caller reconnects after the check finished. Copying or
+touching an old file does not renew it. The node verifies the installation
+and the plan again before any change.
+
+With `home_graph_backup_pending`, no rooms have changed. The backup may
+still be running or Home Assistant may be starting up. The next sync
+resumes the request. For adoption, wait for the backup to finish and retry
+the same plan. Confirming it again resumes the same backup. Concurrent
+confirmations of that attempt share a job. A lost response, cancellation
+or other failure never authorizes another write. If the backup never
+starts, check storage and make sure the updated
+StackKits integration and Home Assistant's Backup integration are running.
+If Backup fails to start, StackKits can still set up sign-in and voice.
+
+With `home_graph_backup_failed`, no rooms have changed. Core could not
+confirm success, the local data could not be verified or the node could
+not save its record. Check the backup list, disk space, backup settings
+and node permissions. Check the system clock and the archive date if the
+node was offline. Keep confirmed copies. Inspect any incomplete copy in
+Home Assistant and remove it only after checking that it is safe to
+discard. After resolving the cause, submit an updated home revision or
+compare and confirm a changed inventory. Confirming the same unchanged
+plan will keep the failed result. Scheduled sync will not replace an
+expired or unverifiable archive on its own.
+
+The native archive covers Home Assistant configuration and its local
+database. External databases, services and files mounted outside the
+configuration directory need separate recovery. Never run Home Assistant's
+in-place restore on the managed container. Use the
+[stopped-volume recovery procedure](CLI.md#stackkit-backup).
+Core can report a successful restore while omitting a relative symbolic
+link. When inspecting a native archive, extract it to a new isolated
+directory with Core's securetar reader and the data extraction filter.
+Check the links and their targets against the stopped volume before using
+the recovered files.
+Inspect a native backup only in a separate, isolated, writable directory.
+Recreate external mounts such as the private notification header through
+StackKits before bringing a recovered installation online.
 
 ### Updating an existing household
 
@@ -373,7 +441,8 @@ credential handling as `setup home-graph`. `--adoption-file` is a
 `stackkit.home-graph-adoption-request/v2` document of at most 512 KiB with `mode`, `installation`,
 the graph (its `leading_system` is the system the person chose; kombify is
 preselected) and, for an apply, the confirmed `planDigest` with `decisions`
-(`conflictId`, `side`) or `decideAll` (one side for all).
+(`conflictId`, `side`, and `haId` for an ambiguous object) or `decideAll`
+(one side for all).
 
 - `mode: inventory` reads the registries and writes nothing to Home Assistant.
   The first preview and its confirmation can run on a graph explicitly
@@ -387,22 +456,39 @@ preselected) and, for an apply, the confirmed `planDigest` with `decisions`
   References the plan does not confirm are removed from the merged
   graph. The result lists the
   matched objects, the objects only one side has and the conflicts
-  (`room_floor_mismatch`, `device_room_mismatch`, `name_collision`, and on a
-  leader change `deleted_on_one_side`) with both sides' values, and the
-  `planDigest`. On a Home Assistant kombify never wrote to, the node records the
+  (`name_mismatch`, `level_mismatch`, `room_floor_mismatch`,
+  `device_room_mismatch`, `name_collision`, and on a leader change
+  `deleted_on_one_side`) with both sides' values, and the `planDigest`.
+  Each decision changes its own field only. Device names are not listed because
+  kombify never writes them to Home Assistant.
+  A `name_collision` lists its possible counterparts in `candidates`. Keeping
+  Home Assistant needs the chosen one as `haId`; `decideAll` does not choose one.
+  An object that several names or aliases mean is offered to each of them.
+  A Home Assistant floor without a counterpart in kombify stays on its areas:
+  the room has no floor in kombify and the difference is reported as drift. Only
+  a `room_floor_mismatch` decided for a kombify room without a floor, or a floor
+  removed in kombify after both sides agreed on it, removes it there.
+  The same holds for values kombify cannot store: a shortened name and the level
+  0 of an imported floor without a usable level are never written back, neither
+  by a sync nor by a restore. A new name or level set in kombify is, unless Home
+  Assistant changed the field meanwhile. Then both values stay and the
+  difference is reported as drift.
+  The pair is linked, and fields that differ on it stay unchanged and are
+  reported as drift. On a Home Assistant kombify never wrote to, the node records the
   adoption as pending: every `setup home-graph` run then fails with
   `home_graph_adoption_pending` until the plan is confirmed, so the existing
   installation stays observed.
 - `mode: apply` plans again and refuses with `home_graph_adoption_stale` when
   the plan differs from the confirmed digest (checked before the backup and
   again right before the first write), and with
-  `home_graph_request_invalid` when a conflict has no decision. It then writes
-  the Home Assistant registry backup
-  (`.stackkit/home-graph/backups/ha-registry-<time>-<pid>.json`,
-  `kombify.home_graph.ha_registry_backup.v1`, mode 0600) before any write, and
-  fails with `home_graph_backup_failed` without changing anything when it
-  cannot. An apply that fails part-way leaves the adoption pending; confirm a
-  new inventory to finish it. It applies the resolved projection so confirmed conflict values
+  `home_graph_request_invalid` when a conflict has no decision or an ambiguous
+  object no unused counterpart. Every
+  confirmed adoption and leader change takes a fresh native backup. The node
+  saves its id and the registry snapshot together in
+  `.stackkit/home-graph/backups/ha-registry-<time>-<pid>.json`
+  (`kombify.home_graph.ha_registry_backup.v2`, mode 0600) and checks the
+  confirmed plan again before the first write. An apply that fails part-way
+  leaves the adoption pending. Confirm a new inventory to finish it. It applies the resolved projection so confirmed conflict values
   converge, then mirrors the selected leader (status `applied` for kombify or
   `mirrored` for Home Assistant). The result carries the merged
   graph Cloud stores as the next revision, the links, the drift and the backup.

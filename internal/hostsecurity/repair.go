@@ -312,7 +312,6 @@ func (r *repairer) run(ctx context.Context) []RepairStep {
 func (r *repairer) step(ctx context.Context, id string, repairable map[string]bool) []RepairStep {
 	r.changes = nil
 	var err error
-	var passwordBlock *blockedError
 	ids := []string{id}
 	switch id {
 	case ControlSysctl:
@@ -335,15 +334,13 @@ func (r *repairer) step(ctx context.Context, id string, repairable map[string]bo
 			}
 		}
 		r.selected = repairable
-		passwordBlock, err = r.repairSSH(ctx)
+		err = r.repairSSH(ctx)
 	}
 	steps := make([]RepairStep, 0, len(ids))
 	for _, control := range ids {
 		step := RepairStep{Control: control, Before: snapshot(r.before, control)}
 		var block *blockedError
 		switch {
-		case control == ControlSSHPassword && passwordBlock != nil:
-			step.Status, step.Reason, step.ReasonCode = StepBlocked, passwordBlock.reason, passwordBlock.code
 		case errors.As(err, &block):
 			step.Status, step.Reason, step.ReasonCode = StepBlocked, block.reason, block.code
 		case err != nil:

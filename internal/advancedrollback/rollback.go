@@ -462,6 +462,9 @@ func runStep(ctx context.Context, request Request, journal *Journal, step Step, 
 			return finish(StackFailed, err.Error())
 		}
 		if applied {
+			if err := keepComposeFile(request.WorkspaceRoot, step.RuntimeRoot); err != nil {
+				return finish(StackFailed, err.Error())
+			}
 			if detail := prepareDestroy(ctx, request, step.RuntimeRoot, run); detail != "" {
 				return finish(StackFailed, detail)
 			}

@@ -2,15 +2,16 @@ package nativehost
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/kombifynotify"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
@@ -60,14 +61,19 @@ func homeAssistantNotifyComponent(bundle architecturev2renderer.ApplicationDeliv
 // resolveHomeAssistantNotify derives the facts of the opt-in kombify notify
 // right. The agent can reach Home Assistant only through the gateway address
 // of the core routing network the container joins, so that observed address
-// is the one the agent binds. Apply creates the token custody once and
-// publishes the listen address; inspection only reads existing custody.
+// is the one the agent binds. Only Apply can issue, replace or revoke
+// the credential during preparation. Removal revokes only after it
+// confirms the workload is absent.
 func (o *osStandaloneComposeWorkloadOperations) resolveHomeAssistantNotify(
 	ctx context.Context,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
-	ensure bool,
+	options composePreparation,
 ) (*homeAssistantNotifyFacts, error) {
+	ensure := options.activateIssued && !options.removing
 	if _, enabled := homeAssistantNotifyComponent(bundle); !enabled {
+		if ensure && !o.preview && bundle.ModuleRef == homeAssistantWorkloadModuleRef {
+			return nil, kombifynotify.Disable(o.workspaceRoot)
+		}
 		return nil, nil
 	}
 	if bundle.Route.ID == "" {
@@ -86,15 +92,49 @@ func (o *osStandaloneComposeWorkloadOperations) resolveHomeAssistantNotify(
 		return nil, fmt.Errorf("kombify notify on network %s: %w", network, err)
 	}
 	var token string
-	if ensure {
+	if ensure && !o.preview {
 		token, err = kombifynotify.Ensure(o.workspaceRoot, gateway)
 	} else {
 		token, err = kombifynotify.Load(o.workspaceRoot)
+		if options.removing && bundle.ModuleRef == homeAssistantWorkloadModuleRef && errors.Is(err, kombifynotify.ErrCustodyMissing) {
+			token, err = o.removedNotifyAuthorization(bundle)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("kombify notify custody: %w", err)
 	}
 	return &homeAssistantNotifyFacts{gateway: gateway, token: token}, nil
+}
+
+// A crash can happen after revocation but before the removal receipt is
+// durable. Only removal may read the former mount to reproduce the project
+// for verification. Never issue, install or reactivate a credential here.
+func (o *osStandaloneComposeWorkloadOperations) removedNotifyAuthorization(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) (string, error) {
+	root, err := confinedfs.Open(o.workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	tx, err := root.BeginTransaction()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Close()
+	dir := standaloneComposeProjectDirectory(".", standaloneComposeProjectName(bundle))
+	key := architecturev2renderer.StandaloneComposeConfigRelPath(kombifynotify.HomeAssistantAuthorizationPath)
+	data, info, err := tx.ReadStableBounded(filepath.ToSlash(filepath.Join(dir, key)), 128)
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		return "", errors.New("removed Smart Home notification header unavailable")
+	}
+	return kombifynotify.RemovedAuthorization(data)
+}
+
+func (o *osStandaloneComposeWorkloadOperations) revokeRemovedNotify(project standaloneComposeProject) (bool, error) {
+	if _, enabled := homeAssistantNotifyComponent(project.bundle); !enabled || project.bundle.ModuleRef != homeAssistantWorkloadModuleRef {
+		return false, nil
+	}
+	key := architecturev2renderer.StandaloneComposeConfigRelPath(kombifynotify.HomeAssistantAuthorizationPath)
+	return true, kombifynotify.RevokeRemoved(o.workspaceRoot, project.configFiles[key])
 }
 
 func firstIPv4Gateway(raw []byte) (netip.Addr, error) {
@@ -110,11 +150,8 @@ func firstIPv4Gateway(raw []byte) (netip.Addr, error) {
 	return netip.Addr{}, errors.New("the container network has no private IPv4 gateway")
 }
 
-// applyHomeAssistantNotify mounts the generated notify platform and its
-// secrets file below the descriptor's target. The token lives only in that
-// owner-only secrets file; Home Assistant resolves the nearest secrets.yaml
-// from the including file's directory, so the owner's /config/secrets.yaml is
-// neither read nor shadowed.
+// applyHomeAssistantNotify keeps the platform in the managed configuration
+// and its private header outside the tree Home Assistant backs up.
 func applyHomeAssistantNotify(
 	descriptor *architecturev2renderer.HomeAssistantNotifyDescriptor,
 	facts *homeAssistantNotifyFacts,
@@ -131,23 +168,8 @@ func applyHomeAssistantNotify(
 	if err != nil {
 		return err
 	}
-	files := map[string]string{
-		descriptor.Target + "/notify.yaml":  platform,
-		descriptor.Target + "/secrets.yaml": kombifynotify.HomeAssistantSecretsYAML(facts.token),
-	}
-	digest := sha256.New()
-	for _, target := range []string{descriptor.Target + "/notify.yaml", descriptor.Target + "/secrets.yaml"} {
-		rel := architecturev2renderer.StandaloneComposeConfigRelPath(target)
-		if _, exists := configFiles[rel]; exists {
-			return errors.New("kombify notify shadows a governed runtime file")
-		}
-		configFiles[rel] = []byte(files[target])
-		service.Volumes = append(service.Volumes, "./"+rel+":"+target+":ro")
-		// The secrets file's digest is a one-way hash of 256 random bits: it
-		// recreates the container after a deliberate token rotation without
-		// exposing the token.
-		fmt.Fprintf(digest, "%s\x00%d\x00%s", target, len(files[target]), files[target])
-	}
-	addServiceConfigDigest(service, "sha256:"+hex.EncodeToString(digest.Sum(nil)))
-	return nil
+	return mountServiceFiles(service, configFiles, map[string][]byte{
+		descriptor.Target + "/notify.yaml":           []byte(platform),
+		kombifynotify.HomeAssistantAuthorizationPath: []byte(kombifynotify.HomeAssistantAuthorizationYAML(facts.token)),
+	}, "kombify notify shadows a governed runtime file")
 }

@@ -97,6 +97,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.QdrantAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -140,6 +141,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			environment: {
 				QDRANT__TELEMETRY_DISABLED: "true"
 			}
+			settingVariants: [
+				{settingRef: "max-request-size", valueEnvironment: "QDRANT__SERVICE__MAX_REQUEST_SIZE_MB"},
+				{settingRef: "search-threads", valueEnvironment: "QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS"},
+				{settingRef: "log-level", value: "error", environment: {QDRANT__LOG_LEVEL: "ERROR"}},
+				{settingRef: "log-level", value: "warning", environment: {QDRANT__LOG_LEVEL: "WARN"}},
+				{settingRef: "log-level", value: "info", environment: {QDRANT__LOG_LEVEL: "INFO"}},
+				{settingRef: "log-level", value: "debug", environment: {QDRANT__LOG_LEVEL: "DEBUG"}},
+			]
 			secretEnvironment: {
 				QDRANT__SERVICE__API_KEY: "api-key"
 			}

@@ -20,7 +20,38 @@
       "dokuwiki-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 128,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2048,
+      "min": 2,
+      "unit": "MB"
+    },
+    {
+      "id": "script-memory",
+      "type": "integer",
+      "required": false,
+      "default": 256,
+      "help": "Raise this when large files or pages fail to load.",
+      "label": "Memory per page",
+      "max": 2048,
+      "min": 64,
+      "unit": "MB"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -93,6 +124,24 @@
         "ref": "docker.io/dokuwiki/dokuwiki:2026-07-14d",
         "digest": "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168"
       },
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "PHP_TIMEZONE"
+        },
+        {
+          "settingRef": "max-upload-size",
+          "environment": {
+            "PHP_UPLOADLIMIT": "{value}M"
+          }
+        },
+        {
+          "settingRef": "script-memory",
+          "environment": {
+            "PHP_MEMORYLIMIT": "{value}M"
+          }
+        }
+      ],
       "dependsOn": [],
       "environment": {},
       "secretEnvironment": {},

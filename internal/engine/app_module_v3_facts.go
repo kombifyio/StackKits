@@ -382,7 +382,7 @@ func validateAppModuleV3Metadata(module AppModuleV3, path string) error {
 	if mode := module.Lifecycle.SetupMode; mode != "" && mode != "manual" && mode != "automatic" && mode != "on-demand" {
 		return fail(ErrInvalidModule, path+".lifecycle.setupMode", "unsupported setup mode %q", mode)
 	}
-	seenSettings := map[string]struct{}{}
+	seenSettings := map[string]string{}
 	for index, setting := range module.Settings {
 		settingPath := fmt.Sprintf("%s.settings[%d]", path, index)
 		if setting.ID == "" {
@@ -391,14 +391,27 @@ func validateAppModuleV3Metadata(module AppModuleV3, path string) error {
 		if _, dup := seenSettings[setting.ID]; dup {
 			return fail(ErrInvalidModule, settingPath+".id", "duplicate setting %q", setting.ID)
 		}
-		seenSettings[setting.ID] = struct{}{}
+		seenSettings[setting.ID] = setting.Type
 		switch setting.Type {
-		case "boolean", "string", "enum", "path", "ipv4", "url", "object":
+		case "boolean", "string", "integer", "enum", "time-zone", "path", "ipv4", "url", "object":
 		default:
 			return fail(ErrInvalidModule, settingPath+".type", "unsupported setting type %q", setting.Type)
 		}
 		if setting.Type == "enum" && len(setting.EnumValues) == 0 {
 			return fail(ErrInvalidModule, settingPath+".enumValues", "enum setting %q must declare enumValues", setting.ID)
+		}
+	}
+	for _, component := range module.Components {
+		peers := make(map[[2]string]bool)
+		for _, peer := range component.Traits.PeerNetworks {
+			identity := [2]string{peer.WorkloadRef, peer.NetworkRef}
+			if peer.WorkloadRef == "" || peer.NetworkRef == "" || peers[identity] {
+				return fail(ErrInvalidModule, path+".components."+component.ID+".peerNetworks", "each peer must name a unique workload and network")
+			}
+			peers[identity] = true
+			if peer.SettingRef != "" && seenSettings[peer.SettingRef] != "boolean" {
+				return fail(ErrInvalidModule, path+".components."+component.ID+".peerNetworks", "peer choice %q must be a declared boolean setting", peer.SettingRef)
+			}
 		}
 	}
 	for index, req := range module.Capabilities.RequiresWorkloads {
@@ -428,9 +441,17 @@ func validateAppModuleV3Metadata(module AppModuleV3, path string) error {
 	}
 	if module.Catalog != nil {
 		if format := module.Catalog.SchemaFormat; format != "" &&
-			(format != "workload-bundle/v2" || module.Catalog.SchemaBoundary == "" ||
+			((format != "workload-bundle/v2" && format != "workload-bundle/v3") || module.Catalog.SchemaBoundary == "" ||
 				module.Catalog.AdmitsEarlierContract || len(module.ConfigFiles) > 0) {
 			return fail(ErrInvalidModule, path+".catalog.schemaFormat", "a workload bundle requires its exact schema boundary and cannot omit file identity")
+		}
+		if module.Catalog.SchemaFormat == "workload-bundle/v3" {
+			if len(module.Catalog.ComputeProfiles) == 0 || len(module.Components) != 1 || !module.Components[0].ResourcesFromComputeProfile ||
+				module.Components[0].Resources == nil || module.Catalog.AllowAnyResources || !module.Catalog.ForbidAccelerator || module.Catalog.RenderEntrypoint {
+				return fail(ErrInvalidModule, path+".catalog.schemaFormat", "v3 requires one compute profile consumer, exact limits, no accelerator and a declared startup")
+			}
+		} else if module.Catalog.ComputeProfiles != nil || module.Catalog.RetainedProfileHashes != nil {
+			return fail(ErrInvalidModule, path+".catalog.computeProfiles", "compute profile bindings require the v3 workload format")
 		}
 		if (module.Catalog.TemplateRef == "") != (module.Catalog.TemplateVersion == "") {
 			return fail(ErrInvalidModule, path+".catalog", "templateRef and templateVersion must be supplied together")

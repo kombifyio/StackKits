@@ -420,6 +420,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ENTE_S3_B2_EU_CEN_REGION:           "eu-central-1"
 				ENTE_S3_USE_PATH_STYLE_URLS:        "true"
 			}
+			settingVariants: [
+				{settingRef: "log-level", valueEnvironment: "ENTE_LOG_LEVEL"},
+			]
 			secretEnvironment: {}
 			secretFiles: [
 				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},

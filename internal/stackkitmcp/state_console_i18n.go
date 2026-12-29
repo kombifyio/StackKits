@@ -19,7 +19,7 @@ var stateConsoleCatalogs embed.FS
 
 const stateConsoleI18NPlaceholder = "{{STATE_CONSOLE_I18N}}"
 
-var stateConsoleLocales = []string{"en", "de", "es", "zh-Hans", "hi", "ar"}
+var stateConsoleLocales = []string{"en", "de", "es", "zh-Hans", "hi", "ar", "fr"}
 
 // stateConsoleHTML returns the State Console page with every locale catalog
 // inlined so the MCP App stays a single self-contained document. Built lazily

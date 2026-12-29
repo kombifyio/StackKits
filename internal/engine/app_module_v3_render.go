@@ -177,7 +177,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 	}
 	for _, component := range activeComponents {
-		component, err := appModuleWithSettings(component, ctx.Settings)
+		component, err := AppModuleWithSettings(component, ctx.Settings)
 		if err != nil {
 			return AppModuleRender{}, wrap(ErrRendererFailure, path+".components."+component.ID+".settingVariants", "apply the owner's settings", err)
 		}

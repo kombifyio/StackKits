@@ -17,7 +17,60 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "disable-sharing",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Turn off shared links",
+      "help": "Nobody can publish a session as a link on opencode.ai."
+    },
+    {
+      "id": "schedules",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Work on a schedule",
+      "help": "Agents start planned work on their own; turn this off to start everything yourself."
+    },
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "undo-history",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Undo file changes",
+      "help": "The app remembers earlier states of your files, which takes space in large projects."
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -91,6 +144,85 @@
         "0.0.0.0",
         "--port",
         "4096"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "disable-sharing",
+          "value": "true",
+          "jsonEnvironment": {
+            "name": "OPENCODE_CONFIG_CONTENT",
+            "path": [
+              "share"
+            ],
+            "value": "disabled"
+          }
+        },
+        {
+          "settingRef": "disable-sharing",
+          "value": "false",
+          "jsonEnvironment": {
+            "name": "OPENCODE_CONFIG_CONTENT",
+            "path": [
+              "share"
+            ],
+            "value": "manual"
+          }
+        },
+        {
+          "settingRef": "schedules",
+          "jsonEnvironment": {
+            "name": "OPENCODE_CONFIG_CONTENT",
+            "path": [
+              "automations"
+            ]
+          }
+        },
+        {
+          "settingRef": "time-zone",
+          "jsonEnvironment": {
+            "name": "OPENCODE_CONFIG_CONTENT",
+            "path": [
+              "timezone"
+            ]
+          }
+        },
+        {
+          "settingRef": "undo-history",
+          "jsonEnvironment": {
+            "name": "OPENCODE_CONFIG_CONTENT",
+            "path": [
+              "snapshots"
+            ]
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "OPENCODE_LOG_LEVEL": "ERROR"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "OPENCODE_LOG_LEVEL": "WARN"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "OPENCODE_LOG_LEVEL": "INFO"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "OPENCODE_LOG_LEVEL": "DEBUG"
+          }
+        }
       ],
       "init": true,
       "dependsOn": [],

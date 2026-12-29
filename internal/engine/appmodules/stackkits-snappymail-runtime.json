@@ -20,7 +20,30 @@
       "snappymail-mailbox-login"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 25,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 200,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "script-memory",
+      "type": "integer",
+      "required": false,
+      "default": 128,
+      "help": "Raise this when large files or pages fail to load.",
+      "label": "Memory per page",
+      "max": 1024,
+      "min": 64,
+      "unit": "MB"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -91,6 +114,20 @@
         "ref": "docker.io/djmaze/snappymail:v3.3.3.1",
         "digest": "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f"
       },
+      "settingVariants": [
+        {
+          "settingRef": "max-upload-size",
+          "environment": {
+            "UPLOAD_MAX_SIZE": "{value}M"
+          }
+        },
+        {
+          "settingRef": "script-memory",
+          "environment": {
+            "MEMORY_LIMIT": "{value}M"
+          }
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "SECURE_COOKIES": "true",

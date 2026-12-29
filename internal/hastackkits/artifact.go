@@ -1,7 +1,7 @@
 // Package hastackkits carries the small integration StackKits adds to the Home
 // Assistant it manages: it keeps the home's router trusted, gives voice devices
-// an address for their audio that they can reach and names the installation to
-// the home graph sync.
+// a reachable address for their audio, identifies the installation and verifies
+// its local native backup before the home graph changes.
 package hastackkits
 
 import (
@@ -22,7 +22,7 @@ var component embed.FS
 func Files() (map[string][]byte, string, error) {
 	files := map[string][]byte{}
 	digest := sha256.New()
-	for _, name := range []string{"__init__.py", "manifest.json"} {
+	for _, name := range []string{"__init__.py", "backup.py", "manifest.json"} {
 		body, err := component.ReadFile("component/" + name)
 		if err != nil {
 			return nil, "", fmt.Errorf("read the StackKits integration for Home Assistant: %w", err)

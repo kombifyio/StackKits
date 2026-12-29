@@ -126,58 +126,41 @@ func (r *repairer) repairUnattended(ctx context.Context) error {
 
 const sshdDropIn = "/etc/ssh/sshd_config.d/00-stackkits-host-security.conf"
 
-// loginKeyGuard refuses to disable password logins when that could leave the
-// owner without a way in. The refusal carries the no_authorized_key code.
-func (r *repairer) loginKeyGuard() *blockedError {
-	blockedNow, detail := loginKeyProblem(r.path.KeyAccounts, r.path.SessionUser)
-	if !blockedNow {
-		return nil
-	}
-	return &blockedError{code: ReasonNoAuthorizedKey, reason: ReasonNoAuthorizedKey + ": " + detail + "; " + keyGuidance(r.path.SessionUser)}
-}
-
-// repairSSH writes the managed sshd drop-in. A password-login refusal (no
-// authorized key) is returned separately and leaves password logins as they
-// are, while the rest of the drop-in (root login) is still enforced.
+// repairSSH writes the managed sshd drop-in. Both ssh controls take a password
+// login away, so nothing is written until the owner's own key login is proven,
+// and the previous configuration returns when sshd would no longer accept it.
 //
 //nolint:gocyclo // One linear sequence of guarded writes, each with its own rollback.
-func (r *repairer) repairSSH(ctx context.Context) (*blockedError, error) {
+func (r *repairer) repairSSH(ctx context.Context) error {
 	settings, failure := r.obs.sshdEffective(ctx)
 	if settings == nil {
-		return nil, blocked("the effective sshd configuration is not readable: %s", failure)
+		return blocked("the effective sshd configuration is not readable: %s", failure)
 	}
 	password, _ := r.control(ControlSSHPassword)
 	root, _ := r.control(ControlSSHRootLogin)
 	lines := []string{"# Managed by StackKits host security. Do not edit."}
-	header := len(lines)
-	var passwordBlock *blockedError
+	login, problem := r.obs.provenLogin(ctx)
+	if problem != "" {
+		return &blockedError{code: ReasonNoAuthorizedKey, reason: loginRefusal(problem)}
+	}
 	if password.State != StateException && (password.State != StateDrifted || r.selected[ControlSSHPassword]) {
-		if password.State == StateDrifted {
-			passwordBlock = r.loginKeyGuard()
-		}
-		if passwordBlock == nil {
-			lines = append(lines,
-				"PasswordAuthentication no", "KbdInteractiveAuthentication no", "ChallengeResponseAuthentication no",
-				"PermitEmptyPasswords no", "PubkeyAuthentication yes")
-		}
+		lines = append(lines,
+			"PasswordAuthentication no", "KbdInteractiveAuthentication no", "ChallengeResponseAuthentication no",
+			"PermitEmptyPasswords no", "PubkeyAuthentication yes")
 	}
 	if root.State == StateDrifted && r.selected[ControlSSHRootLogin] {
 		lines = append(lines, "PermitRootLogin prohibit-password")
 	} else if kept := r.previousRootLoginLine(); kept != "" && root.State != StateException {
 		lines = append(lines, kept)
 	}
-	if len(lines) == header {
-		// Nothing safe to write: the refusal is the whole result.
-		return passwordBlock, nil
-	}
 	content := strings.Join(lines, "\n") + "\n"
 
 	previous, hadPrevious := r.readPrevious(sshdDropIn)
 	if !r.apply {
-		return passwordBlock, r.write(sshdDropIn, []byte(content), 0o600)
+		return r.write(sshdDropIn, []byte(content), 0o600)
 	}
 	if err := r.engine.Host.MkdirAll("/run/sshd", 0o755); err != nil {
-		return passwordBlock, fmt.Errorf("create the sshd privilege separation directory: %w", err)
+		return fmt.Errorf("create the sshd privilege separation directory: %w", err)
 	}
 	restore := func() {
 		if hadPrevious {
@@ -187,11 +170,11 @@ func (r *repairer) repairSSH(ctx context.Context) (*blockedError, error) {
 		}
 	}
 	if err := r.write(sshdDropIn, []byte(content), 0o600); err != nil {
-		return passwordBlock, err
+		return err
 	}
 	if output, err := r.engine.run(ctx, sshdBinary, "-t"); err != nil || output.ExitCode != 0 {
 		restore()
-		return passwordBlock, fmt.Errorf("sshd rejected the new configuration and the previous one was restored: %s", boundedText(output.Stderr))
+		return fmt.Errorf("sshd rejected the new configuration and the previous one was restored: %s", boundedText(output.Stderr))
 	}
 	if _, err := r.exec(ctx, "systemctl", "reload", "ssh"); err != nil {
 		// Ubuntu socket-activates ssh: an inactive ssh.service cannot be
@@ -199,20 +182,25 @@ func (r *repairer) repairSSH(ctx context.Context) (*blockedError, error) {
 		if active, _ := r.engine.run(ctx, "systemctl", "is-active", "ssh"); strings.TrimSpace(active.Stdout) == "active" {
 			restore()
 			_, _ = r.engine.run(ctx, "systemctl", "reload", "ssh")
-			return passwordBlock, fmt.Errorf("reload sshd: %w", err)
+			return fmt.Errorf("reload sshd: %w", err)
 		}
 	}
 	effective, failure := (&observation{engine: r.engine, options: r.options.Options}).sshdEffective(ctx)
 	if effective == nil {
 		restore()
-		return passwordBlock, fmt.Errorf("the new sshd configuration could not be read back and the previous one was restored: %s", failure)
+		return fmt.Errorf("the new sshd configuration could not be read back and the previous one was restored: %s", failure)
 	}
-	if password.State == StateDrifted && passwordBlock == nil && effective.first("passwordauthentication") != "no" {
+	if password.State == StateDrifted && r.selected[ControlSSHPassword] && effective.first("passwordauthentication") != "no" {
 		restore()
 		_, _ = r.engine.run(ctx, "systemctl", "reload", "ssh")
-		return nil, errors.New("another sshd setting still allows password logins; the drop-in was removed. Edit /etc/ssh/sshd_config so it no longer sets PasswordAuthentication yes")
+		return errors.New("another sshd setting still allows password logins; the drop-in was removed. Edit /etc/ssh/sshd_config so it no longer sets PasswordAuthentication yes")
 	}
-	return passwordBlock, nil
+	if _, admitted := r.engine.keyLoginSettings(ctx, login); !admitted {
+		restore()
+		_, _ = r.engine.run(ctx, "systemctl", "reload", "ssh")
+		return errors.New("the new sshd configuration would no longer accept your proven key login, so the previous one was restored")
+	}
+	return nil
 }
 
 func (r *repairer) readPrevious(path string) ([]byte, bool) {

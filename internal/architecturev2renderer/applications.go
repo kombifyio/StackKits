@@ -41,10 +41,11 @@ type Application struct {
 	// MaxBundleBytes defaults to 128 KiB.
 	MaxBundleBytes int
 
-	appModuleV3 bool
-	contract    RendererContract
-	renderer    UnitRenderer
-	parse       func([]byte) (WorkloadBundleDescriptor, error)
+	appModuleV3    bool
+	profiledBundle bool
+	contract       RendererContract
+	renderer       UnitRenderer
+	parse          func([]byte) (WorkloadBundleDescriptor, error)
 }
 
 // ApplicationHealthPin is the exact HTTP probe of the entry component. With

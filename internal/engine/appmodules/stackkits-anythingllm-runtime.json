@@ -28,7 +28,59 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "agent-steps",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "label": "Steps per task",
+      "help": "How many steps the assistant may take before it has to finish.",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "model-keep-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 5,
+      "help": "The model stays in memory this long after the last question, so the next answer starts faster.",
+      "label": "Keep the model ready",
+      "max": 1440,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "answer-wait-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 5,
+      "help": "The app gives up on a slow answer after this time.",
+      "label": "Wait for an answer",
+      "max": 240,
+      "min": 5,
+      "unit": "minutes"
+    },
+    {
+      "id": "protect-workspaces",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Protect workspaces",
+      "help": "Nobody can delete a workspace while this is on."
+    }
+  ],
   "route": {
     "serviceRef": "ai",
     "targetPort": 3001,
@@ -80,6 +132,39 @@
         "/bin/bash",
         "-ec",
         "touch /app/server/storage/.env && ln -sfn /app/server/storage/.env /app/server/.env && exec /usr/local/bin/docker-entrypoint.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "session-days",
+          "environment": {
+            "JWT_EXPIRY": "{value}d"
+          }
+        },
+        {
+          "settingRef": "agent-steps",
+          "valueEnvironment": "AGENT_MAX_TOOL_CALLS"
+        },
+        {
+          "settingRef": "model-keep-minutes",
+          "valueEnvironment": "OLLAMA_KEEP_ALIVE_TIMEOUT",
+          "factor": 60
+        },
+        {
+          "settingRef": "answer-wait-minutes",
+          "valueEnvironment": "OLLAMA_RESPONSE_TIMEOUT",
+          "factor": 60000
+        },
+        {
+          "settingRef": "protect-workspaces",
+          "value": "true",
+          "environment": {
+            "WORKSPACE_DELETION_PROTECTION": "1"
+          }
+        },
+        {
+          "settingRef": "protect-workspaces",
+          "value": "false"
+        }
       ],
       "init": true,
       "dependsOn": [

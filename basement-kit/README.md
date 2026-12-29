@@ -289,7 +289,7 @@ separate planned work; it must preserve one routing owner per workload.
 
 Security defaults currently covered by generated resources:
 
-- `stackkit apply` configures the host baseline: unattended security updates and kernel hardening (universal), and on the home site an nftables table that drops inbound traffic except loopback, established traffic, the LAN, overlay interfaces and container bridges, key-only sshd (root login limited to keys) and a fail2ban sshd jail. It never closes the ssh session in use or a configured management network, and refuses to disable password logins when no account holds an authorized key. `stackkit host security verify` re-observes all of it as expiring evidence.
+- `stackkit apply` configures the host baseline: unattended security updates and kernel hardening (universal), and on the home site an nftables table that drops inbound traffic except loopback, established traffic, the LAN, overlay interfaces and container bridges, key-only sshd (root login limited to keys) and a fail2ban sshd jail. It never closes the ssh session in use or a configured management network, and refuses to disable password logins until you have proven a key login of your own. `stackkit host security verify` re-observes all of it as expiring evidence.
 - Docker socket access goes through `tecnativa/docker-socket-proxy`.
 - Traefik uses Docker discovery through the socket proxy.
 - Service routes are label-driven from CUE module contracts.

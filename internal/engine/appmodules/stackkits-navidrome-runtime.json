@@ -20,7 +20,103 @@
       "navidrome-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "language",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it"
+      ],
+      "enumLabels": {
+        "auto": "Follow the browser",
+        "en": "English",
+        "de": "Deutsch",
+        "fr": "Français",
+        "es": "Español",
+        "it": "Italiano"
+      },
+      "help": "The language people see until they choose their own.",
+      "label": "Default language"
+    },
+    {
+      "id": "default-theme",
+      "type": "enum",
+      "required": false,
+      "default": "dark",
+      "enumValues": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "enumLabels": {
+        "auto": "Follow the device",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "help": "The look people see until they choose their own.",
+      "label": "Default look"
+    },
+    {
+      "id": "scan-schedule",
+      "type": "enum",
+      "required": false,
+      "default": "off",
+      "enumValues": [
+        "off",
+        "hourly",
+        "daily"
+      ],
+      "enumLabels": {
+        "off": "Off",
+        "hourly": "Every hour",
+        "daily": "Every day"
+      },
+      "help": "New music usually appears by itself; a regular scan also finds changes on network drives.",
+      "label": "Extra library scan"
+    },
+    {
+      "id": "session-hours",
+      "type": "integer",
+      "required": false,
+      "default": 48,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 720,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "allow-downloads",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Allow downloads",
+      "help": "People can save songs and albums on their own device."
+    },
+    {
+      "id": "public-links",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Allow share links",
+      "help": "People can share music through a link that works without an account."
+    },
+    {
+      "id": "online-info",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Load artist information",
+      "help": "Pictures and biographies come from outside services, which see the artist names."
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -86,6 +182,110 @@
         "ref": "docker.io/deluan/navidrome:0.64.2",
         "digest": "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52"
       },
+      "settingVariants": [
+        {
+          "settingRef": "language",
+          "value": "auto",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": ""
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "en",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": "en"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "de",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": "de"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "fr",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": "fr"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "es",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": "es"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "it",
+          "environment": {
+            "ND_DEFAULTLANGUAGE": "it"
+          }
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "auto",
+          "environment": {
+            "ND_DEFAULTTHEME": "Auto"
+          }
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "light",
+          "environment": {
+            "ND_DEFAULTTHEME": "Light"
+          }
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "dark",
+          "environment": {
+            "ND_DEFAULTTHEME": "Dark"
+          }
+        },
+        {
+          "settingRef": "scan-schedule",
+          "value": "off",
+          "environment": {
+            "ND_SCANNER_SCHEDULE": "0"
+          }
+        },
+        {
+          "settingRef": "scan-schedule",
+          "value": "hourly",
+          "environment": {
+            "ND_SCANNER_SCHEDULE": "@every 1h"
+          }
+        },
+        {
+          "settingRef": "scan-schedule",
+          "value": "daily",
+          "environment": {
+            "ND_SCANNER_SCHEDULE": "@every 24h"
+          }
+        },
+        {
+          "settingRef": "session-hours",
+          "environment": {
+            "ND_SESSIONTIMEOUT": "{value}h"
+          }
+        },
+        {
+          "settingRef": "allow-downloads",
+          "valueEnvironment": "ND_ENABLEDOWNLOADS"
+        },
+        {
+          "settingRef": "public-links",
+          "valueEnvironment": "ND_ENABLESHARING"
+        },
+        {
+          "settingRef": "online-info",
+          "valueEnvironment": "ND_ENABLEEXTERNALSERVICES"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "ND_DATAFOLDER": "/data",

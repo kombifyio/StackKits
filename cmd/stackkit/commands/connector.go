@@ -33,7 +33,7 @@ func newConnectorCommand() *cobra.Command {
 		newConnectorChangeCommand("pair", "Pair this server with your kombify account and switch the connector on (requires root)",
 			"Asks for the pairing command that kombify shows for this server, at a hidden prompt. The one-time token in it "+
 				"goes to the connector and is stored nowhere: not in the shell history, a log or a file. Run it in the "+
-				"homelab's folder; the connector is offered on Basement Kit and Cloud Kit.", runConnectorPair),
+				"homelab's folder.", runConnectorPair),
 		newConnectorChangeCommand("enable", "Switch the connector of a paired server on again (requires root)",
 			"Starts the connector's service now and after every start of this server.",
 			func(ctx context.Context, _ *cobra.Command, host hostconnector.Host) error {
@@ -137,7 +137,7 @@ func newConnectorStatusCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the connector is there, its version and whether it runs",
-		Long: "Reports presence, version and health only, never an account, a connection or a credential. Health is unavailable, " +
+		Long: "Reports presence, version, whether the server is paired and health only, never an account, a connection or a credential. Health is unavailable, " +
 			"off, running, stopped, unpaired (kombify ended the pairing) or self-installed (a service from an earlier " +
 			"pairing command that StackKits does not manage). Running means the service runs, not that kombify answers it.",
 		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
@@ -156,7 +156,11 @@ func newConnectorStatusCommand() *cobra.Command {
 			case !status.Verified:
 				version += " (not verified)"
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Connector: %s\nHealth: %s\n", version, status.Health)
+			paired := "no"
+			if status.Paired {
+				paired = "yes"
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Connector: %s\nPaired: %s\nHealth: %s\n", version, paired, status.Health)
 			return err
 		},
 	}

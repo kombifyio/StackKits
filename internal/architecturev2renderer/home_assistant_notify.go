@@ -10,9 +10,8 @@ import (
 
 const (
 	homeAssistantNotifySettingRef = "kombify-notify"
-	// HomeAssistantNotifyTarget is the directory inside the Home Assistant
-	// configuration volume where the generated notify platform file and its
-	// secrets file are bind-mounted, apart from the owner's own secrets.yaml.
+	// HomeAssistantNotifyTarget holds only the public platform definition.
+	// The host mounts the private header outside the configuration volume.
 	HomeAssistantNotifyTarget = "/config/stackkit-notify"
 	// homeAssistantNotifyInclude is the one configuration line the right adds.
 	homeAssistantNotifyInclude = engine.HomeAssistantNotifyInclude

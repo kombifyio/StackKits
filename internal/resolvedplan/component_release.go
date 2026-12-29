@@ -308,7 +308,11 @@ func projectComponentRelease(moduleID string, rawIntent any, module, runtime map
 	}
 	intent, _ := rawIntent.(map[string]any)
 	settings, _ := intent["settings"].(map[string]any)
-	return applyMemoryLimits(moduleID, settings, module, runtime)
+	if err := applyMemoryLimits(moduleID, settings, module, runtime); err != nil {
+		return err
+	}
+	moduleSettings, _ := intent["moduleSettings"].(map[string]any)
+	return applyModuleSettings(moduleSettings, runtime)
 }
 
 func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, module, runtime map[string]any) error {

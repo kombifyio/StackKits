@@ -13,6 +13,10 @@ AUTH_SCOPE: Final = "openid profile email offline_access"
 CONF_REFRESH_TOKEN: Final = "refresh_token"
 CONF_ASSISTANT: Final = "assistant"
 CONF_CONNECTION_ID: Final = "connection_id"
+# Why kombify refused this home's connection. While it is kept, only a new sign-in connects the home.
+CONF_CONNECTION_REFUSED: Final = "connection_refused"
+CONNECTION_REMOVED: Final = "removed"
+CONNECTION_TAKEN: Final = "taken"
 CONF_PIPELINE_ID: Final = "pipeline_id"
 CONF_PREVIOUS_PIPELINE_ID: Final = "previous_pipeline_id"
 

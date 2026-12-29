@@ -18,6 +18,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
+	"github.com/kombifyio/stackkits/internal/rollout"
 )
 
 // ObserveResult is a read-only observation of one managed service's current
@@ -164,7 +165,8 @@ func logsArgs(tail int, components []string) []string {
 
 func parseLogs(raw []byte, limit int, fallback time.Time) ([]LogEntry, bool) {
 	entries := make([]LogEntry, 0, limit)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	// A QR code spans lines, so it goes before they are read one by one.
+	scanner := bufio.NewScanner(strings.NewReader(rollout.RedactPairing(string(raw))))
 	scanner.Buffer(make([]byte, 1024), 256*1024)
 	truncated := false
 	for scanner.Scan() {

@@ -29,8 +29,8 @@ import (
 var restoreActivationOperationPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{7,127}$`)
 
 // restoredPhotosMachineBudget is when, counted from the start of the command,
-// a caller that reads JSON stops waiting for photos. Homelab ends an activation
-// after 15 minutes and would report one that is already live as failed.
+// a caller that reads JSON stops waiting for photos. A Homelab that ends an
+// activation after 15 minutes would report one that is already live as failed.
 const restoredPhotosMachineBudget = 12 * time.Minute
 
 func runNativeV2RestoreActivationCommand(
@@ -91,7 +91,7 @@ func runNativeV2RestoreActivationCommand(
 	// Reject admission drift before opening application lifecycle records; the
 	// activation service repeats this comparison under the mutation lock.
 	if err := plan.RequireExpectedPlanHash(expectedPlanHash); err != nil {
-		return err
+		return restoreactivation.NotStarted(restoreactivation.StagePlanManifest, err)
 	}
 	restoreResult, err := backuplifecycle.LoadRestoreResult(
 		workspace, strings.TrimSpace(restoreResultID),
@@ -105,7 +105,7 @@ func runNativeV2RestoreActivationCommand(
 	}
 	runtime, err := restoreactivation.NewDockerRuntime(workspace)
 	if err != nil {
-		return err
+		return restoreactivation.NotStarted(restoreactivation.StageRuntimeBind, err)
 	}
 	activationRuntime := runtime
 	if storeService != "" {
@@ -141,11 +141,11 @@ func runNativeV2RestoreActivationCommand(
 		nativeV2RestoreRecoveryResolver(ctx, workspace),
 	)
 	if err != nil {
-		return err
+		return restoreactivation.NotStarted(restoreactivation.StageRuntimeBind, err)
 	}
 	backupService, err := newNativeV2BackupService(authority)
 	if err != nil {
-		return err
+		return restoreactivation.NotStarted(restoreactivation.StageRuntimeBind, err)
 	}
 	var lifecycleRuns []architectureV2ApplicationLifecycleRun
 	var result restoreactivation.Result
@@ -284,6 +284,9 @@ func runNativeV2RestoreRecoveryCommand(
 		ctx = context.Background()
 	}
 	workspace := getWorkDir()
+	if err := restoreActivationNeverJournaled(workspace, operationID); err != nil {
+		return err
+	}
 	if handled, err := runOriginalReleaseRestoreRecovery(cmd, workspace, operationID, expectedPlanHash); handled {
 		return err
 	}
@@ -420,6 +423,19 @@ func runNativeV2RestoreRecoveryCommand(
 		}
 	}
 	return emitRestoreActivationResult(cmd, result)
+}
+
+// restoreActivationNeverJournaled answers a recovery with nothing to recover:
+// this home's journal proves that the activation changed nothing and can no
+// longer begin. nil leaves the answer to the recovery itself, also when the
+// journal could not be read.
+func restoreActivationNeverJournaled(workspace, operationID string) error {
+	never, err := lifecyclemutation.RetireNeverJournaled(workspace, operationID)
+	if err != nil || !never {
+		return nil
+	}
+	return actionableerror.WithDiagnostic("restore_activation_never_journaled",
+		fmt.Errorf("restore activation %s never opened its journal", operationID))
 }
 
 type originalRecoveryReleaseProof struct {

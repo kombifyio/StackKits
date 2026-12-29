@@ -146,6 +146,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["roundcube-mailbox-login"]
 	}
+	settings: foundation.RoundcubeAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -205,6 +206,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ROUNDCUBEMAIL_SKIN: "elastic"
 				ROUNDCUBEMAIL_TEMP_DIR: "/tmp/roundcube-temp"
 			}
+			settingVariants: [
+				{settingRef: "language", value: "auto", environment: {STACKKIT_MAIL_LANGUAGE: ""}},
+				{settingRef: "language", value: "en", environment: {STACKKIT_MAIL_LANGUAGE: "en_US"}},
+				{settingRef: "language", value: "de", environment: {STACKKIT_MAIL_LANGUAGE: "de_DE"}},
+				{settingRef: "language", value: "fr", environment: {STACKKIT_MAIL_LANGUAGE: "fr_FR"}},
+				{settingRef: "language", value: "es", environment: {STACKKIT_MAIL_LANGUAGE: "es_ES"}},
+				{settingRef: "language", value: "it", environment: {STACKKIT_MAIL_LANGUAGE: "it_IT"}},
+				{settingRef: "session-minutes", valueEnvironment: "STACKKIT_MAIL_SESSION_MINUTES"},
+				{settingRef: "max-upload-size", environment: {ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: "{value}M"}},
+			]
 			secretEnvironment: {
 				ROUNDCUBEMAIL_DES_KEY: "session-key"
 			}

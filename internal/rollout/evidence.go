@@ -133,7 +133,7 @@ func Redact(input string) string {
 	if input == "" {
 		return input
 	}
-	out := input
+	out := RedactPairing(input)
 	if (strings.IndexByte(out, ':') >= 0 || strings.IndexByte(out, '=') >= 0) && mayContainRolloutSecretKey(out) {
 		out = secretPair.ReplaceAllString(out, `${1}<redacted>`)
 	}

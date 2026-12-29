@@ -19,7 +19,7 @@ package hostconnector
 	// The owner switches it on by pairing the server; nothing else does.
 	enabled: *false | bool
 	optIn:   "owner"
-	kits:    [...("basement-kit" | "cloud-kit")] & [_, ...]
+	kits:    [...("basement-kit" | "cloud-kit" | "modern-homelab")] & [_, ...]
 
 	program: {
 		// The signed runtime tree carries the program and its record.
@@ -72,7 +72,7 @@ Contract: #Contract & {
 	id:          "kombify-connect"
 	displayName: "kombify connector"
 	optIn:       "owner"
-	kits:        ["basement-kit", "cloud-kit"]
+	kits:        ["basement-kit", "cloud-kit", "modern-homelab"]
 
 	program: {
 		path:   "/app/.stackkit/bin/kombify-connect"

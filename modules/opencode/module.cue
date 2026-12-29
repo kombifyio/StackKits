@@ -123,6 +123,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.OpenCodeAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -165,6 +166,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				XDG_DATA_HOME:   "/var/lib/opencode/data"
 				XDG_STATE_HOME:  "/var/lib/opencode/state"
 			}
+			settingVariants: [
+				{settingRef: "disable-sharing", value: "true", jsonEnvironment: {name: "OPENCODE_CONFIG_CONTENT", path: ["share"], value: "disabled"}},
+				{settingRef: "disable-sharing", value: "false", jsonEnvironment: {name: "OPENCODE_CONFIG_CONTENT", path: ["share"], value: "manual"}},
+				{settingRef: "schedules", jsonEnvironment: {name: "OPENCODE_CONFIG_CONTENT", path: ["automations"]}},
+				{settingRef: "time-zone", jsonEnvironment: {name: "OPENCODE_CONFIG_CONTENT", path: ["timezone"]}},
+				{settingRef: "undo-history", jsonEnvironment: {name: "OPENCODE_CONFIG_CONTENT", path: ["snapshots"]}},
+				{settingRef: "log-level", value: "error", environment: {OPENCODE_LOG_LEVEL: "ERROR"}},
+				{settingRef: "log-level", value: "warning", environment: {OPENCODE_LOG_LEVEL: "WARN"}},
+				{settingRef: "log-level", value: "info", environment: {OPENCODE_LOG_LEVEL: "INFO"}},
+				{settingRef: "log-level", value: "debug", environment: {OPENCODE_LOG_LEVEL: "DEBUG"}},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "cache", target: "/var/cache/opencode", class: "cache"},

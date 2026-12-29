@@ -133,8 +133,9 @@ func (e *HomeHostSecurityExecutor) Execute(ctx context.Context, request runtimee
 // validateHomeHostSecurityObservation refuses anything short of every enforced
 // control being compliant or an owner-approved exception, measured during this
 // invocation: an unknown control is not proof. One open finding is tolerated: a
-// host with no authorized SSH key keeps password logins (disabling them would
-// lock the owner out), reported as ssh.password_authentication drifted with the
+// host whose owner has not proven a key login of their own keeps its password
+// logins (disabling them could lock the owner out), reported as
+// ssh.password_authentication or ssh.root_login drifted with the
 // no_authorized_key reason code. Everything else stays enforced.
 func validateHomeHostSecurityObservation(observation HomeHostSecurityObservation, startedAt, checkedAt time.Time) error {
 	if observation.BaselineVersion != hostsecurity.BaselineVersion {
@@ -156,12 +157,18 @@ func validateHomeHostSecurityObservation(observation HomeHostSecurityObservation
 		control := states[id]
 		switch {
 		case control.State == string(hostsecurity.StateCompliant) || control.State == string(hostsecurity.StateException):
-		case id == hostsecurity.ControlSSHPassword && control.State == string(hostsecurity.StateDrifted) && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey:
+		case passwordLoginControl(id) && control.State == string(hostsecurity.StateDrifted) && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey:
 		default:
 			return fmt.Errorf("control %s is %q after enforcement; the Home host security baseline is not met", id, valueOrMissing(control.State))
 		}
 	}
 	return nil
+}
+
+// passwordLoginControl names the controls whose repair takes a password login
+// away and therefore waits for the owner's proven key login.
+func passwordLoginControl(id string) bool {
+	return id == hostsecurity.ControlSSHPassword || id == hostsecurity.ControlSSHRootLogin
 }
 
 func valueOrMissing(state string) string {

@@ -133,12 +133,10 @@ var (
 
 // Custody files of the StackKits-governed commands (non-migrated modules).
 var (
-	mosquittoPasswordFile     = selectedPaaSSecretFile{Slot: "mqtt-password", Target: "/run/secrets/mqtt-password", PathEnvironment: "MQTT_PASSWORD_FILE"}
 	stalwartAdminPasswordFile = selectedPaaSSecretFile{Slot: "admin-password", Target: "/run/secrets/admin-password", PathEnvironment: "STACKKIT_ADMIN_SECRET_FILE", UID: 2000, GID: 2000}
 )
 
 func init() {
-	governedCustodyNodeRights[mosquittoWorkloadModuleID] = governedCommandSecretFile("mosquitto", mosquittoPasswordFile)
 	governedCustodyNodeRights[stalwartWorkloadModuleID] = governedCommandSecretFile("stalwart", stalwartAdminPasswordFile)
 	governedCustodyNodeRights[paperclipWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{"paperclip": paperclipSecretFiles})
 	governedCustodyNodeRights[calagopusWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/parser"
 
 	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // discoverAppModules finds the top-level AppModuleV3 exports of packages
@@ -76,6 +78,9 @@ func loadAppModuleDeclarations(repoRoot string) ([]appModuleDeclaration, error) 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		if err := engine.CheckAppModuleV3Settings(module); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 		if previous, duplicate := seen[module.ModuleRef]; duplicate {
 			return nil, fmt.Errorf("duplicate AppModuleV3 moduleRef %s in %s and %s", module.ModuleRef, previous, path)
 		}
@@ -103,6 +108,45 @@ func emitAppModuleFacts(repoRoot string) error {
 	return json.NewEncoder(os.Stdout).Encode(facts)
 }
 
+// The generator embeds the preceding declarations before writing their
+// replacements. Even an editorial change produces a new profile hash.
+// Retain the old name/hash pair for applied bundles, never for a new plan.
+func checkProfileContinuity(previous, next engine.AppModuleV3) error {
+	if previous.Catalog == nil || len(previous.Catalog.ComputeProfiles) == 0 {
+		return nil
+	}
+	if next.Catalog == nil || len(next.Catalog.ComputeProfiles) == 0 || previous.EntryComponent != next.EntryComponent {
+		return fmt.Errorf("%s: removal of a profiled workload needs an applied-bundle reader", previous.ModuleRef)
+	}
+	before, err := resolvedplan.ModuleComputeProfileHashes(previous.ModuleRef, previous.EntryComponent, previous.Catalog.ComputeProfiles)
+	if err != nil {
+		return err
+	}
+	after, err := resolvedplan.ModuleComputeProfileHashes(next.ModuleRef, next.EntryComponent, next.Catalog.ComputeProfiles)
+	if err != nil {
+		return err
+	}
+	check := func(name, hash string) error {
+		if after[name] != hash && !slices.Contains(next.Catalog.RetainedProfileHashes[name], hash) {
+			return fmt.Errorf("%s: preserve applied profile %s in catalog.retainedProfileHashes.%s", next.ModuleRef, hash, name)
+		}
+		return nil
+	}
+	for name, hash := range before {
+		if err := check(name, hash); err != nil {
+			return err
+		}
+	}
+	for name, hashes := range previous.Catalog.RetainedProfileHashes {
+		for _, hash := range hashes {
+			if err := check(name, hash); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // writeAppModuleDeclarations exports each production declaration into the
 // engine's embedded directory, so the installed CLI decodes JSON instead of
 // evaluating CUE. A file no production module owns is removed.
@@ -113,6 +157,17 @@ func writeAppModuleDeclarations(repoRoot string, catalog []catalogRendererModule
 	}
 	if err := projectAppModuleImages(repoRoot, modules, catalog, index); err != nil {
 		return err
+	}
+	for _, declaration := range modules {
+		previous, found, err := engine.EmbeddedAppModuleV3(declaration.module.ModuleRef)
+		if err != nil {
+			return err
+		}
+		if found {
+			if err := checkProfileContinuity(previous, declaration.module); err != nil {
+				return err
+			}
+		}
 	}
 	owned := make(map[string]bool, len(modules))
 	for _, declaration := range modules {

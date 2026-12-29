@@ -543,9 +543,10 @@ controls are touched, and every change is checked first:
   - the firewall always keeps admitting the ssh sessions in use and every
     --management-source on every sshd port, and a policy that would not is
     refused before it is loaded;
-  - password logins are disabled only when an account holds an authorized key;
-    without one they stay on, the step is refused with reason no_authorized_key
-    and the rest of the baseline is still repaired. The previous sshd and
+  - password logins, root's included, are disabled only after the account in
+    use signed in to this server with its own SSH key in the last two hours and
+    that key still works; until then they stay on, the step is refused with
+    reason no_authorized_key and the rest of the baseline is still repaired. The previous sshd and
     firewall configuration is restored if the new one does not validate or does
     not take effect;
   - fail2ban never bans the management path.

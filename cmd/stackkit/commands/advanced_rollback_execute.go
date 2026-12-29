@@ -550,8 +550,9 @@ func interruptedRollbackTo(record lifecyclemutation.Record, snapshotID string) b
 // store without quiescing anything), every stack it keeps gets the
 // checkpoint's captured Compose file, .env, main.tf and state written before
 // its forced apply, and every stack the checkpoint lacks is destroyed with
-// its project directory. The seal below therefore runs its strict custody
-// check only after every drifted file was rewritten or removed. An Advanced
+// its root. The seal below, which covers only the checkpoint's stacks,
+// therefore runs its strict custody check only after every drifted file of
+// them was rewritten. An Advanced
 // drift reconcile follows the same order: it restores the governed runtime
 // files of its forced stacks before its checkpoint
 // (restoreAdvancedReconcileRuntimeFiles).

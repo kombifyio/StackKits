@@ -75,7 +75,7 @@ _architectureV2ActivepiecesAlternative: {
 	// visit; database password, encryption key and JWT secret stay in owner custody.
 	setup: {mode: "manual", owner: "operator", actionRefs: []}
 	inputs: {
-		settings: {allowedRefs: [], requiredRefs: []}
+		settings: ActivepiecesAppSettings.inputs
 		secretInputs: {
 			allowedRefs: ["database-password", "encryption-key", "jwt-secret"]
 			requiredRefs: ["database-password", "encryption-key", "jwt-secret"]

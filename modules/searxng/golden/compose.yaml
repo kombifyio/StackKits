@@ -18,7 +18,7 @@ services:
         entrypoint:
             - /bin/sh
             - -ec
-            - 'printf ''use_default_settings: true\nsearch:\n  formats:\n    - html\n    - json\n'' > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh'
+            - 'printf ''use_default_settings: true\nsearch:\n  safe_search: %s\n  autocomplete: "%s"\n  formats:\n    - html\n    - json\n'' "$${STACKKIT_SEARXNG_SAFE_SEARCH:-0}" "$${STACKKIT_SEARXNG_AUTOCOMPLETE-duckduckgo}" > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh'
         environment:
             SEARXNG_LIMITER: "false"
             SEARXNG_PUBLIC_INSTANCE: "false"

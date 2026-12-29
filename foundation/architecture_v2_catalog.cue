@@ -1044,7 +1044,7 @@ _architectureV2WorkloadContracts: [
 				actionRefs: ["immich-owner-bootstrap"]
 			}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ImmichAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password"]
 					requiredRefs: ["database-password"]
@@ -1072,7 +1072,7 @@ _architectureV2WorkloadContracts: [
 				actionRefs: ["immich-owner-bootstrap"]
 			}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ImmichLiteAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password"]
 					requiredRefs: ["database-password"]
@@ -1142,7 +1142,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["cloudreve-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: CloudreveAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2FilesInfrastructure
@@ -1153,7 +1153,7 @@ _architectureV2WorkloadContracts: [
 			route: {serviceRef: "files", healthRef: "opencloud-http"}
 			runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}}]}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
-			inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["owner-password"], requiredRefs: ["owner-password"]}}
+			inputs: {settings: OpenCloudAppSettings.inputs, secretInputs: {allowedRefs: ["owner-password"], requiredRefs: ["owner-password"]}}
 			infrastructure: _architectureV2OpencloudInfrastructure
 		}, {
 			id:          "nextcloud"
@@ -1175,7 +1175,7 @@ _architectureV2WorkloadContracts: [
 			// existing administrator read-only without changing passwords or users.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["nextcloud-owner-login"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: NextcloudAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password", "owner-password"]
 					requiredRefs: ["database-password", "owner-password"]
@@ -1219,7 +1219,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["vault-owner-invite"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: VaultwardenAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["admin-token"]
 					requiredRefs: ["admin-token"]
@@ -1245,7 +1245,7 @@ _architectureV2WorkloadContracts: [
 			// browser extension, which creates the owner's OpenPGP key locally.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: PassboltAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password", "database-root-password"]
 					requiredRefs: ["database-password", "database-root-password"]
@@ -1325,7 +1325,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: AnythingLLMAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["owner-password", "session-key"]
 					requiredRefs: ["owner-password", "session-key"]
@@ -1409,7 +1409,7 @@ _architectureV2WorkloadContracts: [
 			// downloaded at install. Grants are Hermes toolsets the owner adds.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: HermesAppSettings.inputs
 				secretInputs: {allowedRefs: ["dashboard-password", "dashboard-session-secret"], requiredRefs: ["dashboard-password", "dashboard-session-secret"]}
 			}
 			infrastructure: _architectureV2HermesInfrastructure
@@ -1450,7 +1450,7 @@ _architectureV2WorkloadContracts: [
 			// seeds only the model endpoint at first start.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Model, language and limits live in the settings page of OpenHands; its start variables only name paths and ports."
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2OpenHandsInfrastructure
@@ -1492,7 +1492,7 @@ _architectureV2WorkloadContracts: [
 			// admin) and creates the company and agents there.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: PaperclipAppSettings.inputs
 				secretInputs: {allowedRefs: ["database-password", "session-secret"], requiredRefs: ["database-password", "session-secret"]}
 			}
 			infrastructure: _architectureV2PaperclipInfrastructure
@@ -1537,7 +1537,7 @@ _architectureV2WorkloadContracts: [
 			// first start; no owner setup action exists.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Language, voices and upload size come from a file that belongs to the release; the app does not read owner values at start yet."
 				secretInputs: {allowedRefs: ["server-token"], requiredRefs: ["server-token"]}
 			}
 			infrastructure: _architectureV2SpeechKitInfrastructure
@@ -1576,7 +1576,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: SearXNGAppSettings.inputs
 				secretInputs: {allowedRefs: ["searxng-secret"], requiredRefs: ["searxng-secret"]}
 			}
 		}]
@@ -1610,7 +1610,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Every request brings its own options, and the server reads nothing else at start except a file that Tika developers write themselves."
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 		}, {
@@ -1630,7 +1630,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: DoclingAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 		}]
@@ -1668,7 +1668,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: LiteLLMAppSettings.inputs
 				secretInputs: {allowedRefs: ["master-key"], requiredRefs: ["master-key"]}
 			}
 		}]
@@ -1706,7 +1706,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: QdrantAppSettings.inputs
 				secretInputs: {allowedRefs: ["api-key"], requiredRefs: ["api-key"]}
 			}
 			infrastructure: _architectureV2QdrantInfrastructure
@@ -1746,7 +1746,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["gitea-owner-login"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: GiteaAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["owner-password"]
 					requiredRefs: ["owner-password"]
@@ -1770,7 +1770,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["forgejo-owner-login"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ForgejoAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["owner-password"]
 					requiredRefs: ["owner-password"]
@@ -1815,7 +1815,7 @@ _architectureV2WorkloadContracts: [
 			// PAPERLESS_ADMIN_* environment at application start.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["paperless-owner-login"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: PaperlessAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password", "owner-password", "session-key"]
 					requiredRefs: ["database-password", "owner-password", "session-key"]
@@ -1862,7 +1862,7 @@ _architectureV2WorkloadContracts: [
 			// game servers are created by the owner-approved setup action.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["calagopus-game-server-setup"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: CalagopusAppSettings.inputs
 				secretInputs: {
 					allowedRefs:  _architectureV2CalagopusSecretSlots
 					requiredRefs: _architectureV2CalagopusSecretSlots
@@ -1888,7 +1888,7 @@ _architectureV2WorkloadContracts: [
 			// custody; game servers are created by the owner-approved setup action.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["pterodactyl-game-server-setup"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: PterodactylAppSettings.inputs
 				secretInputs: {
 					allowedRefs:  _architectureV2PterodactylSecretSlots
 					requiredRefs: _architectureV2PterodactylSecretSlots
@@ -1934,7 +1934,7 @@ _architectureV2WorkloadContracts: [
 			// Roundcube's own login form. Before it runs, logins are refused.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["roundcube-mailbox-login"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: RoundcubeAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["session-key"]
 					requiredRefs: ["session-key"]
@@ -1988,7 +1988,7 @@ _architectureV2WorkloadContracts: [
 			// mailbox, prints the DNS records and verifies IMAP and submission.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["stalwart-mail-domain-setup"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Stalwart keeps its whole configuration in its own database, which you change in its administration page."
 				secretInputs: {
 					allowedRefs: ["admin-password"]
 					requiredRefs: ["admin-password"]
@@ -2032,7 +2032,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["jellyfin-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Jellyfin keeps language, libraries, transcoding and access in its own dashboard; its start variables only name folders."
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2MediaInfrastructure
@@ -2057,7 +2057,7 @@ _architectureV2WorkloadContracts: [
 			// stores an Emby credential or completes the wizard.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["emby-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "Emby keeps language, libraries, transcoding and access in its own dashboard; its start variables only name the user and the devices."
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2MediaEmbyInfrastructure
@@ -2092,7 +2092,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["navidrome-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: NavidromeAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2NavidromeInfrastructure
@@ -2127,7 +2127,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["audiobookshelf-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: AudiobookshelfAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2AudiobookshelfInfrastructure
@@ -2163,7 +2163,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ESPHomeAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2ESPHomeInfrastructure
@@ -2198,7 +2198,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["nextcloud-euro-office-setup"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: EuroOfficeAppSettings.inputs
 				secretInputs: {allowedRefs: ["jwt-secret"], requiredRefs: ["jwt-secret"]}
 			}
 			infrastructure: _architectureV2EuroofficeInfrastructure
@@ -2303,7 +2303,7 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ImmichPublicProxyAppSettings.inputs
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 		}]
@@ -2338,7 +2338,7 @@ _architectureV2WorkloadContracts: [
 			// The Immich owner issues the add-on API key into local custody.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["immich-add-on-api-key"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: ImmichKioskAppSettings.inputs
 				secretInputs: {allowedRefs: ["immich-api-key"], requiredRefs: ["immich-api-key"]}
 			}
 			infrastructure: _architectureV2ImmichKioskInfrastructure
@@ -2374,7 +2374,7 @@ _architectureV2WorkloadContracts: [
 			// The Immich owner issues the add-on API key into local custody.
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["immich-add-on-api-key"]}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: notApplicable: reason: "The tool only takes the connection to Immich at start, and StackKits sets that; everything else follows your Immich account."
 				secretInputs: {allowedRefs: ["database-password", "immich-api-key"], requiredRefs: ["database-password", "immich-api-key"]}
 			}
 			infrastructure: _architectureV2ImmichPowerToolsInfrastructure
@@ -9417,7 +9417,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/openhands/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:715869a280dc8abcc6faaea1f0c0ca65730a1c9f3b8e9195693e7bc766a3f471"
+			contractHash: "sha256:a9a656975c496ca9c7191062ee892c14541bc45b4cd4ef4aff79c9c47ca073ec"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9830,7 +9830,7 @@ _architectureV2Modules: list.Concat([[
 				// The secret key comes from custody through SEARXNG_SECRET; a
 				// native OpenTofu root instead delivers it as a settings file,
 				// which is appended here (ADR-0045 Stage 2 config-file reader).
-				entrypoint: ["/bin/sh", "-ec", "printf 'use_default_settings: true\\nsearch:\\n  formats:\\n    - html\\n    - json\\n' > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"]
+				entrypoint: ["/bin/sh", "-ec", "printf 'use_default_settings: true\\nsearch:\\n  safe_search: %s\\n  autocomplete: \"%s\"\\n  formats:\\n    - html\\n    - json\\n' \"${STACKKIT_SEARXNG_SAFE_SEARCH:-0}\" \"${STACKKIT_SEARXNG_AUTOCOMPLETE-duckduckgo}\" > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"]
 				environment: {SEARXNG_LIMITER: "false", SEARXNG_PUBLIC_INSTANCE: "false"}
 				secretEnvironment: {SEARXNG_SECRET: "searxng-secret"}
 				health: {kind: "http", path: "/healthz", port: 8080}
@@ -10807,7 +10807,7 @@ _architectureV2Modules: list.Concat([[
 			id: "roundcube", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/roundcube/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:b7a4823b4925a8c98720f644ace3031d71b87e1afc0429825d29c6e94c70f259"
+			contractHash: "sha256:7102efee146b129aec32e17a6cf65a8b1631b9179805b6bd2058113eb32055f9"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["session-key"]
@@ -11799,6 +11799,7 @@ _architectureV2Modules: list.Concat([[
 			entryComponentRef: "esphome"
 			components: [{
 				id: "esphome", role: "application", lifecycle: "daemon"
+				command: ["dashboard", "/config"]
 				image: {
 					ref:    "ghcr.io/esphome/esphome:2026.9.0"
 					digest: "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"

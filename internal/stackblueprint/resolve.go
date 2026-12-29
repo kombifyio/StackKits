@@ -90,7 +90,9 @@ func (c *compilation) resolve() error {
 	}
 	c.plan = result.Plan
 	c.preview.PlanHash, c.preview.NormalizedHash = result.PlanHash, result.CandidateValidation().NormalizedIntentHash
-	c.readEffects(result.Plan)
+	if err := c.readEffects(result.Plan); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -204,14 +206,22 @@ func (c *compilation) choice(workload string) *Choice {
 	return nil
 }
 
-// readEffects lists access, devices, listeners, egress and data sharing and
+// readEffects lists access, devices, listeners, egress, data sharing and the
+// settings that open an application beyond its safe default, and
 // asks for consent to each one the base does not have.
-func (c *compilation) readEffects(plan resolvedplan.ResolvedPlan) {
+func (c *compilation) readEffects(plan resolvedplan.ResolvedPlan) error {
+	opened, err := settingEffects(c.basePlan)
+	if err != nil {
+		return err
+	}
 	base := map[string]bool{}
-	for _, effect := range planEffects(c.basePlan) {
+	for _, effect := range append(planEffects(c.basePlan), opened...) {
 		base[effect.ID] = true
 	}
-	effects := planEffects(plan)
+	if opened, err = settingEffects(plan); err != nil {
+		return err
+	}
+	effects := append(planEffects(plan), opened...)
 	stack, _ := object(plan["install"])["bootstrapLevel"].(string)
 	for _, raw := range list(plan["workloads"]) {
 		workload := object(raw)
@@ -249,6 +259,48 @@ func (c *compilation) readEffects(plan resolvedplan.ResolvedPlan) {
 		}
 		c.preview.Effects = append(c.preview.Effects, effect)
 	}
+	return nil
+}
+
+// settingEffects lists the owner settings in use that open an application
+// beyond its safe default. The catalog marks them with widens
+// (docs/USE_CASE_STANDARD.md D4).
+func settingEffects(plan resolvedplan.ResolvedPlan) ([]Effect, error) {
+	var effects []Effect
+	for _, raw := range list(plan["workloads"]) {
+		workload := object(raw)
+		id, settings := text(workload["id"]), object(workload["settings"])
+		if len(settings) == 0 {
+			continue
+		}
+		contract, err := architecturev2.EmbeddedCatalogWorkload(id)
+		if err != nil {
+			return nil, err
+		}
+		chosen := text(object(workload["alternative"])["id"])
+		for _, raw := range list(contract["alternatives"]) {
+			alternative := object(raw)
+			if text(alternative["id"]) != chosen {
+				continue
+			}
+			for _, raw := range list(object(object(alternative["inputs"])["settings"])["descriptors"]) {
+				setting := object(raw)
+				key, widens := text(setting["key"]), text(setting["widens"])
+				if widens == "" || settings[key] != true {
+					continue
+				}
+				kind, detail := "access", id+" opens up beyond its safe default ("+widens+")"
+				switch widens {
+				case "self-signup":
+					detail = "anyone who can open " + id + " can create an account"
+				case "external-data":
+					kind, detail = "data-sharing", id+" may send data to an outside provider"
+				}
+				effects = append(effects, Effect{ID: kind + ":" + id + ":" + key, Kind: kind, Workload: id, Detail: detail})
+			}
+		}
+	}
+	return effects, nil
 }
 
 func setupRank(level string) int {

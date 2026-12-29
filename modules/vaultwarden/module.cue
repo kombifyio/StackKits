@@ -214,6 +214,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["vault-owner-invite"]
 	}
+	settings: foundation.VaultwardenAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -258,6 +259,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			environment: {
 				SIGNUPS_ALLOWED: "false"
 			}
+			settingVariants: [
+				{settingRef: "open-signups", valueEnvironment: "SIGNUPS_ALLOWED"},
+				{settingRef: "member-invitations", valueEnvironment: "INVITATIONS_ALLOWED"},
+				{settingRef: "vault-trash-days", valueEnvironment: "TRASH_AUTO_DELETE_DAYS"},
+				{settingRef: "send-links", valueEnvironment: "SENDS_ALLOWED"},
+				{settingRef: "emergency-access", valueEnvironment: "EMERGENCY_ACCESS_ALLOWED"},
+				{settingRef: "log-level", value: "error", environment: {LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {LOG_LEVEL: "debug"}},
+			]
 			secretEnvironment: {
 				ADMIN_TOKEN: "admin-token"
 			}

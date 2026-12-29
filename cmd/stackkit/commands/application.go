@@ -249,7 +249,7 @@ func inspectApplicationPlan(ctx context.Context, workspace string, contract appl
 		}
 		defer func() { grant.AccessToken = "" }()
 		expectedVersion := contract.Adoption.Version
-		if observed.Source.VersionDrift {
+		if observed.Source.VersionDrift || observed.Source.SourceOrigin == applicationlifecycle.InstallationSupervisor {
 			expectedVersion = ""
 		}
 		owner, err := appsetup.VerifyHomeAssistantExistingOwner(ctx, nil, observed.Endpoint, grant.AccessToken, expectedVersion)
@@ -272,7 +272,13 @@ func inspectApplicationPlan(ctx context.Context, workspace string, contract appl
 	if !final.Source.Equal(observed.Source) {
 		return applicationlifecycle.AdoptionPlan{}, errors.New("stale_revision: application changed during source assessment; inspect again")
 	}
-	return applicationlifecycle.NewAdoptionPlan(contract, final.Source, verifiedOwnerRef)
+	contentsDigest, err := final.Contents.Digest()
+	if err != nil {
+		return applicationlifecycle.AdoptionPlan{}, err
+	}
+	plan, err := applicationlifecycle.NewAdoptionPlan(contract, final.Source, verifiedOwnerRef, contentsDigest)
+	plan.Contents = final.Contents
+	return plan, err
 }
 
 func executeApplication(ctx context.Context, workspace, workload, verb string, o applicationOptions) (any, error) {
@@ -281,6 +287,7 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		return nil, err
 	}
 	store := applicationlifecycle.Store{Workspace: workspace}
+	authority := applicationlifecycle.Authority{PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash, LifecycleVersion: contract.Version, PackageRef: contract.PackageRef}
 	if verb == "inspect" {
 		return inspectApplicationPlan(ctx, workspace, contract, o)
 	}
@@ -295,7 +302,7 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		if o.containerID != "" && o.containerID != receipt.Result.Source.ContainerID {
 			return nil, errors.New("source_identity_conflict: requested source differs from adoption binding")
 		}
-		if receipt.Result.Authority != (applicationlifecycle.Authority{PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash, LifecycleVersion: contract.Version, PackageRef: contract.PackageRef}) {
+		if receipt.Result.Authority != authority {
 			return nil, errors.New("stale_revision: adoption binding belongs to another resolved authority")
 		}
 		o.containerID = receipt.Result.Source.ContainerID
@@ -303,7 +310,12 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		if err != nil {
 			return nil, err
 		}
-		if !plan.Source.Equal(receipt.Result.Source) || plan.VerifiedOwnerRef != receipt.Result.VerifiedOwnerRef || plan.PlanDigest != receipt.Result.PlanDigest {
+		// The parts may be updated after the adoption; the source may not change.
+		adopted, err := applicationlifecycle.NewAdoptionPlan(contract, plan.Source, plan.VerifiedOwnerRef, receipt.Result.ContentsDigest)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.Source.Equal(receipt.Result.Source) || plan.VerifiedOwnerRef != receipt.Result.VerifiedOwnerRef || adopted.PlanDigest != receipt.Result.PlanDigest {
 			return nil, errors.New("stale_revision: adopted source or native Owner changed")
 		}
 		return map[string]any{"schemaVersion": applicationlifecycle.AdoptionSchemaVersion, "apiVersion": "stackkit.application-adoption-verification/v1", "signatureVerified": true, "receipt": receipt, "currentSource": plan.Source}, nil
@@ -344,40 +356,59 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		if err != nil {
 			return err
 		}
-		if bound && o.containerID != "" && o.containerID != binding.Result.Source.ContainerID {
+		if bound && verb != "adopt" && o.containerID != "" && o.containerID != binding.Result.Source.ContainerID {
 			return errors.New("source_identity_conflict: requested source differs from adoption binding")
 		}
 		var adopted applicationlifecycle.AdoptionResult
 		if verb == "adopt" {
 			if bound {
-				return errors.New("operation_conflict: application already has an adopted source; release it before another adoption")
+				// The owner's own update replaces the container. Its record cannot
+				// be released through a container that is gone, so the newly
+				// reviewed and approved one takes its place.
+				gone, err := nativehost.AdoptedContainerGone(ctx, binding.Result.Source.ContainerID)
+				if err != nil {
+					return err
+				}
+				if !gone {
+					return errors.New("operation_conflict: application already has an adopted source; release it before another adoption")
+				}
 			}
 			plan, err := inspectApplicationPlan(ctx, workspace, contract, o)
 			if err != nil {
 				return err
 			}
+			if plan.Mode != applicationlifecycle.AdoptionModeInPlace {
+				return errors.New("unsupported_source: Home Assistant managed by a Supervisor can only be read")
+			}
 			if plan.PlanDigest != o.planDigest {
 				return errors.New("stale_revision: reviewed adoption plan no longer matches source and resolved authority")
 			}
-			adopted = applicationlifecycle.AdoptionResult{APIVersion: "stackkit.application-adoption-result/v1", Authority: plan.Authority, WorkloadRef: workload, ProfileRef: plan.ProfileRef, Mode: plan.Mode, PlanDigest: plan.PlanDigest, Source: plan.Source, OwnedFields: plan.OwnedFields, PreservedFields: plan.PreservedFields, AdmittedOperations: plan.AdmittedOperations, VerifiedOwnerRef: plan.VerifiedOwnerRef, Notices: plan.Notices, Status: "verified"}
+			adopted = applicationlifecycle.AdoptionResult{APIVersion: "stackkit.application-adoption-result/v1", Authority: plan.Authority, WorkloadRef: workload, ProfileRef: plan.ProfileRef, Mode: plan.Mode, ContentsDigest: plan.ContentsDigest, PlanDigest: plan.PlanDigest, Source: plan.Source, OwnedFields: plan.OwnedFields, PreservedFields: plan.PreservedFields, AdmittedOperations: plan.AdmittedOperations, VerifiedOwnerRef: plan.VerifiedOwnerRef, Notices: plan.Notices, Status: "verified"}
 		} else {
 			if !bound {
 				return errors.New("application has no verified adoption binding")
 			}
 			adopted = binding.Result
-			boundPlan, err := applicationlifecycle.NewAdoptionPlan(contract, adopted.Source, adopted.VerifiedOwnerRef)
-			if err != nil {
-				return err
-			}
-			if boundPlan.PlanDigest != adopted.PlanDigest {
-				return errors.New("stale_revision: retained stack baseline differs from adopted lifecycle binding")
-			}
-			if adopted.Authority != (applicationlifecycle.Authority{PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash, LifecycleVersion: contract.Version, PackageRef: contract.PackageRef}) {
-				return errors.New("stale_revision: adopted lifecycle authority changed")
-			}
-			if verb == "release" {
+			switch verb {
+			case "release":
+				// The signed receipt alone names what ends, and a release changes
+				// nothing on the source. It must stay possible after another
+				// StackKits version resolves a new plan: every fresh apply asks
+				// for it first. The receipt records the authority that ended it.
 				adopted.Status = "released"
-			} else if verb != "control" {
+				adopted.Authority = authority
+			case "control":
+				boundPlan, err := applicationlifecycle.NewAdoptionPlan(contract, adopted.Source, adopted.VerifiedOwnerRef, adopted.ContentsDigest)
+				if err != nil {
+					return err
+				}
+				if boundPlan.PlanDigest != adopted.PlanDigest {
+					return errors.New("stale_revision: retained stack baseline differs from adopted lifecycle binding")
+				}
+				if adopted.Authority != authority {
+					return errors.New("stale_revision: adopted lifecycle authority changed")
+				}
+			default:
 				return errors.New("unsupported application operation")
 			}
 			// The latest verified receipt is the owner's intent. Re-read it

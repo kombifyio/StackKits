@@ -210,6 +210,9 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 	}
 	var serviceErr *servicecontrol.Error
 	if errors.As(err, &serviceErr) {
+		if cmd != nil && cmd.Name() == "logs" && cmd.Parent() != nil && cmd.Parent().Name() == "service" {
+			return "failed", serviceLogFailure(serviceErr)
+		}
 		switch serviceErr.ReasonCode {
 		case servicecontrol.ReasonServiceStopped:
 			message := "This operation could start a service the owner stopped."
@@ -370,6 +373,28 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 	)
 	detail.RetryAfter = retryAfter
 	return status, detail
+}
+
+// The runtime error can include the log output itself. Send only an actionable category.
+func serviceLogFailure(err *servicecontrol.Error) actionableerror.Contract {
+	reason := err.ReasonCode
+	guidance := "Refresh the service list and select the service on its current server."
+	switch reason {
+	case "invalid_log_limit", "invalid_log_cursor":
+		guidance = "Start with the latest page and request between 1 and 200 entries."
+	case "resolved_plan_unavailable", "resolved_plan_invalid":
+		guidance = "Check the last verified plan for this server before collecting logs."
+	case servicecontrol.ReasonRuntimeUnavailable:
+		guidance = "Check that the server and its service runtime are available."
+	case "service_logs_not_supported":
+		guidance = "Log collection is unavailable for an adopted service. Use application verify for current source evidence."
+	case servicecontrol.ReasonUnknownService, "unknown_action", "workload_manager_conflict",
+		servicecontrol.ReasonPlanChanged, servicecontrol.ReasonContractChanged:
+	default:
+		reason = "logs_failed"
+	}
+	return actionableerror.New("stackkit_command_failed", reason, "The service log page could not be collected.",
+		[]string{guidance}, reason == servicecontrol.ReasonRuntimeUnavailable && err.Retryable)
 }
 
 func machineAwareCommandError(cmd *cobra.Command, err error, guidance ...string) error {

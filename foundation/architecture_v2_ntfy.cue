@@ -29,7 +29,7 @@ _architectureV2NtfyLiveWorkloads: [#WorkloadContractV2 & {
 		route: {serviceRef: "automation-notifications", healthRef: "ntfy-live-http"}
 		runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}}]}
 		setup: {mode: "on-demand", owner: "module", actionRefs: ["ntfy-live-delivery-check"]}
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+		inputs: {settings: NtfyLiveAppSettings.inputs, secretInputs: {allowedRefs: [], requiredRefs: []}}
 	}]
 }]
 _architectureV2NtfyLiveLifecycles: [#ApplicationLifecycleContractV1 & {

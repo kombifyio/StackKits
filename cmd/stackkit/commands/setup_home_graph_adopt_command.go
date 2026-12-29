@@ -27,7 +27,7 @@ const (
 // newHomeGraphAdoptCommand adopts an existing Home Assistant into the home
 // graph, and changes the leading system later, with the same plan
 // (HOME-GRAPH-TARGET.md sections 6 and 8). The inventory writes nothing to
-// Home Assistant; the apply takes a registry backup before any write.
+// Home Assistant; the apply verifies a native backup before any registry write.
 func newHomeGraphAdoptCommand(dependencies *homeAssistantConnectorDependencies) *cobra.Command {
 	var requestFile, operationID, workload, adoptionFile string
 	var outputJSON bool
@@ -99,7 +99,7 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 	if err != nil {
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphApplyFailed, message: "the stored mapping is unreadable", guidance: "Inspect the node's home graph mapping state."}
 	}
-	ha, err := homegraph.NewClient(ctx, client, origin, token)
+	ha, err := homegraph.NewClient(ctx, client, origin, token, homeGraphBackupRequest(workspace, request))
 	if err != nil {
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphUnavailable, message: "Home Assistant did not accept the connector session", guidance: "Verify the Home Assistant connector and retry.", retry: true}
 	}
@@ -107,7 +107,7 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 	now := time.Now()
 	var backupErr error
 	var previousMapping string
-	result, next, runErr := homegraph.RunAdoption(ctx, ha, request, mapping, now, func(snap homegraph.HASnapshot) (homegraph.AdoptionBackup, error) {
+	result, next, runErr := homegraph.RunAdoption(ctx, ha, request, mapping, now, func(snap homegraph.HASnapshot, backupID string) (homegraph.AdoptionBackup, error) {
 		// An adoption that takes the place of links made in another (or an
 		// unrecorded) installation keeps a copy of them beside the backup.
 		if mapping.Replaces(snap.Installation, request.Graph.SpaceID) {
@@ -116,13 +116,17 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 				return homegraph.AdoptionBackup{}, backupErr
 			}
 		}
-		ref, err := saveHomeGraphRegistryBackup(workspace, snap, now)
+		ref, err := saveHomeGraphRegistryBackup(workspace, snap, backupID, now)
 		backupErr = err
 		return ref, err
 	})
 	switch {
+	case errors.Is(runErr, homegraph.ErrBackupPending):
+		return homegraph.AdoptionResult{}, homeGraphBackupWaiting()
+	case errors.Is(runErr, homegraph.ErrBackupUnverified):
+		return homegraph.AdoptionResult{}, homeGraphBackupFailure()
 	case backupErr != nil:
-		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphBackupFailed, message: "the backup before the adoption could not be written; nothing was changed", guidance: "Free space in the node workspace and apply the plan again.", retry: true}
+		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphBackupFailed, message: "Home Assistant made a backup but the registry copy on the node failed and no rooms were changed", guidance: "Check the node workspace and review the current inventory again."}
 	case errors.Is(runErr, homegraph.ErrInstallationUnproven):
 		return homegraph.AdoptionResult{}, homeGraphUnprovenFailure()
 	case errors.Is(runErr, homegraph.ErrInstallationChanged):
@@ -130,7 +134,7 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 	case errors.Is(runErr, homegraph.ErrAdoptionStale):
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphAdoptionStale, message: "Home Assistant or the home graph changed since the inventory; nothing was changed", guidance: "Run the inventory again and confirm the new plan."}
 	case errors.Is(runErr, homegraph.ErrAdoptionUndecided):
-		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphInvalid, message: "every conflict needs a decision, or one side for all", guidance: "Decide each conflict or choose one side for all and apply again."}
+		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphInvalid, message: "every conflict needs a decision and an ambiguous object its exact counterpart", guidance: "Decide each conflict, name one unused candidate for each ambiguous object kept from Home Assistant and apply again."}
 	}
 	var withdrawalErr error
 	if runErr == nil && request.Mode == homegraph.AdoptionApply && next.Adoption != nil {
@@ -163,8 +167,8 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 
 // saveHomeGraphRegistryBackup writes the Home Assistant registry snapshot
 // (mode 0600) inside the confined workspace before an adoption writes.
-func saveHomeGraphRegistryBackup(workspace string, snap homegraph.HASnapshot, now time.Time) (homegraph.AdoptionBackup, error) {
-	data, err := json.MarshalIndent(homegraph.NewRegistryBackup(snap, now), "", "  ")
+func saveHomeGraphRegistryBackup(workspace string, snap homegraph.HASnapshot, backupID string, now time.Time) (homegraph.AdoptionBackup, error) {
+	data, err := json.MarshalIndent(homegraph.NewRegistryBackup(snap, backupID, now), "", "  ")
 	if err != nil {
 		return homegraph.AdoptionBackup{}, err
 	}

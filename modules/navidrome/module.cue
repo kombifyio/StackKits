@@ -124,6 +124,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["navidrome-owner-bootstrap"]
 	}
+	settings: foundation.NavidromeAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -164,6 +165,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ND_DATAFOLDER:  "/data"
 				ND_MUSICFOLDER: "/music"
 			}
+			settingVariants: [
+				{settingRef: "language", value: "auto", environment: {ND_DEFAULTLANGUAGE: ""}},
+				{settingRef: "language", value: "en", environment: {ND_DEFAULTLANGUAGE: "en"}},
+				{settingRef: "language", value: "de", environment: {ND_DEFAULTLANGUAGE: "de"}},
+				{settingRef: "language", value: "fr", environment: {ND_DEFAULTLANGUAGE: "fr"}},
+				{settingRef: "language", value: "es", environment: {ND_DEFAULTLANGUAGE: "es"}},
+				{settingRef: "language", value: "it", environment: {ND_DEFAULTLANGUAGE: "it"}},
+				{settingRef: "default-theme", value: "auto", environment: {ND_DEFAULTTHEME: "Auto"}},
+				{settingRef: "default-theme", value: "light", environment: {ND_DEFAULTTHEME: "Light"}},
+				{settingRef: "default-theme", value: "dark", environment: {ND_DEFAULTTHEME: "Dark"}},
+				{settingRef: "scan-schedule", value: "off", environment: {ND_SCANNER_SCHEDULE: "0"}},
+				{settingRef: "scan-schedule", value: "hourly", environment: {ND_SCANNER_SCHEDULE: "@every 1h"}},
+				{settingRef: "scan-schedule", value: "daily", environment: {ND_SCANNER_SCHEDULE: "@every 24h"}},
+				{settingRef: "session-hours", environment: {ND_SESSIONTIMEOUT: "{value}h"}},
+				{settingRef: "allow-downloads", valueEnvironment: "ND_ENABLEDOWNLOADS"},
+				{settingRef: "public-links", valueEnvironment: "ND_ENABLESHARING"},
+				{settingRef: "online-info", valueEnvironment: "ND_ENABLEEXTERNALSERVICES"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/data", class: "persistent", backup: true},

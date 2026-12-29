@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/rollout"
 )
 
 //go:embed playbooks.cue
@@ -149,7 +151,7 @@ func RedactSecrets(input string) string {
 	if input == "" {
 		return input
 	}
-	out := input
+	out := rollout.RedactPairing(input)
 	if strings.Contains(out, "-----BEGIN ") {
 		out = secretPatterns[4].ReplaceAllString(out, "[REDACTED_PRIVATE_KEY]")
 	}
@@ -244,8 +246,12 @@ func RedactLogLines(lines []string, maxLines int) []string {
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}
-	out := make([]string, len(lines))
-	for i, line := range lines {
+	if len(lines) == 0 {
+		return []string{}
+	}
+	// A QR code spans lines, so it goes before they are read one by one.
+	out := strings.Split(rollout.RedactPairing(strings.Join(lines, "\n")), "\n")
+	for i, line := range out {
 		out[i] = RedactSecrets(line)
 	}
 	return out

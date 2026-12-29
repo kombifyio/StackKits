@@ -38,37 +38,136 @@
     {
       "id": "kombify-connector",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Connects the models on your server with your kombify account.",
+      "label": "kombify connector",
+      "planInput": true
     },
     {
       "id": "model-pack-general",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Downloads an everyday chat model when you apply the change.",
+      "label": "General model pack",
+      "planInput": true
     },
     {
       "id": "model-pack-coding",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Downloads a model for your editor and for coding agents.",
+      "label": "Coding model pack",
+      "planInput": true
     },
     {
       "id": "model-pack-vision",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Downloads a model that understands the pictures you add to a chat.",
+      "label": "Vision model pack",
+      "planInput": true
     },
     {
       "id": "model-size",
       "type": "enum",
       "required": false,
+      "default": "small",
+      "enumLabels": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      },
       "enumValues": [
         "small",
         "medium",
         "large"
-      ]
+      ],
+      "help": "Larger models answer better and need more memory.",
+      "label": "Model size",
+      "planInput": true
     },
     {
       "id": "external-provider",
       "type": "url",
-      "required": false
+      "required": false,
+      "planInput": true
+    },
+    {
+      "id": "language",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it"
+      ],
+      "enumLabels": {
+        "auto": "Follow the browser",
+        "en": "English",
+        "de": "Deutsch",
+        "fr": "Français",
+        "es": "Español",
+        "it": "Italiano"
+      },
+      "help": "The language people see until they choose their own.",
+      "label": "Default language"
+    },
+    {
+      "id": "team-channels",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Channels",
+      "help": "Adds chat rooms that people and the assistant share."
+    },
+    {
+      "id": "follow-up-questions",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Suggest next questions",
+      "help": "The assistant proposes questions after each answer, which takes some extra computing time."
+    },
+    {
+      "id": "context-length",
+      "type": "integer",
+      "required": false,
+      "default": 8192,
+      "help": "More text helps in long chats and needs more memory on your server.",
+      "label": "Text the model remembers",
+      "max": 131072,
+      "min": 2048,
+      "step": 1024,
+      "unit": "tokens"
+    },
+    {
+      "id": "model-keep-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 5,
+      "help": "The model stays in memory this long after the last question, so the next answer starts faster.",
+      "label": "Keep the model ready",
+      "max": 1440,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "parallel-answers",
+      "type": "integer",
+      "required": false,
+      "default": 1,
+      "help": "Each answer that runs at the same time needs more memory.",
+      "label": "Answers at the same time",
+      "max": 8,
+      "min": 1
     }
   ],
   "workloadRef": "ai",
@@ -136,6 +235,56 @@
             "OPENAI_API_KEY": "external-provider-api-key"
           },
           "egress": true
+        },
+        {
+          "settingRef": "language",
+          "value": "auto",
+          "environment": {
+            "DEFAULT_LOCALE": ""
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "en",
+          "environment": {
+            "DEFAULT_LOCALE": "en-US"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "de",
+          "environment": {
+            "DEFAULT_LOCALE": "de-DE"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "fr",
+          "environment": {
+            "DEFAULT_LOCALE": "fr-FR"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "es",
+          "environment": {
+            "DEFAULT_LOCALE": "es-ES"
+          }
+        },
+        {
+          "settingRef": "language",
+          "value": "it",
+          "environment": {
+            "DEFAULT_LOCALE": "it-IT"
+          }
+        },
+        {
+          "settingRef": "team-channels",
+          "valueEnvironment": "ENABLE_CHANNELS"
+        },
+        {
+          "settingRef": "follow-up-questions",
+          "valueEnvironment": "ENABLE_FOLLOW_UP_GENERATION"
         }
       ],
       "dependsOn": [
@@ -304,6 +453,22 @@
         "ref": "docker.io/ollama/ollama:0.34.0",
         "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
       },
+      "settingVariants": [
+        {
+          "settingRef": "context-length",
+          "valueEnvironment": "OLLAMA_CONTEXT_LENGTH"
+        },
+        {
+          "settingRef": "model-keep-minutes",
+          "environment": {
+            "OLLAMA_KEEP_ALIVE": "{value}m"
+          }
+        },
+        {
+          "settingRef": "parallel-answers",
+          "valueEnvironment": "OLLAMA_NUM_PARALLEL"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "OLLAMA_CONTEXT_LENGTH": "8192",

@@ -25,6 +25,10 @@ SingleServiceApplications: {
 		setupSpec:   {mode: "on-demand", owner: "module", actionRefs: ["openhab-owner-bootstrap"]}
 		limits:      {memoryLimit: "2g", memoryReservation: "512m"}
 		ramGB:       0.5
+		settings: OpenHABAppSettings.fields
+		settingVariants: [
+			{settingRef: "time-zone", valueEnvironment: "TZ"},
+		]
 	}
 	// SnappyMail is the second webmail client for an existing external
 	// mailbox. Its unconfigured wildcard domain points at the container's own
@@ -43,6 +47,11 @@ SingleServiceApplications: {
 		persist:     [{id: "data", target: "/var/lib/snappymail"}]
 		environment: {SECURE_COOKIES: "true", UPLOAD_MAX_SIZE: "25M", MEMORY_LIMIT: "128M"}
 		setupSpec:   {mode: "on-demand", owner: "module", actionRefs: ["snappymail-mailbox-login"]}
+		settings: SnappyMailAppSettings.fields
+		settingVariants: [
+			{settingRef: "max-upload-size", environment: {UPLOAD_MAX_SIZE: "{value}M"}},
+			{settingRef: "script-memory", environment: {MEMORY_LIMIT: "{value}M"}},
+		]
 	}
 	papra: {
 		workload:          "documents"
@@ -73,6 +82,24 @@ SingleServiceApplications: {
 			INGESTION_FOLDER_IS_ENABLED:         "false"
 			PAPRA_CONFIG_DIR:                    "./app-data"
 		}
+		settings: PapraAppSettings.fields
+		settingVariants: [
+			{settingRef: "disable-registration", value: "true", environment: {AUTH_IS_REGISTRATION_ENABLED: "false"}},
+			{settingRef: "disable-registration", value: "false", environment: {AUTH_IS_REGISTRATION_ENABLED: "true"}},
+			{settingRef: "max-upload-size", valueEnvironment: "DOCUMENT_STORAGE_MAX_UPLOAD_SIZE", factor: 1048576},
+			{settingRef: "trash-days", valueEnvironment: "DOCUMENTS_DELETED_DOCUMENTS_RETENTION_DAYS"},
+			{settingRef: "read-text", valueEnvironment: "DOCUMENTS_CONTENT_EXTRACTION_ENABLED"},
+			{settingRef: "ocr-languages", value: "eng", environment: {DOCUMENTS_OCR_LANGUAGES: "eng"}},
+			{settingRef: "ocr-languages", value: "deu", environment: {DOCUMENTS_OCR_LANGUAGES: "deu"}},
+			{settingRef: "ocr-languages", value: "fra", environment: {DOCUMENTS_OCR_LANGUAGES: "fra"}},
+			{settingRef: "ocr-languages", value: "spa", environment: {DOCUMENTS_OCR_LANGUAGES: "spa"}},
+			{settingRef: "ocr-languages", value: "ita", environment: {DOCUMENTS_OCR_LANGUAGES: "ita"}},
+			{settingRef: "ocr-languages", value: "deu+eng", environment: {DOCUMENTS_OCR_LANGUAGES: "deu,eng"}},
+			{settingRef: "ocr-languages", value: "fra+eng", environment: {DOCUMENTS_OCR_LANGUAGES: "fra,eng"}},
+			{settingRef: "ocr-languages", value: "spa+eng", environment: {DOCUMENTS_OCR_LANGUAGES: "spa,eng"}},
+			{settingRef: "ocr-languages", value: "ita+eng", environment: {DOCUMENTS_OCR_LANGUAGES: "ita,eng"}},
+			{settingRef: "invitation-days", valueEnvironment: "ORGANIZATION_INVITATION_EXPIRATION_DELAY_DAYS"},
+		]
 	}
 	[slug=string]: {
 		workload:    #ContractID
@@ -100,7 +127,10 @@ SingleServiceApplications: {
 		// recipe in private_services.go carries the same switch).
 		cloudSite: *false | true
 		privilege: *"user" | "admin"
-		settings:  *[] | [...string]
+		// settings are the owner's settings and settingVariants their effect on
+		// the one container (#AppModuleV3Component.settingVariants).
+		settings: *[] | [...#AppModuleV3Setting]
+		settingVariants: *[] | [...#AppModuleV3SettingVariant]
 		slots:     *[] | [...string]
 		limits:    *{memoryLimit: "512m", memoryReservation: "128m"} | {memoryLimit: string, memoryReservation: string}
 		ramGB:     *0.125 | number
@@ -111,7 +141,7 @@ SingleServiceApplications: {
 		artifactID:       "\(slug)-workload-bundle"
 		outputPath:       "workloads/\(slug)/bundle.json"
 		requiredEvidence: ["\(slug)-selected-paas-runtime-contract"]
-		publicInputs:     list.Concat([["delivery-route"], settings])
+		publicInputs: list.Concat([["delivery-route"], [for s in settings if s.planInput != _|_ {s.id}]])
 		volumes:          [for v in persist {id: v.id, target: v.target, class: "persistent", backup: true}]
 		health:           {kind: "http", path: probe, port: healthPort}
 		let healthPort = port
@@ -139,7 +169,7 @@ SingleServiceApplications: {
 			}
 			setup: setupSpec
 			inputs: {
-				settings:     {allowedRefs: ownerSettings, requiredRefs: []}
+				settings: (#AppModuleV3SettingSet & {fields: ownerSettings}).inputs
 				secretInputs: {allowedRefs: slots, requiredRefs: slots}
 			}
 			infrastructure: {

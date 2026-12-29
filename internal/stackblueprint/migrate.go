@@ -16,11 +16,16 @@ import (
 // and runs through every later one, so the last step always ends at the catalog
 // this release embeds.
 type Migration struct {
-	From   []string
-	Rename []SettingRename
-	Split  []SettingSplit
-	Retire []Retirement
+	From     []string
+	Rename   []SettingRename
+	Split    []SettingSplit
+	Retire   []Retirement
+	Installs []InstalledSetting
 }
+
+// InstalledSetting is a setting every catalog of the step only recorded and
+// this release installs. Its value and its default keep their meaning.
+type InstalledSetting struct{ Group, Setting string }
 
 // SettingRename keeps the meaning and the value under another ID.
 type SettingRename struct{ Group, From, To string }
@@ -45,8 +50,8 @@ type Retirement struct {
 // silently inherit today's no-op translations.
 func releaseMigrations(current string) []Migration {
 	const (
-		full   = "sha256:4aec4e25de8ebb4c88cfb5bb53e39e84047d2628b4a1f0c9644c7697687a6118"
-		public = "sha256:771f9b2c8648d0dcfd5270f56c1ac06399e001eb3f261873a46a4a433976be40"
+		full   = "sha256:dac40a4f42b2a963048b4356c8b67ae9434ff45dcb1d736f3feca5719ab12f97"
+		public = "sha256:468f449b09a203536a989b99c877d736f28e4e818a822c57789b0e69ddeeb8a7"
 	)
 	var other string
 	switch current {
@@ -78,7 +83,9 @@ func releaseMigrations(current string) []Migration {
 		"sha256:5a0352da83f4696117526f61c56eb0deb36e79a701bbacc6f6699f84bade7ecb", // signed public 0.72.18
 		"sha256:2450a04db3e5ee0ddd92b995a55dec4228bfc956e4bb4a407731a3d4e9abf7f4", // from 0.72.22 before the split
 		"sha256:a91f1a2808871cee5285d1950494078c01fa6fbc4f66f4b7e4a9856d2c8ec163", // corresponding public projection
-	}}}
+		"sha256:4aec4e25de8ebb4c88cfb5bb53e39e84047d2628b4a1f0c9644c7697687a6118", // before photo recognition and vault sign-up installed
+		"sha256:771f9b2c8648d0dcfd5270f56c1ac06399e001eb3f261873a46a4a433976be40", // corresponding public projection
+	}, Installs: []InstalledSetting{{"photos", "machine-learning"}, {"vault", "open-signups"}}}}
 }
 
 var catalogDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -120,6 +127,13 @@ func (p *Previewer) WithMigrations(table []Migration) (*Previewer, error) {
 			}
 			sources[group+"/"+id] = true
 			return nil
+		}
+		for _, rule := range step.Installs {
+			if !slices.ContainsFunc(p.catalog[rule.Group].Settings, func(setting usecasecatalog.Setting) bool {
+				return setting.ID == rule.Setting && setting.Realization == "install"
+			}) {
+				return nil, fmt.Errorf("blueprint migration %d names %s/%s, which this release does not install", index, rule.Group, rule.Setting)
+			}
 		}
 		for _, rule := range step.Rename {
 			if err := retire(rule.Group, rule.From); err != nil {
@@ -322,6 +336,7 @@ func (p *Previewer) migrateDocument(source Blueprint, name string, omissions Omi
 	}
 	if len(steps) == 1 && len(steps[0].Rename)+len(steps[0].Split)+len(steps[0].Retire) == 0 {
 		// The catalog is restated only after the caller validates its facts.
+		result.Groups = installedSettings(source.Groups, steps[0].Installs)
 		return result, t, nil
 	}
 	result.Groups = map[string]Group{}
@@ -340,6 +355,25 @@ func (p *Previewer) migrateDocument(source Blueprint, name string, omissions Omi
 		}
 	}
 	return result, t, nil
+}
+
+// installedSettings restates the one fact that changed about a setting the
+// source catalog recorded. Every other fact stays as the document states it, so
+// the caller still refuses a document that differs from its catalog.
+func installedSettings(source map[string]Group, installs []InstalledSetting) map[string]Group {
+	groups := maps.Clone(source)
+	for _, rule := range installs {
+		group, known := groups[rule.Group]
+		setting, stated := group.Configuration[rule.Setting]
+		if !known || !stated || setting.Realization != "recorded" {
+			continue
+		}
+		setting.Realization = "install"
+		group.Configuration = maps.Clone(group.Configuration)
+		group.Configuration[rule.Setting] = setting
+		groups[rule.Group] = group
+	}
+	return groups
 }
 
 func (p *Previewer) migrateGroup(t *translation, id string, source Group) (Group, bool, error) {

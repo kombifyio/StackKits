@@ -146,6 +146,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ZIGBEE2MQTT_CONFIG_SERIAL_PORT:           "/dev/zigbee"
 				ZIGBEE2MQTT_DATA:                         "/app/data"
 			}
+			settingVariants: [
+				{settingRef: "device-availability", valueEnvironment: "ZIGBEE2MQTT_CONFIG_AVAILABILITY_ENABLED"},
+				{settingRef: "last-seen", value: "true", environment: {ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN: "ISO_8601_local"}},
+				{settingRef: "last-seen", value: "false", environment: {ZIGBEE2MQTT_CONFIG_ADVANCED_LAST_SEEN: "disable"}},
+				{settingRef: "firmware-checks", value: "true", environment: {ZIGBEE2MQTT_CONFIG_OTA_DISABLE_AUTOMATIC_UPDATE_CHECK: "false"}},
+				{settingRef: "firmware-checks", value: "false", environment: {ZIGBEE2MQTT_CONFIG_OTA_DISABLE_AUTOMATIC_UPDATE_CHECK: "true"}},
+				{settingRef: "firmware-check-hours", valueEnvironment: "ZIGBEE2MQTT_CONFIG_OTA_UPDATE_CHECK_INTERVAL", factor: 60},
+				{settingRef: "log-level", valueEnvironment: "ZIGBEE2MQTT_CONFIG_ADVANCED_LOG_LEVEL"},
+			]
 			secretEnvironment: {}
 			settingEnvironment: ["ZIGBEE2MQTT_CONFIG_MQTT_SERVER", "ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER"]
 			// Zigbee2MQTT copies every configuration variable into its data

@@ -115,7 +115,7 @@ _architectureV2DevCIWorkloads: [#WorkloadContractV2 & {
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		infrastructure: _architectureV2ForgejoRunnerInfrastructure
 		inputs: {
-			settings: {allowedRefs: [], requiredRefs: []}
+			settings: ForgejoRunnerAppSettings.inputs
 			secretInputs: {
 				allowedRefs: ["registration-token"]
 				requiredRefs: ["registration-token"]
@@ -173,7 +173,7 @@ _architectureV2ForgejoRunnerComputeProfile: #ModuleComputeProfileV2 & {
 	provenance: reservation: _architectureV2PolicyReservationProvenance
 }
 
-_architectureV2ForgejoRunnerStart: "mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) && grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) && (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) && usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) && printf 'log:\\n  level: info\\nrunner:\\n  file: /data/.runner\\n  capacity: 2\\n  timeout: 1h\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"
+_architectureV2ForgejoRunnerStart: "mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) && grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) && (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) && usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) && printf 'log:\\n  level: %s\\nrunner:\\n  file: /data/.runner\\n  capacity: %s\\n  timeout: %s\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' \"${STACKKIT_RUNNER_LOG_LEVEL:-info}\" \"${STACKKIT_RUNNER_CAPACITY:-2}\" \"${STACKKIT_RUNNER_TIMEOUT:-1h}\" > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"
 
 _architectureV2DevCIModules: [{
 	metadata: {id: "stackkits-woodpecker-runtime", version: "1.0.0", description: "Woodpecker CI v3 control plane paired with a gVisor (`runsc`) local-backend agent; exposes no host Docker socket and serves only a private HTTPS UI."}

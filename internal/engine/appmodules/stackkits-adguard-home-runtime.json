@@ -12,6 +12,150 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "AdguardHome",
+    "bundleKind": "AdguardHomeWorkloadBundle",
+    "computeProfiles": {
+      "low": {
+        "components": [
+          "adguard-home"
+        ],
+        "description": "Same private selected-client DNS/setup functions with a smaller declared allocation. Physical small-device and whole-case qualification remain pending.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 0.45,
+          "ramGB": 0.0625
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "experimental",
+        "provenance": {
+          "headroom": {
+            "source": "policy",
+            "ref": "Kombify reservation policy; declared, not a sum of component limits"
+          },
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "recommended": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/low.json"
+          },
+          "reservation": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/low.json"
+          }
+        },
+        "realization": "apply-ready",
+        "recommended": {
+          "cpuCores": 0.25,
+          "ramGB": 0.125
+        },
+        "reservation": {
+          "cpuCores": 0.05,
+          "ramGB": 0.0625
+        }
+      },
+      "standard": {
+        "components": [
+          "adguard-home"
+        ],
+        "description": "Same private selected-client DNS/setup functions with the measured idle RAM reservation; CPU allocation is explicit. Physical/current-public qualification remains pending.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 0.95,
+          "ramGB": 0.125
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "experimental",
+        "provenance": {
+          "headroom": {
+            "source": "policy",
+            "ref": "Kombify reservation policy; declared, not a sum of component limits"
+          },
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "recommended": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/standard.json"
+          },
+          "reservation": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/standard.json"
+          }
+        },
+        "realization": "apply-ready",
+        "recommended": {
+          "cpuCores": 0.25,
+          "ramGB": 0.125
+        },
+        "reservation": {
+          "cpuCores": 0.05,
+          "ramGB": 0.0625
+        }
+      },
+      "high": {
+        "components": [
+          "adguard-home"
+        ],
+        "description": "Same private selected-client DNS/setup functions with a larger declared allocation. No new product function, QPS setting or measured high benefit is inferred.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 1.95,
+          "ramGB": 0.375
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "experimental",
+        "provenance": {
+          "headroom": {
+            "source": "policy",
+            "ref": "Kombify reservation policy; declared, not a sum of component limits"
+          },
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "recommended": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/high.json"
+          },
+          "reservation": {
+            "source": "measured",
+            "ref": "docs/data/resource-evidence/stackkits-adguard-home-runtime/high.json"
+          }
+        },
+        "realization": "apply-ready",
+        "recommended": {
+          "cpuCores": 0.25,
+          "ramGB": 0.125
+        },
+        "reservation": {
+          "cpuCores": 0.05,
+          "ramGB": 0.0625
+        }
+      }
+    },
+    "unitRef": "adguard-home",
+    "templateRef": "builtin://workloads/adguard-home/bundle/v2.json",
+    "templateVersion": "2.0.0",
+    "forbidAccelerator": true,
+    "schemaBoundary": "compute-profile:module-compute-profile-v1|allocation:cpu-ram-only|dns-policy:private-selected-clients-v1|dns-rate:20-unchanged|dns-port:53535-opt-in|dhcp:off|querylog:off|owner:bcrypt-file|startup:sha256:b4994455865c0ccd2e9a7ecdf720713c4e2ba61132e156dc72e7c61003899427",
+    "schemaFormat": "workload-bundle/v3"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -32,14 +176,19 @@
   "release": "v0.107.79",
   "settings": [
     {
-      "id": "dns-policy",
-      "type": "object",
-      "required": true
-    },
-    {
       "id": "lan-listener",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+      "label": "Open to devices in your home network",
+      "planInput": true
+    },
+    {
+      "id": "dns-policy",
+      "type": "object",
+      "required": true,
+      "planInput": true
     }
   ],
   "workloadRef": "network",

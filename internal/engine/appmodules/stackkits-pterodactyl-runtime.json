@@ -38,7 +38,49 @@
       "pterodactyl-game-server-setup"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "session-hours",
+      "type": "integer",
+      "required": false,
+      "default": 12,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 720,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "activity-days",
+      "type": "integer",
+      "required": false,
+      "default": 90,
+      "help": "Older entries are removed.",
+      "label": "Keep the activity log for",
+      "max": 3650,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "max-edit-size",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "help": "You can still download larger files and change them on your own device.",
+      "label": "Largest file to edit in the browser",
+      "max": 50,
+      "min": 1,
+      "unit": "MB"
+    }
+  ],
   "route": {
     "serviceRef": "game",
     "targetPort": 80,
@@ -203,6 +245,12 @@
       "command": [
         "--config",
         "/stackkit/game-data/config.yml"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        }
       ],
       "dependsOn": [
         "panel-bootstrap"
@@ -385,6 +433,26 @@
       "entrypoint": [
         "/bin/ash",
         "/stackkit/panel-entrypoint.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "APP_TIMEZONE"
+        },
+        {
+          "settingRef": "session-hours",
+          "valueEnvironment": "SESSION_LIFETIME",
+          "factor": 60
+        },
+        {
+          "settingRef": "activity-days",
+          "valueEnvironment": "APP_ACTIVITY_PRUNE_DAYS"
+        },
+        {
+          "settingRef": "max-edit-size",
+          "valueEnvironment": "PTERODACTYL_FILES_MAX_EDIT_SIZE",
+          "factor": 1048576
+        }
       ],
       "stopSignal": "SIGTERM",
       "dependsOn": [

@@ -81,6 +81,14 @@
       "title": "Le Companion ne peut pas piloter cette maison",
       "description": "kombify n'a pas pu connecter cette maison. Le Companion ne peut rien consulter ni commander ici. kombify continue d'essayer tout seul. Si cet avis persiste, supprimez kombify dans Paramètres > Appareils et services, puis ajoutez-le à nouveau."
     },
+    "home_taken": {
+      "title": "kombify a déjà une connexion pour ce Home Assistant",
+      "description": "Un Home Assistant avec le même identifiant d'installation est déjà connecté à votre compte. Il peut s'agir de l'original si vous utilisez ici une copie ou une sauvegarde restaurée. kombify ne transfère pas sa connexion. S'il s'agit ici d'une copie, supprimez kombify ici ; l'autre connexion est conservée. Si vous voulez utiliser ce Home Assistant, déconnectez l'ancienne connexion dans Companion Studio, sous Home Assistant. Reconnectez-vous ensuite ici et attribuez à nouveau vos agents."
+    },
+    "home_identity_unavailable": {
+      "title": "Impossible d’identifier ce logement",
+      "description": "Home Assistant n’a pas pu fournir son identifiant d’installation. Le Companion ne peut ni consulter ni commander les appareils de ce logement. Vérifiez le stockage de Home Assistant et rechargez l’intégration kombify."
+    },
     "home_unreachable": {
       "title": "Cette maison n'est pas connectée à kombify pour le moment",
       "description": "Le Companion ne peut rien consulter ni commander ici tant que la connexion n'est pas rétablie. Vérifiez votre connexion internet. Ensuite, kombify se reconnecte tout seul."

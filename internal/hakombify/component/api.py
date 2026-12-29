@@ -84,6 +84,7 @@ class KombifyClient:
         """Connect this home, or renew its connection. Answers the identity and the runtime credential.
 
         With `connection_id` kombify only renews that connection: a home the person removed does not come back by itself.
+        Without it kombify only makes a new connection and never hands out one it already holds for this installation.
         """
         request = {"resourceId": resource_id, "displayName": name[:80]}
         if connection_id:

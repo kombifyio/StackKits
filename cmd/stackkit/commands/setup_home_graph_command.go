@@ -51,6 +51,18 @@ func homeGraphChangedFailure() *homeGraphFailure {
 	return &homeGraphFailure{reason: "home_graph_installation_changed", message: "the request or its revision no longer matches this Home Assistant", guidance: "Check the installation and confirm the current adoption plan before sending another request.", retry: true}
 }
 
+func homeGraphBackupWaiting() *homeGraphFailure {
+	return &homeGraphFailure{reason: "home_graph_backup_pending",
+		message:  "Home Assistant has not confirmed the local backup yet. No rooms were changed.",
+		guidance: "Wait for Home Assistant and the backup to finish, then retry the same request. If the backup never starts, check the managed StackKits integration and storage.", retry: true}
+}
+
+func homeGraphBackupFailure() *homeGraphFailure {
+	return &homeGraphFailure{reason: homeGraphBackupFailed,
+		message:  "a local Home Assistant backup could not be verified and no rooms were changed",
+		guidance: "Check storage, the node permissions and Backups in Home Assistant. The backup must be from the last 24 hours. After fixing the cause, submit an updated revision or changed plan."}
+}
+
 func homeGraphVoiceFailure() *homeGraphFailure {
 	return &homeGraphFailure{reason: homeGraphApplyFailed, message: "the local voice graph could not be published", guidance: "Send the current home graph revision again and check the node home graph directory permissions.", retry: true}
 }
@@ -146,13 +158,17 @@ func syncHomeGraph(ctx context.Context, workspace string, client *http.Client, o
 	if err := checkHomeGraphVoice(workspace, voice); err != nil {
 		return homegraph.SyncResult{}, homeGraphVoiceFailure()
 	}
-	ha, err := homegraph.NewClient(ctx, client, origin, token)
+	ha, err := homegraph.NewClient(ctx, client, origin, token, homeGraphBackupRequest(workspace, request))
 	if err != nil {
 		return homegraph.SyncResult{}, &homeGraphFailure{reason: homeGraphUnavailable, message: "Home Assistant did not accept the connector session", guidance: "Verify the Home Assistant connector and retry.", retry: true}
 	}
 	defer func() { _ = ha.Close() }()
 	result, next, syncErr := homegraph.Sync(ctx, ha, request, mapping, time.Now())
 	switch {
+	case errors.Is(syncErr, homegraph.ErrBackupPending):
+		return homegraph.SyncResult{}, homeGraphBackupWaiting()
+	case errors.Is(syncErr, homegraph.ErrBackupUnverified):
+		return homegraph.SyncResult{}, homeGraphBackupFailure()
 	case errors.Is(syncErr, homegraph.ErrAdoptionRequired):
 		return homegraph.SyncResult{}, &homeGraphFailure{reason: homeGraphAdoptionPending, message: "Home Assistant requires a confirmed adoption plan", guidance: "Inventory and confirm the home graph adoption first."}
 	case errors.Is(syncErr, homegraph.ErrInstallationUnproven):

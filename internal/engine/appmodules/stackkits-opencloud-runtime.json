@@ -26,6 +26,7 @@
       302
     ],
     "dataBinding": "workload",
+    "forbidAccelerator": true,
     "originOptional": true,
     "renderEntrypoint": true,
     "routeAuthRequired": true,
@@ -34,8 +35,7 @@
       "https"
     ],
     "schemaBoundary": "provider-lifecycle:not-owned|components:opencloud|bootstrap:node-owned-private-env|startup:sha256:ba4b55fc25ab3061ae30c2f30f458740bfb1385772b7d075e3c63a577ac6fe34|secret-material:not-included",
-    "schemaFormat": "workload-bundle/v2",
-    "forbidAccelerator": true
+    "schemaFormat": "workload-bundle/v2"
   },
   "delivery": {
     "contract": "opentofu-stage1",
@@ -49,7 +49,94 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "language",
+      "type": "enum",
+      "required": false,
+      "default": "en",
+      "enumValues": [
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it"
+      ],
+      "enumLabels": {
+        "en": "English",
+        "de": "Deutsch",
+        "fr": "Français",
+        "es": "Español",
+        "it": "Italiano"
+      },
+      "help": "The language people see until they choose their own.",
+      "label": "Default language"
+    },
+    {
+      "id": "archive-size",
+      "type": "integer",
+      "required": false,
+      "default": 1,
+      "help": "A larger folder cannot be downloaded in one piece.",
+      "label": "Largest folder download",
+      "max": 100,
+      "min": 1,
+      "unit": "GB"
+    },
+    {
+      "id": "share-link-min-length",
+      "type": "integer",
+      "required": false,
+      "default": 8,
+      "help": "The password of a shared link needs at least this many characters.",
+      "label": "Shortest password for shared links",
+      "max": 64,
+      "min": 8,
+      "unit": "characters"
+    },
+    {
+      "id": "space-quota",
+      "type": "integer",
+      "required": false,
+      "default": 0,
+      "help": "A space cannot grow beyond this size; 0 means no limit.",
+      "label": "Storage per space",
+      "max": 100000,
+      "min": 0,
+      "unit": "GB"
+    },
+    {
+      "id": "unfinished-upload-hours",
+      "type": "integer",
+      "required": false,
+      "default": 24,
+      "help": "An interrupted upload can continue for this long.",
+      "label": "Keep interrupted uploads for",
+      "max": 168,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "error",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "route": {
     "serviceRef": "files",
     "targetPort": 9200,
@@ -101,6 +188,59 @@
         "/bin/sh",
         "-ec",
         "#!/bin/sh\nset -eu\nconfig_dir=${OC_CONFIG_DIR:-/etc/opencloud}\nif [ ! -f \"$config_dir/opencloud.yaml\" ]; then\n  if [ -z \"${IDM_ADMIN_PASSWORD:-}\" ]; then\n    printf '%s\\n' 'OpenCloud bootstrap material is absent from node custody.' >&2\n    exit 1\n  fi\n  if ! opencloud init >/dev/null 2>&1; then\n    unset IDM_ADMIN_PASSWORD\n    printf '%s\\n' 'OpenCloud initial configuration failed; the server was not started.' >&2\n    exit 1\n  fi\nfi\nunset IDM_ADMIN_PASSWORD\nexec opencloud server\n"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "language",
+          "valueEnvironment": "OC_DEFAULT_LANGUAGE"
+        },
+        {
+          "settingRef": "archive-size",
+          "valueEnvironment": "FRONTEND_ARCHIVER_MAX_SIZE",
+          "factor": 1073741824
+        },
+        {
+          "settingRef": "share-link-min-length",
+          "valueEnvironment": "OC_PASSWORD_POLICY_MIN_CHARACTERS"
+        },
+        {
+          "settingRef": "space-quota",
+          "valueEnvironment": "OC_SPACES_MAX_QUOTA",
+          "factor": 1073741824
+        },
+        {
+          "settingRef": "unfinished-upload-hours",
+          "valueEnvironment": "STORAGE_USERS_UPLOAD_EXPIRATION",
+          "factor": 3600
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "OC_LOG_LEVEL": "error"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "OC_LOG_LEVEL": "warn"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "OC_LOG_LEVEL": "info"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "OC_LOG_LEVEL": "debug"
+          }
+        }
       ],
       "dependsOn": [],
       "environment": {

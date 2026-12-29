@@ -53,13 +53,7 @@ SingleServiceModules: {
 						setupActionRefs: app.setupSpec.actionRefs
 					}
 				}
-				settings: [for settingID in app.settings {
-					id:          settingID
-					type:        "boolean"
-					required:    false
-					default:     false
-					description: "Opt-in LAN listener setting for \(app.title)"
-				}]
+				settings: app.settings
 				capabilities: {
 					required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 					provided: []
@@ -102,6 +96,9 @@ SingleServiceModules: {
 					lifecycle:         "daemon"
 					image:             app.image
 					environment: app.environment
+					if len(app.settingVariants) > 0 {
+						settingVariants: app.settingVariants
+					}
 					if len(app.routeEnvironment) > 0 {
 						environmentFromRoute: app.routeEnvironment
 					}

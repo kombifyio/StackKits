@@ -102,6 +102,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["immich-add-on-api-key"]
 	}
+	settings: foundation.ImmichKioskAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -150,6 +151,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			environment: {
 				KIOSK_IMMICH_URL: "http://immich-server:2283"
 			}
+			settingVariants: [
+				{settingRef: "slide-seconds", valueEnvironment: "KIOSK_DURATION"},
+				{settingRef: "photo-layout", valueEnvironment: "KIOSK_LAYOUT"},
+				{settingRef: "photo-transition", valueEnvironment: "KIOSK_TRANSITION"},
+				{settingRef: "show-videos", valueEnvironment: "KIOSK_SHOW_VIDEOS"},
+				{settingRef: "show-memories", valueEnvironment: "KIOSK_MEMORIES"},
+				{settingRef: "show-photo-date", valueEnvironment: "KIOSK_SHOW_IMAGE_DATE"},
+				{settingRef: "show-photo-place", valueEnvironment: "KIOSK_SHOW_IMAGE_LOCATION"},
+				{settingRef: "show-clock", valueEnvironment: "KIOSK_SHOW_TIME"},
+				{settingRef: "show-date", valueEnvironment: "KIOSK_SHOW_DATE"},
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+			]
 			secretEnvironment: {
 				KIOSK_IMMICH_API_KEY: "immich-api-key"
 			}

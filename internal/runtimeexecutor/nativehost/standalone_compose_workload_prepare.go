@@ -55,6 +55,8 @@ type composePreparation struct {
 	includePullCustody bool
 	// Only the manager preparing an Apply can select an issued replacement.
 	activateIssued bool
+	// A repeated removal can outlive the listener credential it revoked.
+	removing bool
 }
 
 func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
@@ -169,7 +171,9 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 			facts.activation = &slot
 		}
 	}
-	if facts.notify, err = o.resolveHomeAssistantNotify(ctx, bundle, ensureIdentity); err != nil {
+	// Setup and removal can ensure an identity too. They do not replace
+	// the running container's authorization header.
+	if facts.notify, err = o.resolveHomeAssistantNotify(ctx, bundle, options); err != nil {
 		return standaloneComposeProject{}, err
 	}
 	if facts.applicationPassword, err = resolveApplicationPassword(o.workspaceRoot, bundle, ensureIdentity); err != nil {

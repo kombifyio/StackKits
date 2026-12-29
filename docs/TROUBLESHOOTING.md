@@ -19,6 +19,7 @@ Recorded failures in [CHANGELOG](../CHANGELOG.md):
 - Offsite backup child/router authorization: `authorization_time_mismatch`.
 - Interrupted Cloud workspace rerun: `workspace_missing`, `binding_mismatch`.
 - Interrupted restore after CLI upgrade: `restore_original_release_required`.
+- Restore activation that ended before its journal: `restore_activation_never_journaled`.
 - Stored generation rejected by a newer CLI: `stored_plan_invalid`.
 - Day-2 refused after a managed StackKits runtime convergence: `stored_plan_regenerate_required`, `stored_plan_upgrade_required`.
 - Fresh standalone upgrade of a kit without upgrade support: `upgrade_kit_unsupported`.
@@ -93,6 +94,7 @@ A missing managed Origin CA certificate is a typed degraded completion; Standard
 | `registry_rate_limited` | The container registry rejected the pull with a rate limit. | Wait for the limit to reset or authenticate to the registry, then retry. | true |
 | `registry_unreachable` | The container registry could not be reached. | Check DNS and outbound network access from this host, then retry. | true |
 | `remove_incomplete` | Some local StackKits resources could not be removed; the workspace recovery state has been retained. | Inspect the reported local resource and Docker availability; preserve the original workspace, release and backups. Release a blocking resource only within its owner-approved scope, then rerun remove with the same data policy. --force does not bypass incomplete removal or erase recovery custody. | true |
+| `restore_activation_never_journaled` | This restore activation never opened its journal, so it changed nothing and there is nothing to recover. Its operation ID can no longer be used. | Activate the staged restore again with a new operation ID when it is still wanted. | false |
 | `restore_original_release_required` | Interrupted restore recovery requires the original admitted release and Owner journal. | Use `stackkit backup restore recover --help` for original-release recovery with the exact release, archive/index digests and original Plan hash; retain the signed journal and never force activation with substituted evidence. | false |
 | `retired_platform_present` | Komodo, Dokploy, Runtipi or the Coolify 4.1 built into the core still manages applications of this homelab, and this StackKits version no longer runs them. Nothing was changed. | Back up those applications, or remove them, with the StackKits version that installed them. Then restore the backup into a new StackKits workspace: docs/runbooks/paas-to-opentofu-restore-cutover.md. Do not delete their containers, volumes or `.stackkit` directory by hand. | false |
 | `root_required` | Apply changes host services, the firewall and the identity signer, which need root. Nothing was changed. | Run `sudo stackkit apply` from this workspace with the same flags. | false |

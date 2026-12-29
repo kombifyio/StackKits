@@ -2,7 +2,6 @@ package architecturev2renderer
 
 import (
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/netip"
 	"regexp"
@@ -10,56 +9,11 @@ import (
 	"strings"
 )
 
-const adguardHomeWorkloadRendererSchema = "stackkit.workload-bundle/v3|AdguardHomeWorkloadBundle|application-adapter|compute-profile:module-compute-profile-v1|allocation:cpu-ram-only|dns-policy:private-selected-clients-v1|dns-rate:20-unchanged|dns-port:53535-opt-in|dhcp:off|querylog:off|owner:bcrypt-file|startup:sha256:b4994455865c0ccd2e9a7ecdf720713c4e2ba61132e156dc72e7c61003899427"
-
-func validateAdguardHomeRuntimeComponents(components []selectedPaaSRuntimeComponent, profile json.RawMessage, path string) ([]selectedPaaSRuntimeComponent, error) {
-	limits, err := adguardHomeSelectedLimits(profile)
-	if err != nil {
-		return nil, wrap(ErrInvalidPlan, path, "validate the selected Network allocation", err)
-	}
-	command, err := pinnedStringListReadOnly(adguardHomeCommandJSON)
-	if err != nil {
-		return nil, fail(ErrInvalidPlan, path, "AdguardHome pinned command is unavailable")
-	}
-	if len(components) != 1 || !validAdguardHomeEnvironment(components[0].Environment) {
-		return nil, fail(ErrInvalidPlan, path, "AdguardHome runtime graph differs from the closed "+adguardHomeRelease+" contract")
-	}
-	if _, _, err := parseLANRights(components[0], adguardHomeWorkloadModuleID, fmt.Sprintf("%s[0]", path)); err != nil {
-		return nil, err
-	}
-	want := selectedPaaSRuntimeComponent{
-		ID: "adguard-home", Role: "application", Lifecycle: "daemon", Egress: true,
-		Image:             selectedPaaSRuntimeImage{Ref: adguardHomeImageRef, Digest: adguardHomeImageDigest},
-		NetworkRefs:       []string{"adguard-home-internal"},
-		Entrypoint:        []string{"/bin/sh"},
-		Command:           command,
-		Environment:       components[0].Environment,
-		SecretEnvironment: map[string]string{"STACKKITS_OWNER_HASH_FILE": "owner-password"},
-		LANListeners:      components[0].LANListeners,
-		Volumes: []selectedPaaSRuntimeVolume{
-			governedVolume("config", "/opt/adguardhome/conf", true),
-			governedVolume("work", "/opt/adguardhome/work", false),
-		},
-		Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/login.html", Port: 8080},
-		Resources: limits,
-	}
-	if err := (governedComponentGraph{
-		moduleID: adguardHomeWorkloadModuleID, name: "AdguardHome", release: adguardHomeRelease,
-		forbidAccelerator: true,
-		components:        []selectedPaaSRuntimeComponent{want},
-	}).validate(components, path); err != nil {
-		return nil, err
-	}
-	return components, nil
-}
-
-func validAdguardHomeEnvironment(environment map[string]string) bool {
-	if len(environment) != 3 {
-		return false
-	}
-	policy, config, err := adguardHomePolicyConfiguration([]byte(environment["STACKKITS_DNS_POLICY"]), environment["STACKKITS_DOMAIN"], "adguardHome.environment")
-	return err == nil && policy == environment["STACKKITS_DNS_POLICY"] && config == environment["STACKKITS_DNS_CONFIG_JSON"]
-}
+const (
+	adguardHomeWorkloadModuleID   = "stackkits-adguard-home-runtime"
+	adguardHomeWorkloadAPIVersion = "stackkit." + profileBundleFormat
+	adguardHomeV2APIVersion       = "stackkit.workload-bundle/v2"
+)
 
 // The upstream configuration remains application-owned behavior. StackKits
 // supplies the exact explicit baseline at each activation; DHCP and log custody
@@ -71,6 +25,41 @@ type AdguardHomeDNSPolicy struct {
 }
 
 var adguardHomeDomainPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
+
+func validAdguardHomeEnvironment(environment map[string]string) bool {
+	if len(environment) != 3 {
+		return false
+	}
+	policy, config, err := adguardHomePolicyConfiguration([]byte(environment["STACKKITS_DNS_POLICY"]), environment["STACKKITS_DOMAIN"], "adguardHome.environment")
+	return err == nil && policy == environment["STACKKITS_DNS_POLICY"] && config == environment["STACKKITS_DNS_CONFIG_JSON"]
+}
+
+func materializeAdguardHomeDNSPolicy(unit RenderUnit, settings map[string]json.RawMessage, components []selectedPaaSRuntimeComponent, path string) error {
+	domain, ok := unit.NetworkDomainBase()
+	if !ok {
+		return fail(ErrInvalidPlan, path, "Network requires the existing resolved local zone")
+	}
+	policy, config, err := adguardHomePolicyConfiguration(settings["dns-policy"], domain, path)
+	if err != nil {
+		return err
+	}
+	for index := range components {
+		components[index].Environment = map[string]string{
+			"STACKKITS_DNS_POLICY":      policy,
+			"STACKKITS_DOMAIN":          domain,
+			"STACKKITS_DNS_CONFIG_JSON": config,
+		}
+	}
+	return nil
+}
+
+func verifyAndStripAdguardHomeDNSPolicy(components []selectedPaaSRuntimeComponent, path string) error {
+	if len(components) != 1 || !validAdguardHomeEnvironment(components[0].Environment) {
+		return fail(ErrInvalidPlan, path, "AdguardHome runtime graph differs from the closed contract")
+	}
+	components[0].Environment = nil
+	return nil
+}
 
 func adguardHomePolicyConfiguration(raw []byte, domain, path string) (string, string, error) {
 	var p AdguardHomeDNSPolicy
@@ -139,90 +128,44 @@ func adguardHomePolicyConfiguration(raw []byte, domain, path string) (string, st
 	return string(canonical), string(body), nil
 }
 
-const (
-	adguardHomeWorkloadModuleID   = "stackkits-adguard-home-runtime"
-	adguardHomeWorkloadAPIVersion = "stackkit.workload-bundle/v3"
-)
-
-// adguardHomeWorkload admits the component graph in its materialized form:
-// the DNS policy and the local zone set the environment, the compute profile
-// the resources and the owner settings the LAN listeners.
-func adguardHomeWorkload() governedWorkload {
-	return governedWorkload{
-		kind: "AdguardHomeWorkloadBundle", name: "AdguardHome", slug: "adguard-home", workloadRef: "network",
-		release: adguardHomeRelease, imageRef: adguardHomeImageRef, imageDigest: adguardHomeImageDigest, schema: adguardHomeWorkloadRendererSchema,
-		apiVersion: adguardHomeWorkloadAPIVersion, earlierAPIVersion: "stackkit.workload-bundle/v2",
-		endpoint:    governedWorkloadEndpoint{port: 8080, dataClasses: []string{"personal"}, protocols: []string{"https"}},
-		secretSlots: []string{"owner-password"},
-		inputs:      governedProfileInputs("lan-listener", "dns-policy"),
-		components:  func([]selectedPaaSRuntimeComponent, string) error { return nil },
-		materialize: func(unit RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
-			for index := range bundle.Components {
-				if err := validateDeclaredLANRights(adguardHomeWorkloadModuleID, bundle.Components[index], path+".runtime.components"); err != nil {
-					return err
-				}
-				if err := materializeLANRights(&bundle.Components[index], inputs.settings, path+".inputs"); err != nil {
-					return err
-				}
+// withRetainedAdguardHomeV2 is read-only. Current plans use the module's
+// profiled v3 parser first. Applied v2 bundles stay readable with their exact
+// original allocation and cannot carry a v3 compute profile.
+func withRetainedAdguardHomeV2(base governedWorkload, owner selectedPaaSRuntimeComponent, current func([]byte) (WorkloadBundleDescriptor, error)) func([]byte) (WorkloadBundleDescriptor, error) {
+	retained := base
+	retained.apiVersion, retained.earlierAPIVersion = adguardHomeV2APIVersion, ""
+	retained.rendered = func(bundle *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
+		if len(bundle.ComputeProfile) != 0 {
+			return fail(ErrInvalidPlan, path+".computeProfile", "retained v2 Network bundles cannot carry a v3 profile")
+		}
+		if len(components) != 1 || components[0].ID != owner.ID {
+			return fail(ErrInvalidPlan, path+".components", "unknown retained Network release")
+		}
+		want := selectedPaaSRuntimeLimits{MemoryLimit: "256m", MemoryReservation: "128m"}
+		if components[0].Resources == nil || *components[0].Resources != want {
+			return fail(ErrInvalidPlan, path+".components", "retained Network allocation differs from its frozen v2 recipe")
+		}
+		defaults := *owner.Resources
+		components[0].Resources = &defaults
+		return base.rendered(bundle, components, path)
+	}
+	return func(data []byte) (WorkloadBundleDescriptor, error) {
+		descriptor, err := current(data)
+		if err != nil {
+			if prior, priorErr := retained.parse(data); priorErr == nil {
+				return prior, nil
 			}
-			domain, ok := unit.NetworkDomainBase()
-			if !ok {
-				return fail(ErrInvalidPlan, path, "Network requires the existing resolved local zone")
-			}
-			policy, config, err := adguardHomePolicyConfiguration(inputs.settings["dns-policy"], domain, path)
-			if err != nil {
-				return err
-			}
-			for index := range bundle.Components {
-				bundle.Components[index].Environment = map[string]string{"STACKKITS_DNS_POLICY": policy, "STACKKITS_DOMAIN": domain, "STACKKITS_DNS_CONFIG_JSON": config}
-				limits, _, err := computeProfileLimits(inputs.computeProfile, adguardHomeWorkloadModuleID)
-				if err != nil {
-					return err
-				}
-				bundle.Components[index].Resources = limits
-			}
-			if _, err := validateAdguardHomeRuntimeComponents(bundle.Components, inputs.computeProfile, path+".runtime.components"); err != nil {
-				return err
-			}
-			bundle.ComputeProfile = inputs.computeProfile
-			return nil
-		},
-		rendered: func(bundle *selectedPaaSWorkloadBundle, _ []selectedPaaSRuntimeComponent, path string) error {
-			for index, component := range bundle.Components {
-				if _, _, err := parseLANRights(component, adguardHomeWorkloadModuleID, fmt.Sprintf("%s.components[%d]", path, index)); err != nil {
-					return err
-				}
-			}
-			legacy := bundle.APIVersion == "stackkit.workload-bundle/v2"
-			if legacy && len(bundle.ComputeProfile) != 0 {
-				return fail(ErrInvalidPlan, path+".computeProfile", "retained v2 Network bundles cannot carry a v3 profile")
-			}
-			if !legacy && len(bundle.ComputeProfile) == 0 {
-				return fail(ErrInvalidPlan, path+".computeProfile", "Network allocation requires its selected compiler-bound profile")
-			}
-			if _, err := validateAdguardHomeRuntimeComponents(bundle.Components, bundle.ComputeProfile, path+".components"); err != nil {
-				return err
-			}
-			bundle.ComputeProfile = nil
-			return nil
-		},
-		describe: func(bundle selectedPaaSWorkloadBundle, descriptor *WorkloadBundleDescriptor) {
-			descriptor.OwnerPasswordRef = bundle.SecretRefs["owner-password"]
-			// The closed reader has already validated and canonicalized this policy.
-			// Setup observes this same intent rather than accepting another policy file.
-			_ = json.Unmarshal([]byte(bundle.Components[0].Environment["STACKKITS_DNS_POLICY"]), &descriptor.DNSPolicy)
-			descriptor.LocalDomain = bundle.Components[0].Environment["STACKKITS_DOMAIN"]
-		},
-	}.closed()
+		}
+		return descriptor, err
+	}
 }
 
 type AdguardHomeWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func ParseAdguardHomeWorkloadBundle(data []byte) (WorkloadBundleDescriptor, error) {
-	return adguardHomeWorkload().parse(data)
+	return ParseWorkloadBundleByModule(adguardHomeWorkloadModuleID, data)
 }
 
 func init() {
 	governedCustodyNodeRights[adguardHomeWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{"adguard-home": nil})
-	registerGovernedApplication(adguardHomeWorkload)
 }

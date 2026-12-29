@@ -23,6 +23,10 @@ func WikiMCPInstalled(workspace string) bool {
 	if err != nil || len(projects) != 1 {
 		return false
 	}
+	// An undone Wiki keeps only its Compose file.
+	if _, err := os.Lstat(filepath.Join(projects[0], standaloneComposeEnvFile)); err != nil {
+		return false
+	}
 	image, exists, err := readPersistedEntryImage(projects[0], filepath.Base(projects[0]), "wiki")
 	if err != nil || !exists {
 		return false

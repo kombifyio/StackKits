@@ -5,13 +5,6 @@
   "alternativeRef": "openhands",
   "release": "1.24.0",
   "entryComponent": "openhands",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
-  },
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -22,6 +15,22 @@
     "provided": [],
     "conflicts": [],
     "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "OpenHands",
+    "bundleKind": "OpenHandsWorkloadBundle",
+    "unitRef": "openhands",
+    "templateRef": "builtin://workloads/openhands/bundle/v2.json",
+    "templateVersion": "2.0.0",
+    "routePrivateOnly": true,
+    "forbidAccelerator": true
+  },
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
   },
   "lifecycle": {
     "minFunctionalLevel": "clean",

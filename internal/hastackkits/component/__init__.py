@@ -51,6 +51,7 @@ _SENDERS = ("send_voice_assistant_event", "send_voice_assistant_announcement_awa
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Name this installation, keep the router trusted, and give voice devices an address they reach."""
     websocket_api.async_register_command(hass, _installation)
+    websocket_api.async_register_command(hass, _home_graph_backup)
     await _async_keep_router_trusted(hass, config.get("http"))
     if await hass.async_add_executor_job(_SOCKET.parent.is_dir):
         lan = _Lan()
@@ -69,16 +70,54 @@ async def _installation(hass: HomeAssistant, connection: websocket_api.ActiveCon
     The personal kombify integration computes the same name in home_link.async_installation
     so kombify recognizes one Home Assistant on both routes. Change them only together.
     """
-    value = await instance_id.async_get(hass)
+    name = _installation_name(await instance_id.async_get(hass))
+    if name is None:
+        connection.send_error(msg["id"], "installation_unavailable", "Home Assistant has no valid instance ID")
+        return
+    connection.send_result(msg["id"], {"installation": name})
+
+
+def _installation_name(value: str) -> str | None:
     if (
         not isinstance(value, str)
         or not re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", value)
         or not value.replace("-", "").strip("0")
     ):
-        connection.send_error(msg["id"], "installation_unavailable", "Home Assistant has no valid instance ID")
+        return None
+    return f"home-assistant-{hashlib.sha256(value.encode()).hexdigest()[:32]}"
+
+
+@websocket_api.websocket_command({"type": "stackkits/home_graph_backup", "installation": str, "request": str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _home_graph_backup(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return a receipt for this request only. Keep credentials and the actual archive here."""
+    request = msg.get("request")
+    try:
+        from .backup import BackupPending, async_backup  # noqa: PLC0415
+
+        instance = await instance_id.async_get(hass)
+        name = _installation_name(instance)
+        if (
+            name is None
+            or name != msg.get("installation")
+            or not isinstance(request, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", request)
+        ):
+            raise ValueError
+        try:
+            identifier = await async_backup(hass, instance, request)
+        except BackupPending:
+            connection.send_error(msg["id"], "backup_pending", "Retry this backup request after Home Assistant is ready")
+            return
+        if await instance_id.async_get(hass) != instance:
+            raise ValueError
+    except Exception:  # Archive and integration errors can contain private paths or settings.
+        connection.send_error(msg["id"], "backup_unverified", "A local Home Assistant backup could not be verified")
         return
-    digest = hashlib.sha256(value.encode()).hexdigest()
-    connection.send_result(msg["id"], {"installation": f"home-assistant-{digest[:32]}"})
+    connection.send_result(msg["id"], {"installation": name, "request": request, "backup_id": identifier})
 
 
 async def _async_keep_router_trusted(hass: HomeAssistant, wanted: dict[str, Any] | None) -> None:

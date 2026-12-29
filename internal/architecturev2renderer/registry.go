@@ -580,6 +580,10 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 	if err != nil {
 		return nil, err
 	}
+	unit, settings, err := moduleSettingsUnit(unit)
+	if err != nil {
+		return nil, err
+	}
 	outputs, err := renderer.RenderUnit(ctx, unit)
 	if err != nil {
 		return nil, wrap(ErrRendererFailure, unit.moduleID+"/"+unit.id+"/"+unit.instanceID, "renderer returned an error", err)
@@ -597,7 +601,16 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 		}
 	}
 	if len(memoryLimits) != 0 {
-		if outputs, err = withMemoryLimitOverrides(unit, memoryLimits, outputs); err != nil {
+		if outputs, err = withWorkloadRecord(unit, outputs, "its memory limits", func(bundle *selectedPaaSWorkloadBundle) {
+			bundle.Workload.MemoryLimitOverrides = memoryLimits
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if len(settings) != 0 {
+		if outputs, err = withWorkloadRecord(unit, outputs, "its settings", func(bundle *selectedPaaSWorkloadBundle) {
+			bundle.Workload.Settings = settings
+		}); err != nil {
 			return nil, err
 		}
 	}

@@ -151,6 +151,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				WOODPECKER_MAX_WORKFLOWS: "2"
 				WOODPECKER_SERVER:        "woodpecker-server:9000"
 			}
+			settingVariants: [
+				{settingRef: "parallel-jobs", valueEnvironment: "WOODPECKER_MAX_WORKFLOWS"},
+				{settingRef: "log-level", value: "error", environment: {WOODPECKER_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {WOODPECKER_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {WOODPECKER_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {WOODPECKER_LOG_LEVEL: "debug"}},
+			]
 			secretEnvironment: {
 				WOODPECKER_AGENT_SECRET: "agent-secret"
 			}
@@ -171,16 +178,27 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["woodpecker-server"]
-			settingVariants: [for forge, prefix in {gitea: "WOODPECKER_GITEA", forgejo: "WOODPECKER_FORGEJO"} {
-				settingRef: "forge-type"
-				value:      forge
-				default:    forge == "gitea"
-				environment: (prefix): "true"
-				secretEnvironment: {
-					"\(prefix)_CLIENT": "forge-client"
-					"\(prefix)_SECRET": "forge-secret"
-				}
-			}]
+			settingVariants: [
+				for forge, prefix in {gitea: "WOODPECKER_GITEA", forgejo: "WOODPECKER_FORGEJO"} {
+					settingRef: "forge-type"
+					value:      forge
+					default:    forge == "gitea"
+					environment: (prefix): "true"
+					secretEnvironment: {
+						"\(prefix)_CLIENT": "forge-client"
+						"\(prefix)_SECRET": "forge-secret"
+					}
+				},
+				{settingRef: "max-run-minutes", valueEnvironment: "WOODPECKER_DEFAULT_PIPELINE_TIMEOUT"},
+				{settingRef: "approval-mode", value: "forks", environment: {WOODPECKER_DEFAULT_APPROVAL_MODE: "forks"}},
+				{settingRef: "approval-mode", value: "pull-requests", environment: {WOODPECKER_DEFAULT_APPROVAL_MODE: "pull_requests"}},
+				{settingRef: "approval-mode", value: "all-events", environment: {WOODPECKER_DEFAULT_APPROVAL_MODE: "all_events"}},
+				{settingRef: "session-hours", environment: {WOODPECKER_SESSION_EXPIRES: "{value}h"}},
+				{settingRef: "log-level", value: "error", environment: {WOODPECKER_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {WOODPECKER_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {WOODPECKER_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {WOODPECKER_LOG_LEVEL: "debug"}},
+			]
 			environment: {
 				WOODPECKER_ADMIN:         "owner"
 				WOODPECKER_DB_DATASOURCE: "/var/lib/woodpecker/woodpecker.sqlite"

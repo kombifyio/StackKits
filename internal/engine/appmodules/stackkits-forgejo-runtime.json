@@ -21,6 +21,7 @@
     "unitRef": "forgejo",
     "templateRef": "builtin://workloads/forgejo/bundle/v2.json",
     "templateVersion": "2.0.0",
+    "allowAnyResources": true,
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
@@ -30,8 +31,7 @@
       "https"
     ],
     "schemaBoundary": "provider-lifecycle:not-owned|components:forgejo|secret-material:not-included|companions:dev-ci/forgejo-runner",
-    "schemaFormat": "workload-bundle/v2",
-    "allowAnyResources": true
+    "schemaFormat": "workload-bundle/v2"
   },
   "delivery": {
     "contract": "opentofu-stage1",
@@ -48,7 +48,126 @@
       "forgejo-owner-login"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "instance-name",
+      "type": "string",
+      "required": false,
+      "default": "Forgejo: Beyond coding. We forge.",
+      "help": "The name people see at the top of the page and in the browser tab.",
+      "label": "Name of the app",
+      "maxLength": 60
+    },
+    {
+      "id": "default-theme",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "enumLabels": {
+        "auto": "Follow the device",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "help": "The look people see until they choose their own.",
+      "label": "Default look"
+    },
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 50,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2048,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "attachment-size",
+      "type": "integer",
+      "required": false,
+      "default": 2048,
+      "help": "Files that people attach to issues and releases may be this large.",
+      "label": "Largest attachment",
+      "max": 8192,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 31,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "default-branch",
+      "type": "string",
+      "required": false,
+      "default": "main",
+      "help": "New repositories start with this branch.",
+      "label": "Name of the first branch",
+      "maxLength": 100,
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._/-]*"
+    },
+    {
+      "id": "mirror-interval-hours",
+      "type": "integer",
+      "required": false,
+      "default": 8,
+      "help": "Copies of outside repositories are refreshed this often.",
+      "label": "Update mirrors every",
+      "max": 168,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "open-signups",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "help": "Anyone who can open the app can create an account, so turn this on only while you are adding people.",
+      "label": "Let people create their own account",
+      "widens": "self-signup"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "route": {
     "serviceRef": "dev",
     "targetPort": 3000,
@@ -97,6 +216,101 @@
         "/bin/sh",
         "-ec",
         "forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "instance-name",
+          "valueEnvironment": "FORGEJO____APP_NAME"
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "auto",
+          "environment": {
+            "FORGEJO__ui__DEFAULT_THEME": "forgejo-auto"
+          }
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "light",
+          "environment": {
+            "FORGEJO__ui__DEFAULT_THEME": "forgejo-light"
+          }
+        },
+        {
+          "settingRef": "default-theme",
+          "value": "dark",
+          "environment": {
+            "FORGEJO__ui__DEFAULT_THEME": "forgejo-dark"
+          }
+        },
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "FORGEJO__time__DEFAULT_UI_LOCATION"
+        },
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "FORGEJO__repository_0X2E_upload__FILE_MAX_SIZE"
+        },
+        {
+          "settingRef": "attachment-size",
+          "valueEnvironment": "FORGEJO__attachment__MAX_SIZE"
+        },
+        {
+          "settingRef": "session-days",
+          "valueEnvironment": "FORGEJO__security__LOGIN_REMEMBER_DAYS"
+        },
+        {
+          "settingRef": "default-branch",
+          "valueEnvironment": "FORGEJO__repository__DEFAULT_BRANCH"
+        },
+        {
+          "settingRef": "mirror-interval-hours",
+          "environment": {
+            "FORGEJO__mirror__DEFAULT_INTERVAL": "{value}h"
+          }
+        },
+        {
+          "settingRef": "open-signups",
+          "value": "true",
+          "environment": {
+            "FORGEJO__service__DISABLE_REGISTRATION": "false"
+          }
+        },
+        {
+          "settingRef": "open-signups",
+          "value": "false",
+          "environment": {
+            "FORGEJO__service__DISABLE_REGISTRATION": "true"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "FORGEJO__log__LEVEL": "Error"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "FORGEJO__log__LEVEL": "Warn"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "FORGEJO__log__LEVEL": "Info"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "FORGEJO__log__LEVEL": "Debug"
+          }
+        }
       ],
       "dependsOn": [],
       "environment": {

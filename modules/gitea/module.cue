@@ -135,6 +135,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["gitea-owner-login"]
 	}
+	settings: foundation.GiteaAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -188,6 +189,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				GITEA__service__DISABLE_REGISTRATION: "true"
 				GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
 			}
+			settingVariants: [
+				{settingRef: "instance-name", valueEnvironment: "GITEA____APP_NAME"},
+				{settingRef: "default-theme", value: "auto", environment: {GITEA__ui__DEFAULT_THEME: "gitea-auto"}},
+				{settingRef: "default-theme", value: "light", environment: {GITEA__ui__DEFAULT_THEME: "gitea-light"}},
+				{settingRef: "default-theme", value: "dark", environment: {GITEA__ui__DEFAULT_THEME: "gitea-dark"}},
+				{settingRef: "time-zone", valueEnvironment: "GITEA__time__DEFAULT_UI_LOCATION"},
+				{settingRef: "max-upload-size", valueEnvironment: "GITEA__repository_0X2E_upload__FILE_MAX_SIZE"},
+				{settingRef: "attachment-size", valueEnvironment: "GITEA__attachment__MAX_SIZE"},
+				{settingRef: "session-days", valueEnvironment: "GITEA__security__LOGIN_REMEMBER_DAYS"},
+				{settingRef: "default-branch", valueEnvironment: "GITEA__repository__DEFAULT_BRANCH"},
+				{settingRef: "mirror-interval-hours", environment: {GITEA__mirror__DEFAULT_INTERVAL: "{value}h"}},
+				{settingRef: "open-signups", value: "true", environment: {GITEA__service__DISABLE_REGISTRATION: "false"}},
+				{settingRef: "open-signups", value: "false", environment: {GITEA__service__DISABLE_REGISTRATION: "true"}},
+				{settingRef: "log-level", value: "error", environment: {GITEA__log__LEVEL: "Error"}},
+				{settingRef: "log-level", value: "warning", environment: {GITEA__log__LEVEL: "Warn"}},
+				{settingRef: "log-level", value: "info", environment: {GITEA__log__LEVEL: "Info"}},
+				{settingRef: "log-level", value: "debug", environment: {GITEA__log__LEVEL: "Debug"}},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/var/lib/gitea", class: "persistent", backup: true},

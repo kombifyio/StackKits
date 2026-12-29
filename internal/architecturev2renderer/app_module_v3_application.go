@@ -119,16 +119,21 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		}
 	}
 
-	// Encoded files need the specialized host-side binding. Never reduce
+	// Encoded files need a governed reference-file binding. Never reduce
 	// them to plain files or drop them from the expected component graph.
 	for _, component := range module.Components {
 		for _, file := range component.SecretFiles {
-			if file.Encoding != "" {
+			if file.Encoding == "" {
+				continue
+			}
+			ref, ok := GovernedWorkloadSecretReferenceFile(module.ModuleRef, component.ID, file.PathEnvironment)
+			if file.Encoding != "bcrypt-base64" || !ok || !ref.BcryptBase64 || ref.Target != file.Target || ref.UID != file.UID || ref.GID != file.GID {
 				return Application{}, fail(ErrInvalidPlan, "appModuleV3."+module.ModuleRef+".components."+component.ID+".secretFiles", "unsupported secret file encoding %q", file.Encoding)
 			}
 		}
 	}
-	expectedComponents, hasMediaLibrary, lanSettings := appModuleV3ExpectedComponents(module)
+	expectedComponents, hasMediaLibrary, networkSettings := appModuleV3ExpectedComponents(module)
+	profiled := catalog.SchemaFormat == profileBundleFormat
 	// The input graph must omit a renderer-owned command, even when a plan
 	// supplies exactly the same bytes. Capture the module's private copy.
 	var startup []string
@@ -212,10 +217,18 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 			if webPort := entryComp.Environment["FTLCONF_webserver_port"]; webPort != "" {
 				descriptor.WebPort = webPort
 			}
-			for _, listener := range entryComp.LANListeners {
-				descriptor.LANListeners = append(descriptor.LANListeners, ApplicationDeliveryLANListener{
-					Port: listener.Port, Protocol: listener.Protocol,
-				})
+			// The existing Mosquitto and AdGuard Home wire contracts expose
+			// listeners only on the delivery descriptor.
+			if module.ModuleRef != mosquittoWorkloadModuleID && module.ModuleRef != adguardHomeWorkloadModuleID {
+				for _, listener := range entryComp.LANListeners {
+					descriptor.LANListeners = append(descriptor.LANListeners, ApplicationDeliveryLANListener{
+						Port: listener.Port, Protocol: listener.Protocol,
+					})
+				}
+			}
+			if module.ModuleRef == adguardHomeWorkloadModuleID {
+				_ = json.Unmarshal([]byte(entryComp.Environment["STACKKITS_DNS_POLICY"]), &descriptor.DNSPolicy)
+				descriptor.LocalDomain = entryComp.Environment["STACKKITS_DOMAIN"]
 			}
 		}
 		if module.ModuleRef == immichWorkloadModuleID || module.ModuleRef == immichLiteWorkloadModuleID {
@@ -231,6 +244,9 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		}
 	}
 
+	if catalog.SchemaFormat != "" {
+		w.apiVersion = "stackkit." + catalog.SchemaFormat
+	}
 	w = w.closed()
 	if hasMediaLibrary {
 		w = w.withMediaLibrary()
@@ -241,10 +257,19 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 	prevMaterialize := w.materialize
 	prevRendered := w.rendered
 
-	if len(wiring) > 0 {
-		w.inputs = governedCompanionInputs(lanSettings...)
-	} else if len(lanSettings) > 0 {
-		w.inputs = governedSettingInputs(lanSettings...)
+	if module.ModuleRef == adguardHomeWorkloadModuleID && !slices.Contains(networkSettings, "dns-policy") {
+		networkSettings = append(networkSettings, "dns-policy")
+		sort.Strings(networkSettings)
+	}
+	if profiled {
+		if len(wiring) > 0 || hasMediaLibrary {
+			return Application{}, fail(ErrInvalidPlan, "appModuleV3."+module.ModuleRef, "compute profile inputs cannot replace companion or media inputs")
+		}
+		w.inputs = governedProfileInputs(networkSettings...)
+	} else if len(wiring) > 0 {
+		w.inputs = governedCompanionInputs(networkSettings...)
+	} else if len(networkSettings) > 0 {
+		w.inputs = governedSettingInputs(networkSettings...)
 	}
 	if catalog.ForbidAccelerator {
 		w.inputs = governedInputsWithoutAccelerator(name+" admits no accelerator profile", w.inputs)
@@ -268,8 +293,11 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 				return fail(ErrInvalidPlan, path+".inputs", "%s OIDC requires a declared HTTPS delivery route; initialize the selected kit with its application routes", name)
 			}
 		}
-		if len(lanSettings) > 0 {
+		if len(networkSettings) > 0 {
 			for index := range bundle.Components {
+				if err := materializeAppModulePeers(module, &bundle.Components[index], inputs.settings, path+".inputs"); err != nil {
+					return err
+				}
 				if len(bundle.Components[index].LANListeners) == 0 {
 					continue
 				}
@@ -298,6 +326,11 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 				return err
 			}
 		}
+		if module.ModuleRef == adguardHomeWorkloadModuleID {
+			if err := materializeAdguardHomeDNSPolicy(unit, inputs.settings, bundle.Components, path); err != nil {
+				return err
+			}
+		}
 		if module.ModuleRef == immichWorkloadModuleID || module.ModuleRef == immichLiteWorkloadModuleID {
 			slices.SortStableFunc(bundle.Components, func(a, b selectedPaaSRuntimeComponent) int {
 				return strings.Compare(a.ID, b.ID)
@@ -322,10 +355,22 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 				return err
 			}
 		}
-		if len(lanSettings) > 0 {
+		if module.ModuleRef == adguardHomeWorkloadModuleID {
+			if err := verifyAndStripAdguardHomeDNSPolicy(components, path+".components"); err != nil {
+				return err
+			}
+		}
+		if len(networkSettings) > 0 {
+			choices := make(map[string]bool)
 			for index := range components {
 				expectedIdx := slices.IndexFunc(expectedComponents, func(c selectedPaaSRuntimeComponent) bool { return c.ID == components[index].ID })
-				if expectedIdx >= 0 && len(expectedComponents[expectedIdx].LANListeners) > 0 && len(components[index].LANListeners) == 0 {
+				if expectedIdx < 0 {
+					return fail(ErrInvalidPlan, path+".components", "unknown component %q", components[index].ID)
+				}
+				if err := restoreAppModulePeers(module.Components[expectedIdx], &components[index], expectedComponents[expectedIdx], choices, path+".components"); err != nil {
+					return err
+				}
+				if len(expectedComponents[expectedIdx].LANListeners) > 0 && len(components[index].LANListeners) == 0 {
 					components[index].LANListeners = slices.Clone(expectedComponents[expectedIdx].LANListeners)
 				}
 			}
@@ -346,6 +391,13 @@ func AppModuleV3Application(module engine.AppModuleV3) (Application, error) {
 		return nil
 	}
 
+	if module.ModuleRef == adguardHomeWorkloadModuleID && !slices.Contains(networkSettings, "dns-policy") {
+		networkSettings = append(networkSettings, "dns-policy")
+		sort.Strings(networkSettings)
+	}
+	if profiled {
+		return profiledAppModuleApplication(w, module, expectedComponents)
+	}
 	return governedApplication(w), nil
 }
 
@@ -431,8 +483,8 @@ func appModuleV3RouteRule(name string, catalog engine.AppModuleV3CatalogMeta, en
 }
 
 func appModuleV3RendererSchema(module engine.AppModuleV3, entry engine.AppModuleV3Component, files []selectedPaaSConfigFile, kind string, catalog engine.AppModuleV3CatalogMeta) string {
-	if catalog.SchemaFormat == "workload-bundle/v2" {
-		return "stackkit.workload-bundle/v2|" + kind + "|application-adapter|route:" + applicationDeliveryRouteValueType + "|" + catalog.SchemaBoundary
+	if catalog.SchemaFormat != "" {
+		return "stackkit." + catalog.SchemaFormat + "|" + kind + "|application-adapter|route:" + applicationDeliveryRouteValueType + "|" + catalog.SchemaBoundary
 	}
 	schema := "stackkit.app-module/v3|" + module.ModuleRef + "|" + module.WorkloadRef + "|" + module.AlternativeRef + "|" + module.Release + "|" + entry.Image.Digest
 	if len(files) > 0 {
@@ -460,7 +512,7 @@ func standardAppModuleComponent(moduleRef, componentID string) (engine.AppModule
 	return engine.AppModuleV3Component{}, true
 }
 
-func appModuleV3ExpectedComponents(module engine.AppModuleV3) (components []selectedPaaSRuntimeComponent, hasMediaLibrary bool, lanSettings []string) {
+func appModuleV3ExpectedComponents(module engine.AppModuleV3) (components []selectedPaaSRuntimeComponent, hasMediaLibrary bool, networkSettings []string) {
 	components = make([]selectedPaaSRuntimeComponent, 0, len(module.Components))
 	settingSet := map[string]struct{}{}
 	for _, c := range module.Components {
@@ -503,6 +555,9 @@ func appModuleV3ExpectedComponents(module engine.AppModuleV3) (components []sele
 			comp.HostKernelCapabilities = slices.Clone(c.Traits.HostKernelCapabilities)
 		}
 		for _, peer := range c.Traits.PeerNetworks {
+			if peer.SettingRef != "" {
+				settingSet[peer.SettingRef] = struct{}{}
+			}
 			comp.PeerNetworks = append(comp.PeerNetworks, selectedPaaSPeerNetwork{
 				WorkloadRef: peer.WorkloadRef,
 				NetworkRef:  peer.NetworkRef,
@@ -539,6 +594,13 @@ func appModuleV3ExpectedComponents(module engine.AppModuleV3) (components []sele
 			comp.Volumes = append(comp.Volumes, v)
 		}
 		for _, sf := range c.SecretFiles {
+			if sf.Encoding == "bcrypt-base64" {
+				if comp.SecretEnvironment == nil {
+					comp.SecretEnvironment = map[string]string{}
+				}
+				comp.SecretEnvironment[sf.PathEnvironment] = sf.Slot
+				continue
+			}
 			comp.SecretFiles = append(comp.SecretFiles, selectedPaaSSecretFile{
 				Slot:            sf.Slot,
 				Target:          sf.Target,
@@ -564,10 +626,10 @@ func appModuleV3ExpectedComponents(module engine.AppModuleV3) (components []sele
 		components = append(components, comp)
 	}
 	for setting := range settingSet {
-		lanSettings = append(lanSettings, setting)
+		networkSettings = append(networkSettings, setting)
 	}
-	sort.Strings(lanSettings)
-	return components, hasMediaLibrary, lanSettings
+	sort.Strings(networkSettings)
+	return components, hasMediaLibrary, networkSettings
 }
 
 func validateAppModuleV3ComponentGraph(

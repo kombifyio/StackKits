@@ -333,6 +333,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowAnyResources: true
 	}
 	delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.NextcloudAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "on-demand"
@@ -387,6 +388,20 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				REDIS_HOST:           "nextcloud-valkey"
 				TRUSTED_PROXIES:      "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
 			}
+			settingVariants: [
+				{settingRef: "language", valueEnvironment: "NC_default_language"},
+				{settingRef: "phone-region", valueEnvironment: "NC_default_phone_region"},
+				{settingRef: "time-zone", valueEnvironment: "NC_default_timezone"},
+				{settingRef: "trash-days", environment: {NC_trashbin_retention_obligation: "auto, {value}"}},
+				{settingRef: "max-upload-size", environment: {PHP_UPLOAD_LIMIT: "{value}M"}},
+				{settingRef: "max-upload-size", valueEnvironment: "APACHE_BODY_LIMIT", factor: 1048576},
+				{settingRef: "session-days", valueEnvironment: "NC_remember_login_cookie_lifetime", factor: 86400},
+				{settingRef: "script-memory", environment: {PHP_MEMORY_LIMIT: "{value}M"}},
+				{settingRef: "log-level", value: "error", environment: {NC_loglevel: "3"}},
+				{settingRef: "log-level", value: "warning", environment: {NC_loglevel: "2"}},
+				{settingRef: "log-level", value: "info", environment: {NC_loglevel: "1"}},
+				{settingRef: "log-level", value: "debug", environment: {NC_loglevel: "0"}},
+			]
 			secretEnvironment: {
 				NEXTCLOUD_ADMIN_PASSWORD: "owner-password"
 				POSTGRES_PASSWORD:        "database-password"

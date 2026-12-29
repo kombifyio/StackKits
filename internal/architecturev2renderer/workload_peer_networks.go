@@ -10,11 +10,8 @@ var governedPeerNetworks = map[string]struct {
 	component string
 	networks  []selectedPaaSPeerNetwork
 }{
-	mosquittoWorkloadModuleID: {component: "mosquitto", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "smart-home", NetworkRef: "home-assistant-internal"}}},
 	// ComfyUI joins the private AI network so Open WebUI reaches it.
 	comfyUIWorkloadModuleID: {component: "comfyui", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
-	// OpenHands joins the private AI network to reach Ollama.
-	openHandsWorkloadModuleID: {component: "openhands", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
 	// Paperclip joins the private AI network to reach Hermes (hermes_gateway) and Ollama.
 	paperclipWorkloadModuleID: {component: "paperclip", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
 	// Only the SpeechKit server joins the private AI network (Ollama for
@@ -32,13 +29,7 @@ func validatePeerNetworks(moduleRef string, component selectedPaaSRuntimeCompone
 	rights, ok := governedPeerNetworks[moduleRef]
 	admitted := ok && rights.component == component.ID && slices.Equal(component.PeerNetworks, rights.networks)
 	if standard {
-		admitted = len(component.PeerNetworks) == len(declared.Traits.PeerNetworks)
-		for index, peer := range declared.Traits.PeerNetworks {
-			if !admitted || component.PeerNetworks[index] != (selectedPaaSPeerNetwork{WorkloadRef: peer.WorkloadRef, NetworkRef: peer.NetworkRef}) {
-				admitted = false
-				break
-			}
-		}
+		admitted = matchesAppModulePeers(declared, component.PeerNetworks, make(map[string]bool))
 	}
 	if !admitted {
 		return fail(ErrInvalidPlan, path+".peerNetworks", "peer networks are admitted only for their governed add-on component")

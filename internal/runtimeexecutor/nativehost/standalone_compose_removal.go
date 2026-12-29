@@ -132,7 +132,9 @@ func (r standaloneComposeRemover) remove(
 	if err != nil {
 		return workloadremoval.Result{}, err
 	}
-	project, err := r.ops.prepare(ctx, deployment)
+	project, err := r.ops.prepareWithOptions(ctx, deployment, composePreparation{
+		ensureIdentity: true, includePullCustody: true, removing: true,
+	})
 	if err != nil {
 		return workloadremoval.Result{}, err
 	}
@@ -206,7 +208,7 @@ func (r standaloneComposeRemover) remove(
 	if err := r.requireFresh(ctx, request); err != nil {
 		return workloadremoval.Result{}, err
 	}
-	return workloadremoval.NewResult(request, time.Now().UTC(), workloadremoval.Outcome{
+	result, err = workloadremoval.NewResult(request, time.Now().UTC(), workloadremoval.Outcome{
 		RequirementID:     target.RequirementID,
 		WorkloadRef:       request.WorkloadRef,
 		InstanceRef:       target.InstanceRef,
@@ -218,6 +220,16 @@ func (r standaloneComposeRemover) remove(
 		ObservationRef:    "removal-observation://standalone-compose/" + request.WorkloadRef + "/" + target.InstanceRef,
 		ObservationDigest: "sha256:" + hex.EncodeToString(sum[:]),
 	})
+	if err != nil {
+		return workloadremoval.Result{}, err
+	}
+	// Preparation and refused removals must leave a live target alone.
+	// Only the confirmed, final absence permits retiring its credential.
+	if attempted, err := r.ops.revokeRemovedNotify(project); err != nil {
+		progressed = progressed || attempted
+		return workloadremoval.Result{}, fmt.Errorf("revoke removed Smart Home notification credential: %w", err)
+	}
+	return result, nil
 }
 
 func (r standaloneComposeRemover) requireFresh(ctx context.Context, request workloadremoval.Request) error {

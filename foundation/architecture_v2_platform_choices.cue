@@ -16,6 +16,12 @@ SingleServiceApplications: {
 		environment: {}
 		setupSpec:   {mode: "on-demand", owner: "module", actionRefs: ["dokuwiki-owner-bootstrap"]}
 		cloudSite:   true
+		settings: DokuWikiAppSettings.fields
+		settingVariants: [
+			{settingRef: "time-zone", valueEnvironment: "PHP_TIMEZONE"},
+			{settingRef: "max-upload-size", environment: {PHP_UPLOADLIMIT: "{value}M"}},
+			{settingRef: "script-memory", environment: {PHP_MEMORYLIMIT: "{value}M"}},
+		]
 	}
 	pihole: {
 		workload:    "network"
@@ -30,7 +36,6 @@ SingleServiceApplications: {
 		persist:     [{id: "config", target: "/etc/pihole"}]
 		sites:       ["home"]
 		privilege:   "admin"
-		settings:    ["lan-listener"]
 		slots:       ["owner-password"]
 		setupSpec:   {mode: "on-demand", owner: "module", actionRefs: ["pihole-filter-lists-check"]}
 		environment: {
@@ -44,5 +49,15 @@ SingleServiceApplications: {
 			FTLCONF_ntp_sync_active:    "false"
 			FTLCONF_webserver_port:     "8080"
 		}
+		settings: PiHoleAppSettings.fields
+		settingVariants: [
+			{settingRef: "query-log", valueEnvironment: "FTLCONF_dns_queryLogging"},
+			{settingRef: "query-history-days", valueEnvironment: "FTLCONF_database_maxDBdays"},
+			{settingRef: "default-theme", value: "auto", environment: {FTLCONF_webserver_interface_theme: "default-auto"}},
+			{settingRef: "default-theme", value: "light", environment: {FTLCONF_webserver_interface_theme: "default-light"}},
+			{settingRef: "default-theme", value: "dark", environment: {FTLCONF_webserver_interface_theme: "default-dark"}},
+			{settingRef: "default-theme", value: "high-contrast", environment: {FTLCONF_webserver_interface_theme: "high-contrast"}},
+			{settingRef: "session-minutes", valueEnvironment: "FTLCONF_webserver_session_timeout", factor: 60},
+		]
 	}
 }

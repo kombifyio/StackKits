@@ -20,7 +20,87 @@
       "papra-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "disable-registration",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Disable new account registration",
+      "help": "Nobody can create another account; turn this on once everyone in your home has one."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 25,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2000,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "trash-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "Deleted items can be restored for this long, then they are gone for good.",
+      "label": "Empty the trash after",
+      "max": 3650,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "read-text",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Read text in documents",
+      "help": "You find a document by its content only while this is on."
+    },
+    {
+      "id": "ocr-languages",
+      "type": "enum",
+      "required": false,
+      "default": "eng",
+      "enumValues": [
+        "eng",
+        "deu",
+        "fra",
+        "spa",
+        "ita",
+        "deu+eng",
+        "fra+eng",
+        "spa+eng",
+        "ita+eng"
+      ],
+      "enumLabels": {
+        "eng": "English",
+        "deu": "Deutsch",
+        "fra": "Français",
+        "spa": "Español",
+        "ita": "Italiano",
+        "deu+eng": "Deutsch + English",
+        "fra+eng": "Français + English",
+        "spa+eng": "Español + English",
+        "ita+eng": "Italiano + English"
+      },
+      "help": "Text recognition reads these languages; the choice applies to new documents.",
+      "label": "Languages in your documents"
+    },
+    {
+      "id": "invitation-days",
+      "type": "integer",
+      "required": false,
+      "default": 7,
+      "help": "An invitation nobody uses stops working after this time.",
+      "label": "Invitations stay valid for",
+      "max": 90,
+      "min": 1,
+      "unit": "days"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -95,6 +175,102 @@
         "ref": "ghcr.io/papra-hq/papra:26.7.1-rootless",
         "digest": "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19"
       },
+      "settingVariants": [
+        {
+          "settingRef": "disable-registration",
+          "value": "true",
+          "environment": {
+            "AUTH_IS_REGISTRATION_ENABLED": "false"
+          }
+        },
+        {
+          "settingRef": "disable-registration",
+          "value": "false",
+          "environment": {
+            "AUTH_IS_REGISTRATION_ENABLED": "true"
+          }
+        },
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "DOCUMENT_STORAGE_MAX_UPLOAD_SIZE",
+          "factor": 1048576
+        },
+        {
+          "settingRef": "trash-days",
+          "valueEnvironment": "DOCUMENTS_DELETED_DOCUMENTS_RETENTION_DAYS"
+        },
+        {
+          "settingRef": "read-text",
+          "valueEnvironment": "DOCUMENTS_CONTENT_EXTRACTION_ENABLED"
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "eng",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "eng"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "deu",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "deu"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "fra",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "fra"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "spa",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "spa"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "ita",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "ita"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "deu+eng",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "deu,eng"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "fra+eng",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "fra,eng"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "spa+eng",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "spa,eng"
+          }
+        },
+        {
+          "settingRef": "ocr-languages",
+          "value": "ita+eng",
+          "environment": {
+            "DOCUMENTS_OCR_LANGUAGES": "ita,eng"
+          }
+        },
+        {
+          "settingRef": "invitation-days",
+          "valueEnvironment": "ORGANIZATION_INVITATION_EXPIRATION_DELAY_DAYS"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "AUTH_FIRST_USER_AS_ADMIN": "true",

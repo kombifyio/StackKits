@@ -6,15 +6,14 @@
 // manifest, in <workspace>/.stackkit/kombify-notify/:
 //
 //   - token holds the bearer secret that Home Assistant presents to the local
-//     Homelab agent. It is created once and never rotated by a re-apply.
+//     Homelab agent. Apply replaces a pre-isolation token once and then keeps it.
 //   - listen holds the single host:port the agent must bind. It is the
 //     gateway address of the Docker network Home Assistant is attached to, so
 //     the container can reach it and nothing else can.
 //
-// Both files are written by StackKits and only read by the agent. The token
-// reaches Home Assistant only through the owner-only secrets file that Apply
-// bind-mounts; it never appears in a plan, receipt, state file, log, command
-// line or generated configuration.
+// StackKits writes both files. The agent observes changes and rebinds.
+// Home Assistant receives its header as an owner-only file outside /config.
+// No plan, receipt, state file, log or command line carries it.
 package kombifynotify
 
 import (
@@ -25,8 +24,6 @@ import (
 	"io"
 	"io/fs"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -42,7 +39,9 @@ const (
 	TokenFile  = "token"
 	ListenFile = "listen"
 
-	tokenBytes = 32
+	// Unmarked values may still be in the native backups of earlier homes.
+	tokenPrefix = "v2."
+	tokenBytes  = 32
 	// tokenLength is the unpadded base64url length of tokenBytes.
 	tokenLength = 43
 )
@@ -50,6 +49,8 @@ const (
 // ErrCustodyMissing means the owner enabled the integration but Apply has not
 // created its token yet. Inspection never creates it.
 var ErrCustodyMissing = errors.New("kombify notify token custody is missing")
+
+var errExposed = errors.New("kombify notify credential is not owner-only; apply Smart Home to replace it")
 
 func tokenRelPath() string  { return DirectoryRelPath + "/" + TokenFile }
 func listenRelPath() string { return DirectoryRelPath + "/" + ListenFile }
@@ -72,20 +73,36 @@ func ValidateGateway(gateway netip.Addr) error {
 	return nil
 }
 
-// Ensure creates the token when absent, never replaces an existing one, and
-// publishes the listen address. It returns the token for the caller's
-// owner-only secrets file.
+// Ensure creates the credential at first Apply. The first Apply after
+// moving the header out of /config also invalidates the previous credential.
+// The listener watches its existing file and reloads the new value.
 func Ensure(workspace string, gateway netip.Addr) (string, error) {
 	listen, err := ListenAddress(gateway)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Join(workspace, filepath.FromSlash(DirectoryRelPath)), 0o700); err != nil {
-		return "", fmt.Errorf("create kombify notify custody directory: %w", err)
+	return update(workspace, listen, "")
+}
+
+// Disable revokes the listener credential on a Smart Home Apply without
+// notifications. In particular, copies in older archives must stop working
+// even in homes that left notifications off during the upgrade.
+func Disable(workspace string) error {
+	_, err := update(workspace, "", "")
+	return err
+}
+
+// RevokeRemoved disables the listener only for the credential mounted
+// in the workload just observed absent. A later Apply owns its replacement.
+func RevokeRemoved(workspace string, header []byte) error {
+	if len(header) == 0 {
+		return errors.New("missing Smart Home notification header for removal")
 	}
-	if err := os.Chmod(filepath.Join(workspace, filepath.FromSlash(DirectoryRelPath)), 0o700); err != nil {
-		return "", fmt.Errorf("restrict kombify notify custody directory: %w", err)
-	}
+	_, err := update(workspace, "", string(header))
+	return err
+}
+
+func update(workspace, listen, removedHeader string) (string, error) {
 	root, err := confinedfs.Open(workspace)
 	if err != nil {
 		return "", err
@@ -95,9 +112,64 @@ func Ensure(workspace string, gateway netip.Addr) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if listen == "" {
+		if _, err := view.Lstat(DirectoryRelPath); errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	tx, err := root.BeginTransaction()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Close() }()
+	if listen != "" {
+		if err := tx.MkdirAll(DirectoryRelPath, 0o700); err != nil {
+			return "", fmt.Errorf("create kombify notify custody directory: %w", err)
+		}
+	}
+	lock, err := tx.TryAcquireOutputLock(DirectoryRelPath)
+	if err != nil {
+		return "", fmt.Errorf("lock kombify notify custody: %w", err)
+	}
+	defer func() { _ = lock.Release() }()
+	if listen == "" {
+		if removedHeader != "" {
+			current, err := readToken(view)
+			if err != nil && !errors.Is(err, ErrCustodyMissing) {
+				return "", err
+			}
+			if err == nil && HomeAssistantAuthorizationYAML(current) != removedHeader {
+				return "", errors.New("Smart Home notification credential changed during removal")
+			}
+		}
+		// The listener stops on a missing credential. Remove it first and
+		// leave unrelated entries, including the owner's files, alone.
+		for _, path := range []string{tokenRelPath(), listenRelPath()} {
+			info, err := view.Lstat(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			if err := tx.RemoveRegularFile(path, info); err != nil {
+				return "", fmt.Errorf("revoke kombify notify: %w", err)
+			}
+		}
+		return "", root.VerifyPathIdentity()
+	}
+	info, err := view.Lstat(DirectoryRelPath)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
+		return "", errors.New("restrict the kombify notify custody directory to the owner (0700) and apply Smart Home again")
+	}
 	token, err := readToken(view)
-	if errors.Is(err, ErrCustodyMissing) {
-		token, err = createToken(view)
+	if errors.Is(err, ErrCustodyMissing) || errors.Is(err, errExposed) || (err == nil && !strings.HasPrefix(token, tokenPrefix)) {
+		token, err = issueToken(view)
 	}
 	if err != nil {
 		return "", err
@@ -122,23 +194,15 @@ func Load(workspace string) (string, error) {
 	return readToken(view)
 }
 
-func createToken(view confinedfs.View) (string, error) {
+func issueToken(view confinedfs.View) (string, error) {
 	raw := make([]byte, tokenBytes)
 	if _, err := io.ReadFull(rand.Reader, raw); err != nil {
 		return "", fmt.Errorf("generate kombify notify token: %w", err)
 	}
-	token := base64.RawURLEncoding.EncodeToString(raw)
+	token := tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	clear(raw)
-	result, err := view.WriteAtomic0600NoReplace(tokenRelPath(), []byte(token+"\n"))
-	if err != nil {
-		// A concurrent Apply may have published first; its token wins.
-		if errors.Is(err, fs.ErrExist) {
-			return readToken(view)
-		}
+	if err := writeInstalled(view, tokenRelPath(), []byte(token+"\n")); err != nil {
 		return "", fmt.Errorf("persist kombify notify token: %w", err)
-	}
-	if !result.Installed || !result.FileSynced {
-		return "", errors.New("kombify notify token was not durably installed")
 	}
 	return token, nil
 }
@@ -156,26 +220,24 @@ func readToken(view confinedfs.View) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("inspect kombify notify token: %w", err)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		// Tighten, never loosen: the token is a bearer secret.
-		if err := file.Chmod(0o600); err != nil {
-			return "", fmt.Errorf("restrict kombify notify token: %w", err)
-		}
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, 256))
+	raw, err := io.ReadAll(io.LimitReader(file, 257))
 	if err != nil {
 		return "", fmt.Errorf("read kombify notify token: %w", err)
 	}
 	token := strings.TrimSpace(string(raw))
-	if !validToken(token) {
+	if len(raw) > 256 || !validToken(token) {
 		// An unreadable value is never replaced silently: the owner decides
 		// whether to delete it and let Apply issue a new one.
 		return "", errors.New("kombify notify token is malformed; remove the file to issue a new one on the next Apply")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return "", errExposed
 	}
 	return token, nil
 }
 
 func validToken(token string) bool {
+	token = strings.TrimPrefix(token, tokenPrefix)
 	if len(token) != tokenLength {
 		return false
 	}

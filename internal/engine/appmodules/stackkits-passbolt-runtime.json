@@ -21,6 +21,7 @@
     "unitRef": "passbolt",
     "templateRef": "builtin://workloads/passbolt/bundle/v2.json",
     "templateVersion": "2.0.0",
+    "allowAnyResources": true,
     "dataBinding": "workload",
     "dataClasses": [
       "secret"
@@ -30,8 +31,7 @@
     ],
     "routeRequired": true,
     "schemaBoundary": "provider-lifecycle:not-owned|components:passbolt,mariadb|health:http-status-8080|secret-material:not-included",
-    "schemaFormat": "workload-bundle/v2",
-    "allowAnyResources": true
+    "schemaFormat": "workload-bundle/v2"
   },
   "delivery": {
     "contract": "opentofu-stage1",
@@ -45,7 +45,48 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "invitation-days",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "An invitation nobody uses stops working after this time.",
+      "label": "Invitations stay valid for",
+      "max": 90,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "recovery-days",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "An account recovery nobody finishes stops working after this time.",
+      "label": "Recovery links stay valid for",
+      "max": 90,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "second-factor-tries",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "help": "After this many wrong codes people have to sign in again.",
+      "label": "Tries for the second factor",
+      "max": 20,
+      "min": 2
+    }
+  ],
   "route": {
     "serviceRef": "vault",
     "targetPort": 8080,
@@ -109,6 +150,28 @@
         "passbolt-mariadb:3306",
         "--",
         "/docker-entrypoint.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "APP_DEFAULT_TIMEZONE"
+        },
+        {
+          "settingRef": "invitation-days",
+          "environment": {
+            "PASSBOLT_AUTH_REGISTER_TOKEN_EXPIRY": "{value} days"
+          }
+        },
+        {
+          "settingRef": "recovery-days",
+          "environment": {
+            "PASSBOLT_AUTH_RECOVER_TOKEN_EXPIRY": "{value} days"
+          }
+        },
+        {
+          "settingRef": "second-factor-tries",
+          "valueEnvironment": "PASSBOLT_SECURITY_MFA_MAX_ATTEMPTS"
+        }
       ],
       "dependsOn": [
         "passbolt-mariadb"

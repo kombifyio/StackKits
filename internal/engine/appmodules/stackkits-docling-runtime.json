@@ -17,7 +17,68 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "parallel-jobs",
+      "type": "integer",
+      "required": false,
+      "default": 2,
+      "label": "Jobs at the same time",
+      "help": "More jobs at once finish sooner but need more memory and processor time.",
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "cpu-threads",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "help": "More threads finish one job sooner and leave less for other apps.",
+      "label": "Processor threads per job",
+      "max": 64,
+      "min": 1
+    },
+    {
+      "id": "answer-wait-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "The app gives up on a slow answer after this time.",
+      "label": "Wait for an answer",
+      "max": 240,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "result-keep-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 5,
+      "help": "Other apps can fetch a finished result for this long.",
+      "label": "Keep results ready for",
+      "max": 1440,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "warning",
+      "enumValues": [
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -69,6 +130,47 @@
         "ref": "quay.io/docling-project/docling-serve-cpu:v1.35.0",
         "digest": "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
       },
+      "settingVariants": [
+        {
+          "settingRef": "parallel-jobs",
+          "valueEnvironment": "DOCLING_SERVE_ENG_LOC_NUM_WORKERS"
+        },
+        {
+          "settingRef": "cpu-threads",
+          "valueEnvironment": "DOCLING_NUM_THREADS"
+        },
+        {
+          "settingRef": "answer-wait-minutes",
+          "valueEnvironment": "DOCLING_SERVE_MAX_SYNC_WAIT",
+          "factor": 60
+        },
+        {
+          "settingRef": "result-keep-minutes",
+          "valueEnvironment": "DOCLING_SERVE_RESULT_REMOVAL_DELAY",
+          "factor": 60
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "DOCLING_SERVE_LOG_LEVEL": "WARNING"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "DOCLING_SERVE_LOG_LEVEL": "INFO"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "DOCLING_SERVE_LOG_LEVEL": "DEBUG"
+          }
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "DOCLING_SERVE_ENABLE_UI": "false",

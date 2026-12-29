@@ -316,13 +316,23 @@ func nativeFileVariableBound(c AppModuleV3Component, name string, source *AppMod
 }
 
 func validateAppModuleV3SettingVariants(module AppModuleV3, component AppModuleV3Component, path string) error {
-	values, defaults := map[string][]string{}, map[string]bool{}
+	values, defaults, written := map[string][]string{}, map[string]bool{}, map[string]bool{}
 	for _, variant := range component.SettingVariants {
-		// An empty value answers every value, so it stands alone.
+		if _, declared := module.Setting(variant.SettingRef); !declared {
+			return fail(ErrInvalidModule, path, "names undeclared setting %q", variant.SettingRef)
+		}
+		// An empty value answers every value: it never stands beside a variant
+		// for one value, and two of them write different variables.
 		earlier := values[variant.SettingRef]
-		if slices.Contains(earlier, variant.Value) || slices.Contains(earlier, "") || variant.Value == "" && (len(earlier) != 0 || variant.Default) ||
-			variant.Default && defaults[variant.SettingRef] {
+		if variant.Value != "" && slices.Contains(earlier, variant.Value) || slices.Contains(earlier, "") != (variant.Value == "") && len(earlier) != 0 ||
+			variant.Default && (variant.Value == "" || defaults[variant.SettingRef]) {
 			return fail(ErrInvalidModule, path, "setting %q has two answers for one value or an ambiguous default", variant.SettingRef)
+		}
+		for _, name := range variant.environmentNames() {
+			if variant.Value == "" && written[variant.SettingRef+" "+name] {
+				return fail(ErrInvalidModule, path, "setting %q writes %s twice", variant.SettingRef, name)
+			}
+			written[variant.SettingRef+" "+name] = true
 		}
 		values[variant.SettingRef] = append(earlier, variant.Value)
 		defaults[variant.SettingRef] = defaults[variant.SettingRef] || variant.Default

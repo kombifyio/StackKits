@@ -21,7 +21,65 @@
       "cloudreve-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "instance-name",
+      "type": "string",
+      "required": false,
+      "default": "Cloudreve",
+      "help": "The name people see at the top of the page and in the browser tab.",
+      "label": "Name of the app",
+      "maxLength": 60
+    },
+    {
+      "id": "disable-registration",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Disable new account registration",
+      "help": "Nobody can create another account; turn this on once everyone in your home has one."
+    },
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 14,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "login-captcha",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Ask for a code at sign-in",
+      "help": "People type the characters from a picture, which slows down password guessing."
+    },
+    {
+      "id": "max-edit-size",
+      "type": "integer",
+      "required": false,
+      "default": 50,
+      "help": "You can still download larger files and change them on your own device.",
+      "label": "Largest file to edit in the browser",
+      "max": 500,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "parallel-transfers",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "help": "More at once finish sooner on a fast connection.",
+      "label": "Transfers at the same time",
+      "max": 16,
+      "min": 1
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -99,6 +157,51 @@
         "ref": "docker.io/cloudreve/cloudreve:4.20.0",
         "digest": "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"
       },
+      "settingVariants": [
+        {
+          "settingRef": "instance-name",
+          "valueEnvironment": "CR_SETTING_siteName"
+        },
+        {
+          "settingRef": "disable-registration",
+          "value": "true",
+          "environment": {
+            "CR_SETTING_register_enabled": "0"
+          }
+        },
+        {
+          "settingRef": "disable-registration",
+          "value": "false"
+        },
+        {
+          "settingRef": "session-days",
+          "valueEnvironment": "CR_SETTING_refresh_token_ttl",
+          "factor": 86400
+        },
+        {
+          "settingRef": "login-captcha",
+          "value": "true",
+          "environment": {
+            "CR_SETTING_login_captcha": "1"
+          }
+        },
+        {
+          "settingRef": "login-captcha",
+          "value": "false",
+          "environment": {
+            "CR_SETTING_login_captcha": "0"
+          }
+        },
+        {
+          "settingRef": "max-edit-size",
+          "valueEnvironment": "CR_SETTING_maxEditSize",
+          "factor": 1048576
+        },
+        {
+          "settingRef": "parallel-transfers",
+          "valueEnvironment": "CR_SETTING_max_parallel_transfer"
+        }
+      ],
       "dependsOn": [],
       "environment": {},
       "secretEnvironment": {},

@@ -119,12 +119,12 @@ _architectureV2AdguardHomeModules: [{
 			lanListeners: [{port: 53535, protocol: "udp", settingRef: "lan-listener"}, {port: 53535, protocol: "tcp", settingRef: "lan-listener"}]
 			volumes: [{id: "config", target: "/opt/adguardhome/conf", class: "persistent", backup: true}, {id: "work", target: "/opt/adguardhome/work", class: "persistent", backup: false}]
 			health: {kind: "http", path: "/login.html", port: 8080}
-			resources: {memoryLimit: "256m", memoryReservation: "128m"}
+			resources: {memoryLimit: "192m", memoryReservation: "64m"}
 		}]
 	}
 	renderUnits: [{
 		id: "adguard-home", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
-		templateRef: "builtin://workloads/adguard-home/bundle/v2.json", version: "2.0.0", contractHash: "sha256:90f259424b178586a6ee96663d2305f15370a5db8be0ee8ce0abcbf62d6cdd24"
+		templateRef: "builtin://workloads/adguard-home/bundle/v2.json", version: "2.0.0", contractHash: "sha256:b35a5c081011b5f63d368b3d7719552ddf15e8dc7fd31c0cf5b57926c88f9305"
 		publicInputRefs: ["delivery-route", "dns-policy", "lan-listener", "compute-profile"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}, {targetRef: "compute-profile", sourceRef: "modules.computeProfileBinding", valueType: "module-compute-profile-v1", cardinality: "single", required: true}]
 		secretInputRefs: ["owner-password"], outputs: ["workloads/adguard-home/bundle.json"]

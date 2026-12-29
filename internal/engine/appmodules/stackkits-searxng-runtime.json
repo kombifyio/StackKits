@@ -17,7 +17,64 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "safe-search",
+      "type": "enum",
+      "required": false,
+      "default": "off",
+      "enumValues": [
+        "off",
+        "moderate",
+        "strict"
+      ],
+      "enumLabels": {
+        "off": "Off",
+        "moderate": "Moderate",
+        "strict": "Strict"
+      },
+      "help": "Filters adult content out of the results until someone chooses another filter.",
+      "label": "Safe search"
+    },
+    {
+      "id": "search-suggestions",
+      "type": "enum",
+      "required": false,
+      "default": "duckduckgo",
+      "enumValues": [
+        "off",
+        "duckduckgo",
+        "startpage",
+        "brave",
+        "wikipedia"
+      ],
+      "enumLabels": {
+        "off": "Off",
+        "duckduckgo": "DuckDuckGo",
+        "startpage": "Startpage",
+        "brave": "Brave",
+        "wikipedia": "Wikipedia"
+      },
+      "help": "The service you choose sees what people type into the search box.",
+      "label": "Suggestions while typing"
+    },
+    {
+      "id": "image-proxy",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Load pictures through your server",
+      "help": "Websites in the results do not see who looks at their pictures."
+    },
+    {
+      "id": "private-search-links",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Keep searches out of the address",
+      "help": "Your browser history no longer shows what you searched for, and you cannot share a search as a link."
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -76,7 +133,83 @@
       "entrypoint": [
         "/bin/sh",
         "-ec",
-        "printf 'use_default_settings: true\\nsearch:\\n  formats:\\n    - html\\n    - json\\n' > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"
+        "printf 'use_default_settings: true\\nsearch:\\n  safe_search: %s\\n  autocomplete: \"%s\"\\n  formats:\\n    - html\\n    - json\\n' \"${STACKKIT_SEARXNG_SAFE_SEARCH:-0}\" \"${STACKKIT_SEARXNG_AUTOCOMPLETE-duckduckgo}\" > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "safe-search",
+          "value": "off",
+          "environment": {
+            "STACKKIT_SEARXNG_SAFE_SEARCH": "0"
+          }
+        },
+        {
+          "settingRef": "safe-search",
+          "value": "moderate",
+          "environment": {
+            "STACKKIT_SEARXNG_SAFE_SEARCH": "1"
+          }
+        },
+        {
+          "settingRef": "safe-search",
+          "value": "strict",
+          "environment": {
+            "STACKKIT_SEARXNG_SAFE_SEARCH": "2"
+          }
+        },
+        {
+          "settingRef": "search-suggestions",
+          "value": "off",
+          "environment": {
+            "STACKKIT_SEARXNG_AUTOCOMPLETE": ""
+          }
+        },
+        {
+          "settingRef": "search-suggestions",
+          "value": "duckduckgo",
+          "environment": {
+            "STACKKIT_SEARXNG_AUTOCOMPLETE": "duckduckgo"
+          }
+        },
+        {
+          "settingRef": "search-suggestions",
+          "value": "startpage",
+          "environment": {
+            "STACKKIT_SEARXNG_AUTOCOMPLETE": "startpage"
+          }
+        },
+        {
+          "settingRef": "search-suggestions",
+          "value": "brave",
+          "environment": {
+            "STACKKIT_SEARXNG_AUTOCOMPLETE": "brave"
+          }
+        },
+        {
+          "settingRef": "search-suggestions",
+          "value": "wikipedia",
+          "environment": {
+            "STACKKIT_SEARXNG_AUTOCOMPLETE": "wikipedia"
+          }
+        },
+        {
+          "settingRef": "image-proxy",
+          "valueEnvironment": "SEARXNG_IMAGE_PROXY"
+        },
+        {
+          "settingRef": "private-search-links",
+          "value": "true",
+          "environment": {
+            "SEARXNG_METHOD": "POST"
+          }
+        },
+        {
+          "settingRef": "private-search-links",
+          "value": "false",
+          "environment": {
+            "SEARXNG_METHOD": "GET"
+          }
+        }
       ],
       "dependsOn": [],
       "environment": {

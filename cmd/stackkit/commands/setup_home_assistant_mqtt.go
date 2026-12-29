@@ -54,7 +54,7 @@ func homeAssistantAppliedMQTT(authority nativeV2AppliedAuthority, home nativehos
 	if broker.SiteRef != home.SiteRef || broker.NodeRef != home.NodeRef || broker.RuntimeAdapter.ID != home.RuntimeAdapter.ID {
 		return nil, errors.New("Home Assistant MQTT setup requires the selected broker on the same node and runtime adapter")
 	}
-	if _, err := architecturev2renderer.ParseMosquittoWorkloadBundle(broker.Bundle); err != nil {
+	if _, err := architecturev2renderer.ParseWorkloadBundleByModule("stackkits-mosquitto-runtime", broker.Bundle); err != nil {
 		return nil, err
 	}
 	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(broker.Bundle)

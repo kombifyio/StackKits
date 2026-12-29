@@ -17,7 +17,82 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "session-hours",
+      "type": "integer",
+      "required": false,
+      "default": 12,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 720,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "agent-steps",
+      "type": "integer",
+      "required": false,
+      "default": 500,
+      "label": "Steps per task",
+      "help": "How many steps the assistant may take before it has to finish.",
+      "min": 10,
+      "max": 2000,
+      "step": 10
+    },
+    {
+      "id": "agent-idle-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "A task that does nothing for this long is stopped.",
+      "label": "Stop a stuck task after",
+      "max": 1440,
+      "min": 5,
+      "unit": "minutes"
+    },
+    {
+      "id": "schedule-idle-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "A scheduled task that does nothing for this long is stopped.",
+      "label": "Stop a stuck scheduled task after",
+      "max": 1440,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "background-notices",
+      "type": "enum",
+      "required": false,
+      "default": "concise",
+      "enumValues": [
+        "concise",
+        "all",
+        "result",
+        "error",
+        "off"
+      ],
+      "enumLabels": {
+        "concise": "Short updates",
+        "all": "Everything",
+        "result": "Only the result",
+        "error": "Only errors",
+        "off": "Nothing"
+      },
+      "help": "What the assistant tells you about work that runs in the background.",
+      "label": "Messages about background work"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -115,6 +190,35 @@
       "entrypoint": [
         "/bin/sh",
         "/opt/stackkit/start.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "HERMES_TIMEZONE"
+        },
+        {
+          "settingRef": "session-hours",
+          "valueEnvironment": "HERMES_DASHBOARD_BASIC_AUTH_TTL_SECONDS",
+          "factor": 3600
+        },
+        {
+          "settingRef": "agent-steps",
+          "valueEnvironment": "HERMES_MAX_ITERATIONS"
+        },
+        {
+          "settingRef": "agent-idle-minutes",
+          "valueEnvironment": "HERMES_AGENT_TIMEOUT",
+          "factor": 60
+        },
+        {
+          "settingRef": "schedule-idle-minutes",
+          "valueEnvironment": "HERMES_CRON_TIMEOUT",
+          "factor": 60
+        },
+        {
+          "settingRef": "background-notices",
+          "valueEnvironment": "HERMES_BACKGROUND_NOTIFICATIONS"
+        }
       ],
       "dependsOn": [],
       "environment": {

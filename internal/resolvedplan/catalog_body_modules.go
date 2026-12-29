@@ -138,6 +138,9 @@ func validateResolvedModuleBodies(plan ResolvedPlan, catalog *indexedCatalog, ca
 		if err := projectBoundComponentRelease(plan, id, contract, expectedRuntime); err != nil {
 			return err
 		}
+		if err := projectBoundModuleSettings(plan, catalog, id, expectedRuntime); err != nil {
+			return err
+		}
 		if err := projectPrivateBoundModuleRuntime(plan, id, expectedRuntime); err != nil {
 			return err
 		}

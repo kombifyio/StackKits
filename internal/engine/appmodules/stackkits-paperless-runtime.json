@@ -20,7 +20,132 @@
       "paperless-owner-login"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "ocr-languages",
+      "type": "enum",
+      "required": false,
+      "default": "eng",
+      "enumValues": [
+        "eng",
+        "deu",
+        "fra",
+        "spa",
+        "ita",
+        "deu+eng",
+        "fra+eng",
+        "spa+eng",
+        "ita+eng"
+      ],
+      "enumLabels": {
+        "eng": "English",
+        "deu": "Deutsch",
+        "fra": "Français",
+        "spa": "Español",
+        "ita": "Italiano",
+        "deu+eng": "Deutsch + English",
+        "fra+eng": "Français + English",
+        "spa+eng": "Español + English",
+        "ita+eng": "Italiano + English"
+      },
+      "help": "Text recognition reads these languages; the choice applies to new documents.",
+      "label": "Languages in your documents"
+    },
+    {
+      "id": "ocr-mode",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "redo",
+        "force",
+        "off"
+      ],
+      "enumLabels": {
+        "auto": "When a page has no text",
+        "redo": "Always, and replace earlier recognition",
+        "force": "Always, and turn every page into a picture",
+        "off": "Never"
+      },
+      "help": "When the app reads the text in a scan itself.",
+      "label": "Read text in scans"
+    },
+    {
+      "id": "date-order",
+      "type": "enum",
+      "required": false,
+      "default": "day-first",
+      "enumValues": [
+        "day-first",
+        "month-first",
+        "year-first"
+      ],
+      "enumLabels": {
+        "day-first": "Day, month, year",
+        "month-first": "Month, day, year",
+        "year-first": "Year, month, day"
+      },
+      "help": "How the app reads a date such as 04/05/2026 in a document.",
+      "label": "Order of dates"
+    },
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "trash-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "Deleted items can be restored for this long, then they are gone for good.",
+      "label": "Empty the trash after",
+      "max": 3650,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 14,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "delete-duplicates",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Remove duplicates",
+      "help": "A file you have already added is deleted instead of waiting in the import folder."
+    },
+    {
+      "id": "split-by-barcode",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Split stacks at barcode pages",
+      "help": "A page with the PATCHT barcode starts a new document."
+    },
+    {
+      "id": "parallel-jobs",
+      "type": "integer",
+      "required": false,
+      "default": 1,
+      "label": "Jobs at the same time",
+      "help": "More jobs at once finish sooner but need more memory and processor time.",
+      "min": 1,
+      "max": 8
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -116,6 +241,62 @@
         "digest": "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a"
       },
       "nativeSecretReader": "file-suffix",
+      "settingVariants": [
+        {
+          "settingRef": "ocr-languages",
+          "valueEnvironment": "PAPERLESS_OCR_LANGUAGE"
+        },
+        {
+          "settingRef": "ocr-mode",
+          "valueEnvironment": "PAPERLESS_OCR_MODE"
+        },
+        {
+          "settingRef": "date-order",
+          "value": "day-first",
+          "environment": {
+            "PAPERLESS_DATE_ORDER": "DMY"
+          }
+        },
+        {
+          "settingRef": "date-order",
+          "value": "month-first",
+          "environment": {
+            "PAPERLESS_DATE_ORDER": "MDY"
+          }
+        },
+        {
+          "settingRef": "date-order",
+          "value": "year-first",
+          "environment": {
+            "PAPERLESS_DATE_ORDER": "YMD"
+          }
+        },
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "PAPERLESS_TIME_ZONE"
+        },
+        {
+          "settingRef": "trash-days",
+          "valueEnvironment": "PAPERLESS_EMPTY_TRASH_DELAY"
+        },
+        {
+          "settingRef": "session-days",
+          "valueEnvironment": "PAPERLESS_SESSION_COOKIE_AGE",
+          "factor": 86400
+        },
+        {
+          "settingRef": "delete-duplicates",
+          "valueEnvironment": "PAPERLESS_CONSUMER_DELETE_DUPLICATES"
+        },
+        {
+          "settingRef": "split-by-barcode",
+          "valueEnvironment": "PAPERLESS_CONSUMER_ENABLE_BARCODES"
+        },
+        {
+          "settingRef": "parallel-jobs",
+          "valueEnvironment": "PAPERLESS_TASK_WORKERS"
+        }
+      ],
       "dependsOn": [
         "paperless-postgres",
         "paperless-valkey"

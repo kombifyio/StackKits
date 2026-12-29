@@ -36,7 +36,31 @@
     {
       "id": "disable-registration",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Nobody can create another account; turn this on once everyone in your home has one.",
+      "label": "Disable new account registration",
+      "planInput": true
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
     }
   ],
   "workloadRef": "photos",
@@ -200,6 +224,12 @@
       "entrypoint": [
         "/bin/sh",
         "-ec"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "log-level",
+          "valueEnvironment": "ENTE_LOG_LEVEL"
+        }
       ],
       "dependsOn": [
         "ente-postgres",

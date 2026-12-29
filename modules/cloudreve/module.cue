@@ -250,6 +250,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:           "on-demand"
 		setupActionRefs: ["cloudreve-owner-bootstrap"]
 	}
+	settings: foundation.CloudreveAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -288,6 +289,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		lifecycle: "daemon"
 		image:     foundation.AppModuleV3CatalogImages["stackkits-cloudreve-runtime"]["cloudreve"]
 		environment: {}
+		settingVariants: [
+			{settingRef: "instance-name", valueEnvironment: "CR_SETTING_siteName"},
+			{settingRef: "disable-registration", value: "true", environment: {CR_SETTING_register_enabled: "0"}},
+			// Off leaves it to Cloudreve's admin page: the variable would win over it.
+			{settingRef: "disable-registration", value: "false"},
+			{settingRef: "session-days", valueEnvironment: "CR_SETTING_refresh_token_ttl", factor: 86400},
+			{settingRef: "login-captcha", value: "true", environment: {CR_SETTING_login_captcha: "1"}},
+			{settingRef: "login-captcha", value: "false", environment: {CR_SETTING_login_captcha: "0"}},
+			{settingRef: "max-edit-size", valueEnvironment: "CR_SETTING_maxEditSize", factor: 1048576},
+			{settingRef: "parallel-transfers", valueEnvironment: "CR_SETTING_max_parallel_transfer"},
+		]
 		secretEnvironment: {}
 		// Cloudreve links shares to its own HTTPS root URL.
 		environmentFromRoute: CR_SETTING_siteURL: "https-root-url"

@@ -64,8 +64,9 @@ func PrepareCoolifyProviderWorkload(ctx context.Context, workspace string, deplo
 	if prior.Deployment.ObservedStatus == coolifyProviderPending && prior.ArtifactDigest != deployment.ArtifactDigest {
 		return nil, ErrCoolifyPendingRevision
 	}
-	// Render from retained identity without changing runtime files or IdP
-	// custody. Pending admission must precede everything an async job reads.
+	// Keep the runtime files and IdP identity intact. Apply may already
+	// replace or revoke the local Smart Home notification credential.
+	// Pending admission must precede everything an async job reads.
 	project, err := o.prepared.prepareWithOptions(ctx, deployment, composePreparation{activateIssued: true})
 	if err != nil {
 		return nil, err

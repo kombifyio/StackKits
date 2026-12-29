@@ -223,6 +223,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.ActivepiecesAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -288,6 +289,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				AP_REDIS_TYPE:            "STANDALONE"
 				AP_TELEMETRY_ENABLED:     "false"
 			}
+			settingVariants: [
+				{settingRef: "max-run-minutes", valueEnvironment: "AP_FLOW_TIMEOUT_SECONDS", factor: 60},
+				{settingRef: "history-days", valueEnvironment: "AP_EXECUTION_DATA_RETENTION_DAYS"},
+				{settingRef: "poll-interval-minutes", valueEnvironment: "AP_TRIGGER_DEFAULT_POLL_INTERVAL"},
+				{settingRef: "max-upload-size", valueEnvironment: "AP_MAX_FILE_SIZE_MB"},
+				{settingRef: "parallel-jobs", valueEnvironment: "AP_WORKER_CONCURRENCY"},
+				{settingRef: "log-level", value: "error", environment: {AP_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {AP_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {AP_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {AP_LOG_LEVEL: "debug"}},
+			]
 			environmentFromRoute: {
 				AP_FRONTEND_URL: "https-root-url"
 			}

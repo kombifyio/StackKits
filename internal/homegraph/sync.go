@@ -200,13 +200,16 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 	next := bound
 	if req.Graph.LeadingSystem == LeadingKombify {
 		plan := PlanProjectionRestore(req.Graph, snap, bound, req.Restore)
-		next = plan.Mapping
-		var skipped []Drift
-		if !plan.Empty() {
-			before, err := confirmInstallation(ctx, reg, snap.Installation)
+		var before HASnapshot
+		if !plan.Empty() || len(req.RemoveAreas) > 0 {
+			before, err = prepareSyncWrites(ctx, reg, snap, &plan)
 			if err != nil {
 				return SyncResult{}, mapping, err
 			}
+		}
+		next = plan.Mapping
+		var skipped []Drift
+		if !plan.Empty() {
 			if next, skipped, err = ApplyPlan(ctx, reg, before, plan); err != nil {
 				return stoppedSync(ctx, reg, snap.Installation, mapping, next, err)
 			}
@@ -239,7 +242,7 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 		result.Operations = len(projection.Ops)
 		if !projection.Empty() {
 			result.Status = StatusApplied
-			before, err := confirmInstallation(ctx, reg, snap.Installation)
+			before, err := prepareSyncWrites(ctx, reg, snap, &projection)
 			if err != nil {
 				return SyncResult{}, mapping, err
 			}
@@ -253,9 +256,11 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 			snap = after
 		}
 		plan := planAdoption(req.Graph, snap, next, false, Mapping{})
-		decisions := map[string]Side{}
+		decisions := map[string]Decision{}
 		for _, c := range plan.Conflicts {
-			decisions[c.ID] = SideHA
+			// Without a named counterpart an ambiguous object stays
+			// unlinked: a sync never chooses for the person.
+			decisions[c.ID] = Decision{Side: SideHA}
 		}
 		merged, resolved, resolveErr := Resolve(plan, decisions)
 		if resolveErr != nil {
@@ -277,6 +282,30 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 	}
 	result.SyncedAt = now.UTC().Format(time.RFC3339)
 	return result, next, nil
+}
+
+// prepareSyncWrites also covers a new, empty installation and mappings
+// written before the native backup requirement. No backup on a read, and
+// no new archive on every subsequent drift check of the same installation.
+func prepareSyncWrites(ctx context.Context, reg Registry, snap HASnapshot, plan *Plan) (HASnapshot, error) {
+	first := plan.Mapping.NativeBackupID == ""
+	if first {
+		id, err := verifiedBackup(ctx, reg, snap.Installation)
+		if err != nil {
+			return HASnapshot{}, err
+		}
+		plan.Mapping.NativeBackupID = id
+	}
+	before, err := confirmInstallation(ctx, reg, snap.Installation)
+	if err != nil {
+		return HASnapshot{}, err
+	}
+	// A backup can outlast an ordinary sync. In particular a home first
+	// seen empty may now contain the owner's rooms. Re-plan on a new run.
+	if first && (AdoptionPlan{Snapshot: snap}).Digest() != (AdoptionPlan{Snapshot: before}).Digest() {
+		return HASnapshot{}, ErrInstallationChanged
+	}
+	return before, nil
 }
 
 // stoppedSync ends a run whose writes failed part-way. A refused write leaves

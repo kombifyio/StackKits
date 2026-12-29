@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
+	"github.com/kombifyio/stackkits/internal/rollout"
 )
 
 // diagRunner runs a single diagnostic command and returns its combined output.
@@ -74,7 +75,7 @@ func gatherDeployFailureDiagnostics(ctx context.Context, ref deploymentcontract.
 var diagSecretRE = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[_-]?key|authorization|bearer)([=:"'\s]+)\S+`)
 
 func redactDiag(s string) string {
-	return diagSecretRE.ReplaceAllString(s, "$1$2***")
+	return diagSecretRE.ReplaceAllString(rollout.RedactPairing(s), "$1$2***")
 }
 
 func truncateDiag(s string, max int) string {

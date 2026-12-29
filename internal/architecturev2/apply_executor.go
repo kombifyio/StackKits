@@ -104,128 +104,6 @@ type applyExecutorRegistry struct {
 	entry applyExecutorEntry
 }
 
-func newApplyExecutorRegistry(registration applyExecutorRegistration) (*applyExecutorRegistry, error) {
-	if registration.Adapter == nil {
-		return nil, applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor", "one exact runtime executor adapter is required", nil)
-	}
-	adapter, err := newSharedRuntimeExecutorBridge(registration.Adapter)
-	if err != nil {
-		return nil, err
-	}
-	identity, err := callApplyRuntimeExecutorIdentity(adapter)
-	if err != nil {
-		return nil, applyExecutorError(generationartifact.ErrInvalidContract, "apply.executor.identity", "registered executor identity could not be read", err)
-	}
-	if err := generationartifact.ValidateApplyExecutorIdentity(identity); err != nil {
-		return nil, applyExecutorError(generationartifact.ErrInvalidContract, "apply.executor.identity", "registered executor identity is invalid", err)
-	}
-	capabilities := make(map[applyRuntimeCapability]struct{}, len(registration.Capabilities))
-	for index, capability := range registration.Capabilities {
-		if strings.TrimSpace(capability.OwnerKind) == "" || strings.TrimSpace(capability.OwnerRef) == "" || strings.TrimSpace(capability.OwnerContractHash) == "" ||
-			strings.TrimSpace(capability.ProviderRef) == "" || strings.TrimSpace(capability.ProviderContractHash) == "" || strings.TrimSpace(capability.RuntimeKind) == "" || strings.TrimSpace(capability.RuntimeDelivery) == "" ||
-			capability.OwnerKind != strings.TrimSpace(capability.OwnerKind) || capability.OwnerRef != strings.TrimSpace(capability.OwnerRef) ||
-			capability.OwnerContractHash != strings.TrimSpace(capability.OwnerContractHash) || capability.ProviderRef != strings.TrimSpace(capability.ProviderRef) || capability.ProviderContractHash != strings.TrimSpace(capability.ProviderContractHash) ||
-			capability.ModuleRef != strings.TrimSpace(capability.ModuleRef) || capability.ModuleContractHash != strings.TrimSpace(capability.ModuleContractHash) ||
-			capability.UnitRef != strings.TrimSpace(capability.UnitRef) || capability.UnitContractHash != strings.TrimSpace(capability.UnitContractHash) ||
-			capability.RuntimeKind != strings.TrimSpace(capability.RuntimeKind) || capability.RuntimeDelivery != strings.TrimSpace(capability.RuntimeDelivery) ||
-			capability.RuntimeEngine != strings.TrimSpace(capability.RuntimeEngine) {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.capabilities[%d]", index), "governed runtime owner, contracts, provider, kind, delivery, and optional engine must be canonical", nil)
-		}
-		if _, duplicate := capabilities[capability]; duplicate {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.capabilities[%d]", index), "duplicate runtime/delivery capability", nil)
-		}
-		capabilities[capability] = struct{}{}
-	}
-	artifactContracts := make(map[applyArtifactCapability]struct{}, len(registration.ArtifactContracts))
-	for index, contract := range registration.ArtifactContracts {
-		if strings.TrimSpace(contract.OwnerKind) == "" || strings.TrimSpace(contract.Kind) == "" || strings.TrimSpace(contract.Format) == "" || strings.TrimSpace(contract.Mode) == "" ||
-			contract.OwnerKind != strings.TrimSpace(contract.OwnerKind) || contract.OwnerContractHash != strings.TrimSpace(contract.OwnerContractHash) ||
-			contract.ProviderRef != strings.TrimSpace(contract.ProviderRef) || contract.ProviderContractHash != strings.TrimSpace(contract.ProviderContractHash) ||
-			contract.ModuleRef != strings.TrimSpace(contract.ModuleRef) || contract.ModuleContractHash != strings.TrimSpace(contract.ModuleContractHash) ||
-			contract.UnitRef != strings.TrimSpace(contract.UnitRef) || contract.UnitContractHash != strings.TrimSpace(contract.UnitContractHash) ||
-			contract.Kind != strings.TrimSpace(contract.Kind) || contract.Format != strings.TrimSpace(contract.Format) || contract.Mode != strings.TrimSpace(contract.Mode) {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.artifactContracts[%d]", index), "artifact owner, contracts, kind, format, and mode must be canonical", nil)
-		}
-		if contract.OwnerKind == "plan" {
-			if contract.OwnerContractHash != "" || contract.ProviderRef != "" || contract.ProviderContractHash != "" || contract.ModuleRef != "" || contract.ModuleContractHash != "" || contract.UnitRef != "" || contract.UnitContractHash != "" {
-				return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.artifactContracts[%d]", index), "plan-owned metadata must not carry runtime owner authority", nil)
-			}
-		} else if contract.OwnerKind == "render-instance" {
-			if contract.OwnerContractHash == "" || contract.ProviderRef == "" || contract.ProviderContractHash == "" || contract.ModuleRef == "" || contract.ModuleContractHash == "" || contract.UnitRef == "" || contract.UnitContractHash == "" {
-				return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.artifactContracts[%d]", index), "render-instance artifact capability requires exact provider/module/unit contracts", nil)
-			}
-		} else {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.artifactContracts[%d]", index), "unsupported artifact owner kind %q", nil, contract.OwnerKind)
-		}
-		if _, duplicate := artifactContracts[contract]; duplicate {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.artifactContracts[%d]", index), "duplicate artifact contract", nil)
-		}
-		artifactContracts[contract] = struct{}{}
-	}
-	accessCapabilities := make(map[applyAccessCapability]struct{}, len(registration.AccessCapabilities))
-	for index, capability := range registration.AccessCapabilities {
-		if capability.OwnerKind != strings.TrimSpace(capability.OwnerKind) || capability.OwnerRef != strings.TrimSpace(capability.OwnerRef) ||
-			capability.ProviderRef != strings.TrimSpace(capability.ProviderRef) || capability.ModuleRef != strings.TrimSpace(capability.ModuleRef) ||
-			capability.UnitRef != strings.TrimSpace(capability.UnitRef) || capability.CapabilityRef != strings.TrimSpace(capability.CapabilityRef) ||
-			capability.OwnerKind == "" || capability.OwnerRef == "" || capability.ProviderRef == "" || capability.CapabilityRef == "" ||
-			!validApplySHA256(capability.OwnerContractHash) || !validApplySHA256(capability.ProviderContractHash) ||
-			!validApplySHA256(capability.ModuleContractHash) || !validApplySHA256(capability.UnitContractHash) || !validApplySHA256(capability.CapabilityContractHash) ||
-			(capability.CapabilityRef != "private-remote-access" && capability.CapabilityRef != "public-publish-egress") {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.accessCapabilities[%d]", index), "exact runtime authority and closed Home access capability contracts must be canonical", nil)
-		}
-		matchesRuntimeAuthority := false
-		for runtimeCapability := range capabilities {
-			if runtimeCapability.OwnerKind == capability.OwnerKind && runtimeCapability.OwnerRef == capability.OwnerRef && runtimeCapability.OwnerContractHash == capability.OwnerContractHash &&
-				runtimeCapability.ProviderRef == capability.ProviderRef && runtimeCapability.ProviderContractHash == capability.ProviderContractHash &&
-				runtimeCapability.ModuleRef == capability.ModuleRef && runtimeCapability.ModuleContractHash == capability.ModuleContractHash &&
-				runtimeCapability.UnitRef == capability.UnitRef && runtimeCapability.UnitContractHash == capability.UnitContractHash {
-				matchesRuntimeAuthority = true
-				break
-			}
-		}
-		if !matchesRuntimeAuthority {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.accessCapabilities[%d]", index), "access capability has no exact registered runtime authority", nil)
-		}
-		if _, duplicate := accessCapabilities[capability]; duplicate {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.accessCapabilities[%d]", index), "duplicate Home access capability", nil)
-		}
-		accessCapabilities[capability] = struct{}{}
-	}
-	backupTargetCapabilities := make(map[applyAccessCapability]struct{}, len(registration.BackupTargetCapabilities))
-	for index, capability := range registration.BackupTargetCapabilities {
-		if capability.OwnerKind != strings.TrimSpace(capability.OwnerKind) || capability.OwnerRef != strings.TrimSpace(capability.OwnerRef) ||
-			capability.ProviderRef != strings.TrimSpace(capability.ProviderRef) || capability.ModuleRef != strings.TrimSpace(capability.ModuleRef) ||
-			capability.UnitRef != strings.TrimSpace(capability.UnitRef) || capability.CapabilityRef != "offsite-object-backup" ||
-			capability.OwnerKind == "" || capability.OwnerRef == "" || capability.ProviderRef == "" ||
-			!validApplySHA256(capability.OwnerContractHash) || !validApplySHA256(capability.ProviderContractHash) ||
-			!validApplySHA256(capability.ModuleContractHash) || !validApplySHA256(capability.UnitContractHash) || !validApplySHA256(capability.CapabilityContractHash) {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.backupTargetCapabilities[%d]", index), "exact runtime authority and Cloud backup-target capability contracts must be canonical", nil)
-		}
-		matchesRuntimeAuthority := false
-		for runtimeCapability := range capabilities {
-			if runtimeCapability.OwnerKind == capability.OwnerKind && runtimeCapability.OwnerRef == capability.OwnerRef && runtimeCapability.OwnerContractHash == capability.OwnerContractHash &&
-				runtimeCapability.ProviderRef == capability.ProviderRef && runtimeCapability.ProviderContractHash == capability.ProviderContractHash &&
-				runtimeCapability.ModuleRef == capability.ModuleRef && runtimeCapability.ModuleContractHash == capability.ModuleContractHash &&
-				runtimeCapability.UnitRef == capability.UnitRef && runtimeCapability.UnitContractHash == capability.UnitContractHash {
-				matchesRuntimeAuthority = true
-				break
-			}
-		}
-		if !matchesRuntimeAuthority {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.backupTargetCapabilities[%d]", index), "backup-target capability has no exact registered runtime authority", nil)
-		}
-		if _, duplicate := backupTargetCapabilities[capability]; duplicate {
-			return nil, applyExecutorError(generationartifact.ErrInvalidContract, fmt.Sprintf("apply.executor.backupTargetCapabilities[%d]", index), "duplicate Cloud backup-target capability", nil)
-		}
-		backupTargetCapabilities[capability] = struct{}{}
-	}
-	return &applyExecutorRegistry{entry: applyExecutorEntry{
-		identity: identity, adapter: adapter, capabilities: capabilities, accessCapabilities: accessCapabilities,
-		backupTargetCapabilities: backupTargetCapabilities, artifactContracts: artifactContracts,
-		trustedProducers: cloneApplyProducerTrust(registration.TrustedProducers),
-	}}, nil
-}
-
 func (r *applyExecutorRegistry) authorizer(service *Service) (*applyAuthorizer, error) {
 	if r == nil || r.entry.adapter == nil {
 		return nil, applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor", "runtime executor registry is not initialized", nil)
@@ -336,28 +214,13 @@ func (r *applyExecutorRegistry) executeWithClock(ctx context.Context, authorizat
 	if ctx == nil {
 		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrInvalidContract, "apply.executor.context", "non-nil execution context is required", nil)
 	}
-	var (
-		grant applyExecutionGrant
-		err   error
-	)
-	if clock == nil {
-		grant, err = authorization.consume()
-	} else {
-		grant, err = authorization.consumeWithClock(clock)
-	}
+	grant, err := consumeApplyAuthorization(authorization, clock)
 	if err != nil {
 		return VerifiedApplyResult{}, err
 	}
 	defer grant.release()
-	if r == nil || r.entry.adapter == nil || r.entry.identity != grant.executor {
-		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor.identity", "authorization has no exact registered executor", nil)
-	}
-	currentIdentity, err := callApplyRuntimeExecutorIdentity(r.entry.adapter)
-	if err != nil {
-		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.identity", "registered executor identity could not be revalidated", err)
-	}
-	if currentIdentity != r.entry.identity {
-		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrBindingMismatch, "apply.executor.identity", "registered executor identity changed after registry construction", nil)
+	if err := r.revalidateIdentity(grant.executor); err != nil {
+		return VerifiedApplyResult{}, err
 	}
 	requirements := grant.plan.ApplyRequirements()
 	if err := validateApplyExecutionSupport(r.entry, requirements, grant.artifacts); err != nil {
@@ -373,13 +236,8 @@ func (r *applyExecutorRegistry) executeWithClock(ctx context.Context, authorizat
 		ArtifactSetHash: artifactSetHash, Executor: grant.executor,
 		Requirements: requirements, Artifacts: cloneApplyArtifactSnapshots(grant.artifacts), ExecutionAt: grant.evaluatedAt,
 	}
-	if preparer, ok := r.entry.adapter.(applyRuntimeRecoveryPreparer); ok {
-		recoveryRequest := request
-		recoveryRequest.Requirements = grant.plan.ApplyRequirements()
-		recoveryRequest.Artifacts = cloneApplyArtifactSnapshots(grant.artifacts)
-		if err := preparer.PrepareProductApplyRecovery(ctx, recoveryRequest, grant.plan.OutputRoot(), grant.expiresAt); err != nil {
-			return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.recovery", "persist exact Product Apply recovery authority", err)
-		}
+	if err := prepareApplyRuntimeRecovery(ctx, r.entry.adapter, request, grant); err != nil {
+		return VerifiedApplyResult{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.context", "execution context is already cancelled", err)
@@ -389,23 +247,66 @@ func (r *applyExecutorRegistry) executeWithClock(ctx context.Context, authorizat
 	adapterRequest.Artifacts = cloneApplyArtifactSnapshots(grant.artifacts)
 	result, err := callApplyRuntimeExecutor(ctx, r.entry.adapter, adapterRequest)
 	if err != nil {
-		cause := applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor", "runtime executor failed", err)
-		requestDigest := ""
-		if digester, ok := r.entry.adapter.(applyRuntimeRequestDigester); ok {
-			requestDigest, _ = digester.runtimeRequestDigest(request)
-		} else if shared, sealErr := sharedExecutionRequest(request); sealErr == nil {
-			requestDigest = shared.RequestDigest
-		}
-		if reconcile := newProductApplyReconcileRequiredError(cause, requestDigest); reconcile != nil {
-			return VerifiedApplyResult{}, reconcile
-		}
-		return VerifiedApplyResult{}, cause
+		return VerifiedApplyResult{}, applyRuntimeExecutionFailure(r.entry.adapter, request, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return VerifiedApplyResult{}, applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.context", "execution context was cancelled during the adapter call", err)
 	}
 	provider, _ := r.entry.adapter.(applyRuntimeSharedRequestProvider)
 	return verifyApplyRuntimeExecutionResult(request, result, provider)
+}
+
+func consumeApplyAuthorization(authorization VerifiedApplyAuthorization, clock func() time.Time) (applyExecutionGrant, error) {
+	if clock == nil {
+		return authorization.consume()
+	}
+	return authorization.consumeWithClock(clock)
+}
+
+// revalidateIdentity requires that the registered adapter is still the exact
+// executor the authorization was granted to.
+func (r *applyExecutorRegistry) revalidateIdentity(granted generationartifact.ApplyExecutorIdentity) error {
+	if r == nil || r.entry.adapter == nil || r.entry.identity != granted {
+		return applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor.identity", "authorization has no exact registered executor", nil)
+	}
+	currentIdentity, err := callApplyRuntimeExecutorIdentity(r.entry.adapter)
+	if err != nil {
+		return applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.identity", "registered executor identity could not be revalidated", err)
+	}
+	if currentIdentity != r.entry.identity {
+		return applyExecutorError(generationartifact.ErrBindingMismatch, "apply.executor.identity", "registered executor identity changed after registry construction", nil)
+	}
+	return nil
+}
+
+func prepareApplyRuntimeRecovery(ctx context.Context, adapter applyRuntimeExecutor, request applyRuntimeExecutionRequest, grant applyExecutionGrant) error {
+	preparer, ok := adapter.(applyRuntimeRecoveryPreparer)
+	if !ok {
+		return nil
+	}
+	recoveryRequest := request
+	recoveryRequest.Requirements = grant.plan.ApplyRequirements()
+	recoveryRequest.Artifacts = cloneApplyArtifactSnapshots(grant.artifacts)
+	if err := preparer.PrepareProductApplyRecovery(ctx, recoveryRequest, grant.plan.OutputRoot(), grant.expiresAt); err != nil {
+		return applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor.recovery", "persist exact Product Apply recovery authority", err)
+	}
+	return nil
+}
+
+// applyRuntimeExecutionFailure reports a failed adapter call, as a reconcile
+// requirement when the adapter left a dispatched operation behind.
+func applyRuntimeExecutionFailure(adapter applyRuntimeExecutor, request applyRuntimeExecutionRequest, err error) error {
+	cause := applyExecutorError(generationartifact.ErrExecutorFailed, "apply.executor", "runtime executor failed", err)
+	requestDigest := ""
+	if digester, ok := adapter.(applyRuntimeRequestDigester); ok {
+		requestDigest, _ = digester.runtimeRequestDigest(request)
+	} else if shared, sealErr := sharedExecutionRequest(request); sealErr == nil {
+		requestDigest = shared.RequestDigest
+	}
+	if reconcile := newProductApplyReconcileRequiredError(cause, requestDigest); reconcile != nil {
+		return reconcile
+	}
+	return cause
 }
 
 func validateApplyExecutionSupport(entry applyExecutorEntry, requirements generationartifact.ApplyRequirements, artifacts []applyArtifactSnapshot) error {
@@ -421,38 +322,44 @@ func validateApplyExecutionSupport(entry applyExecutorEntry, requirements genera
 			return applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor.capabilities", "no registered adapter supports runtime %q with delivery %q and engine %q", nil, runtime.RuntimeKind, runtime.RuntimeDelivery, runtime.RuntimeEngine)
 		}
 	}
-	for _, binding := range requirements.AccessBindings {
+	if err := validateApplyAccessSupport(entry, requirements.AccessBindings, runtimeByID); err != nil {
+		return err
+	}
+	if err := validateApplyBackupTargetSupport(entry, requirements.BackupTargetBindings, runtimeByID); err != nil {
+		return err
+	}
+	return validateApplyArtifactSupport(entry, artifacts)
+}
+
+func validateApplyAccessSupport(entry applyExecutorEntry, bindings []generationartifact.ApplyAccessBindingRequirement, runtimeByID map[string]generationartifact.ApplyRuntimeRequirement) error {
+	for _, binding := range bindings {
 		runtime, exists := runtimeByID[binding.RuntimeRequirementID]
-		if !exists || !containsApplyString(runtime.AccessBindingRefs, binding.ID) || binding.ContractOwnerRef != runtime.ProviderRef {
-			return applyExecutorError(generationartifact.ErrBindingMismatch, "apply.executor.accessCapabilities", "Home access binding %q has no exact governed runtime authority", nil, binding.ID)
+		bound := exists && containsApplyString(runtime.AccessBindingRefs, binding.ID) && binding.ContractOwnerRef == runtime.ProviderRef
+		if !bound {
+			return homeApplyAccess.unboundError(binding.ID)
 		}
-		capability := applyAccessCapability{
-			OwnerKind: runtime.OwnerKind, OwnerRef: runtime.OwnerRef, OwnerContractHash: runtime.OwnerContractHash,
-			ProviderRef: runtime.ProviderRef, ProviderContractHash: runtime.ProviderContractHash,
-			ModuleRef: runtime.ModuleRef, ModuleContractHash: runtime.ModuleContractHash,
-			UnitRef: runtime.UnitRef, UnitContractHash: runtime.UnitContractHash,
-			CapabilityRef: binding.CapabilityRef, CapabilityContractHash: binding.CapabilityContractHash,
-		}
-		if _, supported := entry.accessCapabilities[capability]; !supported {
-			return applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor.accessCapabilities", "selected adapter does not consume exact Home access capability %q", nil, binding.CapabilityRef)
+		if err := homeApplyAccess.requireSupport(entry.accessCapabilities, runtime, binding.CapabilityRef, binding.CapabilityContractHash); err != nil {
+			return err
 		}
 	}
-	for _, binding := range requirements.BackupTargetBindings {
+	return nil
+}
+
+func validateApplyBackupTargetSupport(entry applyExecutorEntry, bindings []generationartifact.ApplyBackupTargetBindingRequirement, runtimeByID map[string]generationartifact.ApplyRuntimeRequirement) error {
+	for _, binding := range bindings {
 		runtime, exists := runtimeByID[binding.RuntimeRequirementID]
-		if !exists || !containsApplyString(runtime.BackupTargetBindingRefs, binding.ID) || binding.ContractOwnerRef != runtime.ProviderRef {
-			return applyExecutorError(generationartifact.ErrBindingMismatch, "apply.executor.backupTargetCapabilities", "Cloud backup-target binding %q has no exact governed runtime authority", nil, binding.ID)
+		bound := exists && containsApplyString(runtime.BackupTargetBindingRefs, binding.ID) && binding.ContractOwnerRef == runtime.ProviderRef
+		if !bound {
+			return backupTargetApplyAccess.unboundError(binding.ID)
 		}
-		capability := applyAccessCapability{
-			OwnerKind: runtime.OwnerKind, OwnerRef: runtime.OwnerRef, OwnerContractHash: runtime.OwnerContractHash,
-			ProviderRef: runtime.ProviderRef, ProviderContractHash: runtime.ProviderContractHash,
-			ModuleRef: runtime.ModuleRef, ModuleContractHash: runtime.ModuleContractHash,
-			UnitRef: runtime.UnitRef, UnitContractHash: runtime.UnitContractHash,
-			CapabilityRef: binding.CapabilityRef, CapabilityContractHash: binding.CapabilityContractHash,
-		}
-		if _, supported := entry.backupTargetCapabilities[capability]; !supported {
-			return applyExecutorError(generationartifact.ErrExecutorMissing, "apply.executor.backupTargetCapabilities", "selected adapter does not consume exact Cloud backup-target capability %q", nil, binding.CapabilityRef)
+		if err := backupTargetApplyAccess.requireSupport(entry.backupTargetCapabilities, runtime, binding.CapabilityRef, binding.CapabilityContractHash); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func validateApplyArtifactSupport(entry applyExecutorEntry, artifacts []applyArtifactSnapshot) error {
 	for _, artifact := range artifacts {
 		contract := applyArtifactCapability{
 			OwnerKind: artifact.OwnerKind, OwnerContractHash: artifact.OwnerContractHash,

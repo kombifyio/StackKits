@@ -32,7 +32,8 @@ const (
 	// (added after it). Its root is destroyed through OpenTofu, which runs the
 	// wrapper's destroy-time `docker compose down` without volumes or, for a
 	// native Docker-provider root, removes its containers and networks and
-	// forgets its data volumes, and then removed.
+	// forgets its data volumes, and then removed. A workload's Compose file
+	// stays as the record of the release that wrote its data.
 	ActionDestroyed = "destroyed"
 	// ActionRestored: the root exists and differs from the checkpoint. Its
 	// state, configuration and payload are restored and convergence is

@@ -29,7 +29,7 @@ func (service *Service) Activate(ctx context.Context, input ActivateInput) (resu
 	}
 	if input.Transfer == nil {
 		if err := backuplifecycle.VerifyRestoreResult(input.WorkspaceRoot, input.RestoreResult); err != nil {
-			return Result{}, stageFailure(StageStagedResult, fmt.Errorf("restoreactivation: verify staged restore result: %w", err))
+			return Result{}, NotStarted(StageStagedResult, fmt.Errorf("restoreactivation: verify staged restore result: %w", err))
 		}
 	}
 	authority, err := DeriveAuthority(

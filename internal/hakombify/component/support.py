@@ -6,12 +6,17 @@ take a home out of kombify. Without an interface it needs, the integration does 
 `REVIEWED_BEFORE` takes a review of the new release.
 """
 
+from collections.abc import Callable
 from enum import Enum
 from importlib import import_module
 import logging
+from typing import TYPE_CHECKING
 
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION, __version__
 from homeassistant.core import HomeAssistant
+
+if TYPE_CHECKING:
+    from .restore import RestorePoint
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +31,9 @@ _STATE_INTERFACES: tuple[tuple[str, str], ...] = (
     ("homeassistant.core", "StateMachine.async_all"),
     (f"{_HELPERS}.area_registry", "async_get"),
     (f"{_HELPERS}.area_registry", "AreaRegistry.async_get_area"),
+    (f"{_HELPERS}.area_registry", "AreaRegistry.async_list_areas"),
+    (f"{_HELPERS}.floor_registry", "async_get"),
+    (f"{_HELPERS}.floor_registry", "FloorRegistry.async_list_floors"),
     (f"{_HELPERS}.device_registry", "async_get"),
     (f"{_HELPERS}.device_registry", "DeviceRegistry.async_get"),
     (f"{_HELPERS}.device_registry", "async_get_effective_area_id"),
@@ -34,6 +42,13 @@ _STATE_INTERFACES: tuple[tuple[str, str], ...] = (
 )
 # The same for everything else, as far as Home Assistant does not promise it to custom components.
 _INTERFACES: tuple[tuple[str, str], ...] = (
+    (f"{_HELPERS}.area_registry", "AreaRegistry.async_create"),
+    (f"{_HELPERS}.area_registry", "AreaRegistry.async_get_area_by_name"),
+    (f"{_HELPERS}.area_registry", "AreaRegistry.async_update"),
+    (f"{_HELPERS}.floor_registry", "FloorRegistry.async_create"),
+    (f"{_HELPERS}.floor_registry", "FloorRegistry.async_get_floor_by_name"),
+    (f"{_HELPERS}.floor_registry", "FloorRegistry.async_update"),
+    (f"{_HELPERS}.floor_registry", "FloorRegistry.async_get_floor"),
     (_PIPELINE, "async_create_default_pipeline"),
     (_PIPELINE, "async_update_pipeline"),
     (_PIPELINE, "async_get_pipelines"),
@@ -49,6 +64,7 @@ _INTERFACES: tuple[tuple[str, str], ...] = (
     (f"{_HELPERS}.chat_session", "current_session.get"),
     ("homeassistant.data_entry_flow", "FlowManager.async_progress_by_init_data_type"),
     (f"{_HELPERS}.entity", "entity_sources"),
+    (f"{_HELPERS}.entity_registry", "async_entries_for_config_entry"),
     (f"{_HELPERS}.network", "is_hass_url"),
     ("homeassistant.loader", "async_get_zeroconf"),
     (f"{_HELPERS}.discovery_flow", "async_create_flow"),
@@ -57,6 +73,33 @@ _INTERFACES: tuple[tuple[str, str], ...] = (
     (f"{__package__}.assistant", "async_add_assistant"),
     (f"{__package__}.discovery", "HomeDevices"),
 )
+
+
+_BACKUP = "homeassistant.components.backup"
+_BACKUP_INTERFACES = (
+    (_BACKUP, "async_get_manager"),
+    (_BACKUP, "BackupManager.async_create_backup"),
+    (_BACKUP, "LocalBackupAgent.get_backup_path"),
+    (_BACKUP, "BackupAgent.async_download_backup"),
+    (_BACKUP, "BackupAgent.async_get_backup"),
+    (_BACKUP, "BackupAgent.async_list_backups"),
+    (f"{_BACKUP}.manager", "KnownBackups.get"),
+    (f"{_HELPERS}.recorder", "async_migration_in_progress"),
+    ("homeassistant.util.async_iterator", "AsyncIteratorReader.abort"),
+    ("securetar", "SecureTarDecryptStream"),
+    ("securetar", "SecureTarRootKeyContext"),
+    (f"{__package__}.restore", "restore_point"),
+)
+
+
+def backup_provider() -> Callable[[HomeAssistant], "RestorePoint"] | None:
+    """Load backup support off the event loop, only when editing places. A missing interface leaves reads available."""
+    if missing := _missing_interface(_BACKUP_INTERFACES):
+        _LOGGER.error("Home Assistant %s has no %s, which kombify needs to verify backups", __version__, missing)
+        return None
+    from .restore import restore_point  # noqa: PLC0415
+
+    return restore_point
 
 
 class Support(Enum):

@@ -90,6 +90,24 @@ func computeProfileLimits(data []byte, moduleID string) (*selectedPaaSRuntimeLim
 	if err != nil {
 		return nil, 0, err
 	}
+	return selectedProfileLimits(input)
+}
+
+// catalogProfileLimits verifies the name as well as the body. The canonical
+// body hash alone cannot distinguish a relabelled allocation.
+func catalogProfileLimits(data []byte, moduleID string, profiles map[string]string, retained map[string][]string) (*selectedPaaSRuntimeLimits, int64, error) {
+	input, err := resolvedplan.ParseModuleComputeProfileInput(data, moduleID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if input.Profile["profileHash"] != input.ProfileHash ||
+		(profiles[input.ProfileRef] != input.ProfileHash && !slices.Contains(retained[input.ProfileRef], input.ProfileHash)) {
+		return nil, 0, fmt.Errorf("selected compute profile differs from its catalog binding")
+	}
+	return selectedProfileLimits(input)
+}
+
+func selectedProfileLimits(input resolvedplan.ModuleComputeProfileInput) (*selectedPaaSRuntimeLimits, int64, error) {
 	budgets := make([]moduleResourceBudget, 0, 2)
 	for _, block := range []string{"reservation", "headroom"} {
 		body, err := json.Marshal(input.Profile[block])

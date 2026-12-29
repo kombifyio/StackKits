@@ -35,12 +35,84 @@
       "enumValues": [
         "gitea",
         "forgejo"
-      ]
+      ],
+      "planInput": true
     },
     {
       "id": "forge-url",
       "type": "url",
-      "required": false
+      "required": false,
+      "planInput": true
+    },
+    {
+      "id": "parallel-jobs",
+      "type": "integer",
+      "required": false,
+      "default": 2,
+      "label": "Jobs at the same time",
+      "help": "More jobs at once finish sooner but need more memory and processor time.",
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "max-run-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 60,
+      "help": "A run that takes longer is stopped.",
+      "label": "Longest run",
+      "max": 120,
+      "min": 5,
+      "unit": "minutes"
+    },
+    {
+      "id": "approval-mode",
+      "type": "enum",
+      "required": false,
+      "default": "forks",
+      "enumValues": [
+        "forks",
+        "pull-requests",
+        "all-events"
+      ],
+      "enumLabels": {
+        "forks": "Outside contributors",
+        "pull-requests": "Every pull request",
+        "all-events": "Every change"
+      },
+      "help": "Changes from this group wait for your approval before they run.",
+      "label": "Ask before running"
+    },
+    {
+      "id": "session-hours",
+      "type": "integer",
+      "required": false,
+      "default": 72,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 720,
+      "min": 1,
+      "unit": "hours"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
     }
   ],
   "workloadRef": "dev-ci",
@@ -97,6 +169,40 @@
         "/bin/sh",
         "-ec",
         "command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null; exec /bin/woodpecker-agent"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "parallel-jobs",
+          "valueEnvironment": "WOODPECKER_MAX_WORKFLOWS"
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "error"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "warn"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "info"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "debug"
+          }
+        }
       ],
       "dependsOn": [
         "woodpecker-server"
@@ -173,6 +279,65 @@
           "secretEnvironment": {
             "WOODPECKER_FORGEJO_CLIENT": "forge-client",
             "WOODPECKER_FORGEJO_SECRET": "forge-secret"
+          }
+        },
+        {
+          "settingRef": "max-run-minutes",
+          "valueEnvironment": "WOODPECKER_DEFAULT_PIPELINE_TIMEOUT"
+        },
+        {
+          "settingRef": "approval-mode",
+          "value": "forks",
+          "environment": {
+            "WOODPECKER_DEFAULT_APPROVAL_MODE": "forks"
+          }
+        },
+        {
+          "settingRef": "approval-mode",
+          "value": "pull-requests",
+          "environment": {
+            "WOODPECKER_DEFAULT_APPROVAL_MODE": "pull_requests"
+          }
+        },
+        {
+          "settingRef": "approval-mode",
+          "value": "all-events",
+          "environment": {
+            "WOODPECKER_DEFAULT_APPROVAL_MODE": "all_events"
+          }
+        },
+        {
+          "settingRef": "session-hours",
+          "environment": {
+            "WOODPECKER_SESSION_EXPIRES": "{value}h"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "error"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "warn"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "info"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "WOODPECKER_LOG_LEVEL": "debug"
           }
         }
       ],

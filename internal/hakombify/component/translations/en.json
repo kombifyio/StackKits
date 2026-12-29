@@ -81,6 +81,14 @@
       "title": "The Companion cannot control this home",
       "description": "kombify could not connect this home. The Companion cannot read or switch anything here. kombify keeps trying by itself. If this notice stays, remove kombify under Settings > Devices & services, then add it again."
     },
+    "home_taken": {
+      "title": "kombify already has a connection for this Home Assistant",
+      "description": "A Home Assistant with the same installation ID is already connected to your account. This can be the original if you are using a copy or a restored backup here. kombify does not hand over its connection. If this is a copy, remove kombify here; the other connection stays. If this is the Home Assistant you want to use, disconnect the old connection in Companion Studio under Home Assistant. Then sign in again here and assign your agents again."
+    },
+    "home_identity_unavailable": {
+      "title": "This home could not be identified",
+      "description": "Home Assistant could not provide its installation ID. The Companion cannot read or control devices here. Check Home Assistant storage and reload the kombify integration."
+    },
     "home_unreachable": {
       "title": "This home is not connected to kombify right now",
       "description": "The Companion cannot read or switch anything here until the connection is back. Check your internet connection. kombify then connects by itself."

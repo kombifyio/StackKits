@@ -20,7 +20,27 @@
       "nextcloud-euro-office-setup"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 100,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2000,
+      "min": 10,
+      "unit": "MB"
+    },
+    {
+      "id": "editor-plugins",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Extensions",
+      "help": "Adds the extra tools that come with the editors."
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -97,6 +117,23 @@
         "ref": "ghcr.io/euro-office/documentserver:v9.3.4-hotfix.1",
         "digest": "sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290"
       },
+      "settingVariants": [
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "MAX_FILE_SIZE",
+          "factor": 1048576
+        },
+        {
+          "settingRef": "max-upload-size",
+          "environment": {
+            "NGINX_CLIENT_MAX_BODY_SIZE": "{value}m"
+          }
+        },
+        {
+          "settingRef": "editor-plugins",
+          "valueEnvironment": "PLUGINS_ENABLED"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "ALLOW_PRIVATE_IP_ADDRESS": "true",

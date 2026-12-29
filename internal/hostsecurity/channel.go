@@ -3,21 +3,18 @@ package hostsecurity
 import (
 	"context"
 	"net/netip"
-	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 )
 
 // ManagementPath is everything a repair must not cut: the ports sshd listens
 // on, the SSH sessions in use right now, the owner's configured management
-// networks, and the accounts that hold a login key.
+// networks, and the account in use.
 type ManagementPath struct {
 	SSHPorts          []int    `json:"ssh_ports"`
 	SessionPeers      []string `json:"session_peers,omitempty"`
 	ManagementSources []string `json:"management_sources,omitempty"`
 	SessionUser       string   `json:"session_user,omitempty"`
-	KeyAccounts       []string `json:"key_accounts,omitempty"`
 	InSSHSession      bool     `json:"in_ssh_session"`
 	// SSHInstalled is false when the host has no sshd, in which case there is
 	// no ssh path to preserve.
@@ -87,7 +84,6 @@ func (o *observation) detectManagementPath(ctx context.Context, settings *sshdOb
 	}
 
 	path.SessionUser = o.sessionUser(path.InSSHSession)
-	path.KeyAccounts = o.accountsWithLoginKeys(settings)
 	return path
 }
 
@@ -111,29 +107,6 @@ func (o *observation) sessionUser(inSSHSession bool) string {
 		user = strings.TrimSpace(o.engine.Host.Getenv("USER"))
 	}
 	return user
-}
-
-// loginKeyProblem reports whether disabling password logins would lock the
-// owner out: no account holds an authorized key, or the account in use holds
-// none of its own.
-func loginKeyProblem(keyAccounts []string, sessionUser string) (blocked bool, detail string) {
-	if len(keyAccounts) == 0 {
-		return true, "no account has an authorized SSH key, so disabling password logins would lock every ssh login out"
-	}
-	if sessionUser != "" && !slices.Contains(keyAccounts, sessionUser) {
-		return true, sessionUser + " is logged in without an authorized SSH key of their own, so disabling password logins would cut this session's next login"
-	}
-	return false, ""
-}
-
-// keyGuidance names the account that needs a key and the command that finishes
-// the repair afterwards.
-func keyGuidance(sessionUser string) string {
-	account := "the execution or owner account that logs in over ssh"
-	if sessionUser != "" {
-		account = sessionUser
-	}
-	return "add an SSH key for " + account + " (~/.ssh/authorized_keys), then run `stackkit host security repair --control " + ControlSSHPassword + " --apply`"
 }
 
 // sshPeers reads `ss -H -t -n state established` and returns the remote
@@ -168,46 +141,6 @@ func explicitPeer(peer netip.Addr) bool {
 		return false
 	}
 	return !matchAny(privateSourcesV4, peer) && !matchAny(privateSourcesV6, peer)
-}
-
-// accountsWithLoginKeys lists accounts that hold at least one authorized SSH
-// key, so disabling password logins cannot leave the host with no way in.
-func (o *observation) accountsWithLoginKeys(settings *sshdObservation) []string {
-	patterns := []string{".ssh/authorized_keys"}
-	if settings != nil {
-		if configured := settings.values["authorizedkeysfile"]; len(configured) > 0 {
-			patterns = strings.Fields(strings.Join(configured, " "))
-		}
-	}
-	homes := o.accountHomes()
-	var accounts []string
-	for name, home := range homes {
-		for _, pattern := range patterns {
-			if strings.EqualFold(pattern, "none") {
-				continue
-			}
-			path := strings.NewReplacer("%h", home, "%u", name, "%%", "%").Replace(pattern)
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(home, path)
-			}
-			if raw, err := o.engine.Host.ReadFile(path); err == nil && hasAuthorizedKey(string(raw)) {
-				accounts = append(accounts, name)
-				break
-			}
-		}
-	}
-	sort.Strings(accounts)
-	return accounts
-}
-
-func hasAuthorizedKey(content string) bool {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") {
-			return true
-		}
-	}
-	return false
 }
 
 // accountHomes maps login accounts to their home directories from

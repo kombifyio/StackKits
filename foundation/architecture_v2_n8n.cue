@@ -92,7 +92,7 @@ _architectureV2N8nWorkloads: [
 			// the credential encryption key and database password stay in StackKits custody.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: N8nAppSettings.inputs
 				secretInputs: {
 					allowedRefs: ["database-password", "encryption-key"]
 					requiredRefs: ["database-password", "encryption-key"]

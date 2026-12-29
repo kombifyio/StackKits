@@ -2,10 +2,11 @@
   "domain": "stackkits",
   "name": "StackKits",
   "codeowners": [],
+  "after_dependencies": ["backup"],
   "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/kombifyio/stackKits",
   "integration_type": "system",
   "iot_class": "local_push",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.0.1"
 }

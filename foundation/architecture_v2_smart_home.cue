@@ -49,7 +49,7 @@ _architectureV2HomeAssistantInstanceAlternatives: [for instance in _architecture
 	}
 	setup: {mode: "manual", owner: "operator", actionRefs: []}
 	inputs: {
-		settings: {allowedRefs: [], requiredRefs: []}
+		settings: notApplicable: reason: "This Home Assistant runs outside the containers StackKits manages, so you change it in Home Assistant itself."
 		secretInputs: {allowedRefs: [], requiredRefs: []}
 	}
 }]

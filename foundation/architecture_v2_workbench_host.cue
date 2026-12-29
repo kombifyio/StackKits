@@ -24,7 +24,7 @@ _architectureV2WorkbenchHostWorkloads: [#WorkloadContractV2 & {
 		runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}}]}
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		infrastructure: _architectureV2WorkbenchHostInfrastructure
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+		inputs: {settings: {notApplicable: reason: "The host only starts the workbench runtime; you choose agents, models and limits in the workbench itself."}, secretInputs: {allowedRefs: [], requiredRefs: []}}
 	}, _architectureV2OpenCodeAlternative]
 }]
 _architectureV2WorkbenchHostLifecycles: [#ApplicationLifecycleContractV1 & {

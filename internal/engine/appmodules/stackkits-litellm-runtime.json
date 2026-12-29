@@ -17,7 +17,49 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "answer-wait-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 100,
+      "help": "The app gives up on a slow answer after this time.",
+      "label": "Wait for an answer",
+      "max": 600,
+      "min": 1,
+      "unit": "minutes"
+    },
+    {
+      "id": "worker-processes",
+      "type": "integer",
+      "required": false,
+      "default": 1,
+      "help": "More processes answer more requests at once and need more memory.",
+      "label": "Server processes",
+      "max": 8,
+      "min": 1
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -79,6 +121,45 @@
         "/bin/sh",
         "-ec",
         "mkdir -p /etc/litellm && printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' > /etc/litellm/config.yaml && exec /app/docker/prod_entrypoint.sh --config /etc/litellm/config.yaml --port 4000"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "answer-wait-minutes",
+          "valueEnvironment": "REQUEST_TIMEOUT",
+          "factor": 60
+        },
+        {
+          "settingRef": "worker-processes",
+          "valueEnvironment": "NUM_WORKERS"
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "LITELLM_LOG": "ERROR"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "LITELLM_LOG": "WARNING"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "LITELLM_LOG": "INFO"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "LITELLM_LOG": "DEBUG"
+          }
+        }
       ],
       "dependsOn": [],
       "environment": {

@@ -21,6 +21,7 @@
     "unitRef": "nextcloud",
     "templateRef": "builtin://workloads/nextcloud/bundle/v2.json",
     "templateVersion": "2.0.0",
+    "allowAnyResources": true,
     "dataBinding": "workload",
     "dataClasses": [
       "personal"
@@ -32,8 +33,7 @@
     ],
     "routeRequired": true,
     "schemaBoundary": "companions:workload-companion-list-v1|overwrite-cli-url:route-origin|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included|upstream-cron:5m|identity:pocketid-oidc-native|ingress-auth:native|oidc-login:3.4.0+pkce-s256|php:home-ca-curl|startup:healthy-postgres-tcp-valkey",
-    "schemaFormat": "workload-bundle/v2",
-    "allowAnyResources": true
+    "schemaFormat": "workload-bundle/v2"
   },
   "delivery": {
     "contract": "opentofu-stage1",
@@ -50,7 +50,112 @@
       "nextcloud-owner-login"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "language",
+      "type": "enum",
+      "required": false,
+      "default": "en",
+      "enumValues": [
+        "en",
+        "de",
+        "fr",
+        "es",
+        "it"
+      ],
+      "enumLabels": {
+        "en": "English",
+        "de": "Deutsch",
+        "fr": "Français",
+        "es": "Español",
+        "it": "Italiano"
+      },
+      "help": "The language people see until they choose their own.",
+      "label": "Default language"
+    },
+    {
+      "id": "phone-region",
+      "type": "string",
+      "required": false,
+      "default": "",
+      "help": "Two letters such as DE, so people can leave out the country code.",
+      "label": "Country for phone numbers",
+      "maxLength": 2,
+      "pattern": "[A-Z]{2}"
+    },
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "trash-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "Deleted items can be restored for this long, then they are gone for good.",
+      "label": "Empty the trash after",
+      "max": 3650,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 512,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 16384,
+      "min": 16,
+      "unit": "MB"
+    },
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 15,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "script-memory",
+      "type": "integer",
+      "required": false,
+      "default": 512,
+      "help": "Raise this when large files or pages fail to load.",
+      "label": "Memory per page",
+      "max": 4096,
+      "min": 256,
+      "unit": "MB"
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "warning",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "route": {
     "serviceRef": "files",
     "targetPort": 80,
@@ -107,6 +212,76 @@
         "/bin/sh",
         "-ec",
         "echo '<?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)&&!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d->server))return $o; header_remove(\"Content-Length\"); $d->server.=$a; return json_encode($d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "language",
+          "valueEnvironment": "NC_default_language"
+        },
+        {
+          "settingRef": "phone-region",
+          "valueEnvironment": "NC_default_phone_region"
+        },
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "NC_default_timezone"
+        },
+        {
+          "settingRef": "trash-days",
+          "environment": {
+            "NC_trashbin_retention_obligation": "auto, {value}"
+          }
+        },
+        {
+          "settingRef": "max-upload-size",
+          "environment": {
+            "PHP_UPLOAD_LIMIT": "{value}M"
+          }
+        },
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "APACHE_BODY_LIMIT",
+          "factor": 1048576
+        },
+        {
+          "settingRef": "session-days",
+          "valueEnvironment": "NC_remember_login_cookie_lifetime",
+          "factor": 86400
+        },
+        {
+          "settingRef": "script-memory",
+          "environment": {
+            "PHP_MEMORY_LIMIT": "{value}M"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "NC_loglevel": "3"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "NC_loglevel": "2"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "NC_loglevel": "1"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "NC_loglevel": "0"
+          }
+        }
       ],
       "dependsOn": [
         "nextcloud-postgres",

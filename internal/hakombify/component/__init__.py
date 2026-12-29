@@ -1,21 +1,20 @@
 """kombify for Home Assistant: the Companion as assistant, and this home for the Companion."""
 
 from dataclasses import dataclass
-import hashlib
 import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform, __version__
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv, instance_id, issue_registry as ir
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import KombifyClient
 from .auth import KombifyAuth, KombifyError, KombifySignInNeeded
-from .const import CONF_CONNECTION_ID, CONF_REFRESH_TOKEN, DOMAIN
-from .home_link import HomeLink, async_show_issue
+from .const import CONF_CONNECTION_ID, CONF_CONNECTION_REFUSED, CONF_REFRESH_TOKEN, DOMAIN
+from .home_link import HomeLink, async_installation, async_show_ended, async_show_issue
 from .support import Support, async_support
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,14 +101,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> b
         devices.async_listen()
         entry.async_create_background_task(hass, devices.async_run(), "kombify devices")
 
+    if (installation := await async_installation(hass)) is None:
+        # Without a name of its own this home could be taken for another one. Everything else works without the link.
+        _LOGGER.error("Home Assistant has no valid instance ID, so the Companion cannot read or switch this home")
+        async_show_issue(hass, "home_identity_unavailable")
+        return True
+    if reason := entry.data.get(CONF_CONNECTION_REFUSED):
+        async_show_ended(hass, reason)
+        entry.async_start_reauth(hass)
+        return True
     link = HomeLink(
         hass,
         session,
         client,
-        "home-assistant-" + hashlib.sha256((await instance_id.async_get(hass)).encode()).hexdigest()[:32],
+        installation,
         entry.data.get(CONF_CONNECTION_ID),
         lambda connection_id: keep(**{CONF_CONNECTION_ID: connection_id}),
         lambda: entry.async_start_reauth(hass),
+        lambda reason: keep(**{CONF_CONNECTION_REFUSED: reason}),
         states_only=support is Support.STATES,
     )
     entry.async_create_background_task(hass, link.async_run(), "kombify home connection")

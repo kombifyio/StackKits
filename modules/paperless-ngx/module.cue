@@ -243,6 +243,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["paperless-owner-login"]
 	}
+	settings: foundation.PaperlessAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -299,6 +300,19 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PAPERLESS_DBUSER: "paperless"
 				PAPERLESS_REDIS: "redis://paperless-valkey:6379"
 			}
+			settingVariants: [
+				{settingRef: "ocr-languages", valueEnvironment: "PAPERLESS_OCR_LANGUAGE"},
+				{settingRef: "ocr-mode", valueEnvironment: "PAPERLESS_OCR_MODE"},
+				{settingRef: "date-order", value: "day-first", environment: {PAPERLESS_DATE_ORDER: "DMY"}},
+				{settingRef: "date-order", value: "month-first", environment: {PAPERLESS_DATE_ORDER: "MDY"}},
+				{settingRef: "date-order", value: "year-first", environment: {PAPERLESS_DATE_ORDER: "YMD"}},
+				{settingRef: "time-zone", valueEnvironment: "PAPERLESS_TIME_ZONE"},
+				{settingRef: "trash-days", valueEnvironment: "PAPERLESS_EMPTY_TRASH_DELAY"},
+				{settingRef: "session-days", valueEnvironment: "PAPERLESS_SESSION_COOKIE_AGE", factor: 86400},
+				{settingRef: "delete-duplicates", valueEnvironment: "PAPERLESS_CONSUMER_DELETE_DUPLICATES"},
+				{settingRef: "split-by-barcode", valueEnvironment: "PAPERLESS_CONSUMER_ENABLE_BARCODES"},
+				{settingRef: "parallel-jobs", valueEnvironment: "PAPERLESS_TASK_WORKERS"},
+			]
 			secretEnvironment: {
 				PAPERLESS_ADMIN_PASSWORD: "owner-password"
 				PAPERLESS_DBPASS: "database-password"

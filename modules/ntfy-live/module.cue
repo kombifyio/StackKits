@@ -116,6 +116,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["ntfy-live-delivery-check"]
 	}
+	settings: foundation.NtfyLiveAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -158,6 +159,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				NTFY_WEB_PUSH_PRIVATE_KEY: ""
 				NTFY_WEB_PUSH_PUBLIC_KEY:  ""
 			}
+			settingVariants: [
+				{settingRef: "message-size-kb", environment: {NTFY_MESSAGE_SIZE_LIMIT: "{value}k"}},
+				{settingRef: "request-burst", valueEnvironment: "NTFY_VISITOR_REQUEST_LIMIT_BURST"},
+				{settingRef: "keepalive-seconds", environment: {NTFY_KEEPALIVE_INTERVAL: "{value}s"}},
+				{settingRef: "log-level", value: "error", environment: {NTFY_LOG_LEVEL: "ERROR"}},
+				{settingRef: "log-level", value: "warning", environment: {NTFY_LOG_LEVEL: "WARN"}},
+				{settingRef: "log-level", value: "info", environment: {NTFY_LOG_LEVEL: "INFO"}},
+				{settingRef: "log-level", value: "debug", environment: {NTFY_LOG_LEVEL: "DEBUG"}},
+			]
 			secretEnvironment: {}
 			networks: ["ntfy-live-internal"]
 			health: {kind: "http", path: "/v1/health", port: 80}

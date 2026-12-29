@@ -247,6 +247,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	entryComponent: "panel"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["calagopus"]
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.CalagopusAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		requiredSafetyInit: ["panel-bootstrap", "panel-keys", "wings-bootstrap"]
@@ -308,6 +309,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				REDIS_URL:                "redis://panel-cache"
 				TZ:                       "UTC"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+			]
 			secretEnvironment: {}
 			secretFiles: [
 				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
@@ -478,6 +482,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				WINGS_UID:                                      "988"
 				WINGS_USERNAME:                                 "calagopus"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "TZ"},
+				{settingRef: "max-upload-size", valueEnvironment: "CALAGOPUS_API_UPLOAD_LIMIT"},
+				{settingRef: "restart-crashed", valueEnvironment: "CALAGOPUS_SYSTEM_CRASH_DETECTION_ENABLED"},
+				{settingRef: "console-lines", valueEnvironment: "CALAGOPUS_SYSTEM_WEBSOCKET_LOG_COUNT"},
+			]
 			environmentFromRoute: {
 				CALAGOPUS_ALLOWED_ORIGINS: "https-base-url-list"
 			}

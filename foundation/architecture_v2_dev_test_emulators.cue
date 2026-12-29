@@ -77,7 +77,7 @@ _architectureV2DevTestEmulatorWorkloads: [#WorkloadContractV2 & {
 			compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}}]
 		}
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+		inputs: {settings: RedroidAppSettings.inputs, secretInputs: {allowedRefs: [], requiredRefs: []}}
 	}, {
 		id:          "dockur-windows"
 		providerRef: "stackkits-dockur-windows"
@@ -92,7 +92,7 @@ _architectureV2DevTestEmulatorWorkloads: [#WorkloadContractV2 & {
 			compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}}]
 		}
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+		inputs: {settings: DockurWindowsAppSettings.inputs, secretInputs: {allowedRefs: [], requiredRefs: []}}
 	}]
 }, #WorkloadContractV2 & {
 	metadata: {
@@ -126,7 +126,7 @@ _architectureV2DevTestEmulatorWorkloads: [#WorkloadContractV2 & {
 		}
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		inputs: {
-			settings: {allowedRefs: [], requiredRefs: []}
+			settings: BrowserlessAppSettings.inputs
 			secretInputs: {allowedRefs: ["token"], requiredRefs: ["token"]}
 		}
 	}]

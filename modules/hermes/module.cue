@@ -101,6 +101,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.HermesAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -157,6 +158,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				HERMES_DASHBOARD_PORT: "9119"
 				SEARXNG_URL: "http://searxng:8080"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "HERMES_TIMEZONE"},
+				{settingRef: "session-hours", valueEnvironment: "HERMES_DASHBOARD_BASIC_AUTH_TTL_SECONDS", factor: 3600},
+				{settingRef: "agent-steps", valueEnvironment: "HERMES_MAX_ITERATIONS"},
+				{settingRef: "agent-idle-minutes", valueEnvironment: "HERMES_AGENT_TIMEOUT", factor: 60},
+				{settingRef: "schedule-idle-minutes", valueEnvironment: "HERMES_CRON_TIMEOUT", factor: 60},
+				{settingRef: "background-notices", valueEnvironment: "HERMES_BACKGROUND_NOTIFICATIONS"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/opt/data", class: "persistent", backup: true},

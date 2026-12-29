@@ -17,7 +17,50 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "parallel-jobs",
+      "type": "integer",
+      "required": false,
+      "default": 4,
+      "label": "Jobs at the same time",
+      "help": "More jobs at once finish sooner but need more memory and processor time.",
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "queue-length",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "Further jobs wait in line; beyond this number they are refused.",
+      "label": "Waiting jobs",
+      "max": 100,
+      "min": 0
+    },
+    {
+      "id": "max-run-seconds",
+      "type": "integer",
+      "required": false,
+      "default": 60,
+      "help": "A run that takes longer is stopped.",
+      "label": "Longest run",
+      "max": 3600,
+      "min": 10,
+      "unit": "seconds"
+    },
+    {
+      "id": "max-request-size",
+      "type": "integer",
+      "required": false,
+      "default": 10,
+      "help": "Larger requests are refused.",
+      "label": "Largest request",
+      "max": 500,
+      "min": 1,
+      "unit": "MB"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -71,6 +114,26 @@
         "ref": "ghcr.io/browserless/chromium:v2.66.0",
         "digest": "sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429"
       },
+      "settingVariants": [
+        {
+          "settingRef": "parallel-jobs",
+          "valueEnvironment": "CONCURRENT"
+        },
+        {
+          "settingRef": "queue-length",
+          "valueEnvironment": "QUEUED"
+        },
+        {
+          "settingRef": "max-run-seconds",
+          "valueEnvironment": "TIMEOUT",
+          "factor": 1000
+        },
+        {
+          "settingRef": "max-request-size",
+          "valueEnvironment": "MAX_PAYLOAD_SIZE",
+          "factor": 1048576
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "CONCURRENT": "4",

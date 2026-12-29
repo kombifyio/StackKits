@@ -132,9 +132,10 @@ func (e Evidence) OverallFor(scope Scope) State {
 	return overall(enforced)
 }
 
-// ReasonNoAuthorizedKey marks ssh.password_authentication drift that cannot be
-// repaired yet because disabling password logins would lock the owner out: no
-// account (or not the account in use) holds an authorized SSH key.
+// ReasonNoAuthorizedKey marks ssh.password_authentication or ssh.root_login
+// drift that cannot be repaired yet because taking the password login away could
+// lock the owner out: the account in use has not proven a key login of its own
+// that still works.
 const ReasonNoAuthorizedKey = "no_authorized_key"
 
 // ReasonExposedPublishedPort marks a container-published port bound beyond

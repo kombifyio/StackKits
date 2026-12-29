@@ -3,8 +3,9 @@
 The optional connector keeps one outbound connection from a server to the
 kombify account it is paired with, so the owner's agents reach what the owner
 allows on that server. StackKits installs and keeps it as a managed service on
-Basement Kit and Cloud Kit. It is off until the owner pairs the server, and a
-homelab without a kombify account neither has nor needs it.
+every kit; on a Modern Homelab each server is paired on its own. It is off until
+the owner pairs the server, and a homelab without a kombify account neither has
+nor needs it.
 
 Contract: `connector.cue`. The CLI embeds it and writes exactly the service it
 declares.

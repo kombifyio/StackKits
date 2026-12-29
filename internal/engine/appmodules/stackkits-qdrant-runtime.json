@@ -17,7 +17,49 @@
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "max-request-size",
+      "type": "integer",
+      "required": false,
+      "default": 32,
+      "help": "Larger requests are refused.",
+      "label": "Largest request",
+      "max": 1024,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "search-threads",
+      "type": "integer",
+      "required": false,
+      "default": 0,
+      "help": "More threads answer sooner; 0 lets the app decide.",
+      "label": "Processor threads per search",
+      "max": 64,
+      "min": 0
+    },
+    {
+      "id": "log-level",
+      "type": "enum",
+      "required": false,
+      "default": "info",
+      "enumValues": [
+        "error",
+        "warning",
+        "info",
+        "debug"
+      ],
+      "enumLabels": {
+        "error": "Errors only",
+        "warning": "Warnings",
+        "info": "Normal",
+        "debug": "Everything"
+      },
+      "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+      "label": "Log detail"
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -88,6 +130,44 @@
         "ref": "docker.io/qdrant/qdrant:v1.20.0",
         "digest": "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
       },
+      "settingVariants": [
+        {
+          "settingRef": "max-request-size",
+          "valueEnvironment": "QDRANT__SERVICE__MAX_REQUEST_SIZE_MB"
+        },
+        {
+          "settingRef": "search-threads",
+          "valueEnvironment": "QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS"
+        },
+        {
+          "settingRef": "log-level",
+          "value": "error",
+          "environment": {
+            "QDRANT__LOG_LEVEL": "ERROR"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "warning",
+          "environment": {
+            "QDRANT__LOG_LEVEL": "WARN"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "info",
+          "environment": {
+            "QDRANT__LOG_LEVEL": "INFO"
+          }
+        },
+        {
+          "settingRef": "log-level",
+          "value": "debug",
+          "environment": {
+            "QDRANT__LOG_LEVEL": "DEBUG"
+          }
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "QDRANT__TELEMETRY_DISABLED": "true"

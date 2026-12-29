@@ -20,7 +20,16 @@
       "openhab-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "Etc/UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -99,6 +108,12 @@
         "ref": "docker.io/openhab/openhab:5.2.5",
         "digest": "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81"
       },
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        }
+      ],
       "dependsOn": [],
       "environment": {
         "OPENHAB_HTTP_PORT": "8080"

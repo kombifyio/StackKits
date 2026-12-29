@@ -1978,10 +1978,11 @@ baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline
   named or drifted controls that can be restored automatically, records each
   control before and after, and is idempotent. It refuses, before making the
   change, a firewall that would cut an ssh session in use or a
-  `--management-source` on any sshd port, and disabling password logins when no
-  account holds an authorized key (the step is `blocked` with `reason_code`
-  `no_authorized_key`, password logins stay on and the remaining controls are
-  still repaired); a new sshd or firewall configuration that does
+  `--management-source` on any sshd port, and disabling password logins (root's
+  included) until the account in use has proven a key login of its own on this
+  server (the step is `blocked` with `reason_code` `no_authorized_key`, password
+  logins stay on and the remaining controls are still repaired; see
+  [Security](SECURITY.md#host-security-baseline)); a new sshd or firewall configuration that does
   not validate or take effect is rolled back to the previous one. fail2ban
   ignores the management path. A control that cannot be observed, or that has an
   approved exception, is not touched. A Cloud site's firewall and root login are

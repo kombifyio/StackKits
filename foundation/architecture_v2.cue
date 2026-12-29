@@ -636,6 +636,7 @@ import (
 	let _lowerName = strings.ToLower(name)
 	let _lowerHost = strings.ToLower(host)
 	let _derivedHost = "id.\(_lowerName)"
+
 	// This release serves only the derived sign-in origin host; any differing
 	// explicit host is refused fail-closed until renderers and certificates
 	// support a separate sign-in origin.
@@ -7339,7 +7340,8 @@ _otlpTransportPostureV1: {
 					serviceMatches:   list.MaxItems(0)
 					externalHealth: [for health in module.health if health.id == alternative.route.healthRef && health.kind == "contract" {health.id}] & list.MinItems(1) & list.MaxItems(1)
 				}
-				settingsRefs: [for inputRef in alternative.inputs.settings.allowedRefs {
+				let moduleRefs = [if alternative.inputs.settings.moduleRefs != _|_ {alternative.inputs.settings.moduleRefs}, []][0]
+				settingsRefs: [for inputRef in alternative.inputs.settings.allowedRefs if !list.Contains(moduleRefs, inputRef) {
 					ref: inputRef
 					matches: [for unit in module.renderUnits for publicInputRef in unit.publicInputRefs if publicInputRef == inputRef {unit.id}] & list.MinItems(1) & list.MaxItems(1)
 				}]
@@ -7448,7 +7450,7 @@ _otlpTransportPostureV1: {
 				for module in modules
 				if module.metadata.id == moduleRef && module.providerRef == providerContract.metadata.id {module.metadata.id},
 			] & list.MinItems(1) & list.MaxItems(1)
-		}
+		},
 	]
 	integrity: moduleCapabilities: [for moduleContract in modules for capabilityRef in moduleContract.provides {
 		module:     moduleContract.metadata.id
@@ -8705,8 +8707,15 @@ _otlpTransportPostureV1: {
 		settings: {
 			allowedRefs: [...#ContractID] | *[]
 			requiredRefs: [...#ContractID] | *[]
+			// moduleRefs are the settings the application module realizes itself
+			// (#AppModuleV3.components[].settingVariants); no render unit names
+			// them. The rest are inputs of the module's render units.
+			moduleRefs?: [...#ContractID] & list.MinItems(1)
 			// Optional Configure UI metadata; only declared public scalar inputs.
 			descriptors: [...#PublicConfigurationSettingV1] | *[]
+			// notApplicable says why an application has nothing an owner can set
+			// here, for example because it keeps its settings in its own database.
+			notApplicable?: reason: string & !=""
 		}
 		secretInputs: {
 			allowedRefs: [...#ContractID] | *[]
@@ -8746,6 +8755,10 @@ _otlpTransportPostureV1: {
 	_configurationKeysAllowed: [for descriptor in inputs.settings.descriptors {
 		[for ref in inputs.settings.allowedRefs if ref == descriptor.key {ref}] & list.MinItems(1) & list.MaxItems(1)
 	}]
+	if inputs.settings.moduleRefs != _|_ {
+		_settingsModuleRefsUnique: list.UniqueItems(inputs.settings.moduleRefs) & true
+		_settingsModuleRefsAllowed: [for ref in inputs.settings.moduleRefs {list.Contains(inputs.settings.allowedRefs, ref) & true}]
+	}
 	_settingsAllowedUnique:  list.UniqueItems(inputs.settings.allowedRefs) & true
 	_settingsRequiredUnique: list.UniqueItems(inputs.settings.requiredRefs) & true
 	_secretsAllowedUnique:   list.UniqueItems(inputs.secretInputs.allowedRefs) & true
@@ -12471,9 +12484,23 @@ _otlpTransportPostureV1: {
 }
 
 // Public Configure descriptors never declare secrets or arbitrary spec paths.
+// default is the value the application runs with while the owner set none.
 #PublicConfigurationSettingV1: {
 	key:   #ContractID
 	type:  "string" | "number" | "boolean"
 	label: string & !=""
+	help?:    string & !=""
+	default?: string | number | bool
 	options?: [...(string | number | bool)] & list.MinItems(1)
+	optionLabels?: [string]: string & !=""
+	// A number with a step is a whole number counted from min (or 0).
+	min?:       number
+	max?:       number
+	step?:      number & >0
+	unit?:      string & !=""
+	maxLength?: int & >0
+	pattern?:   string & !=""
+	// time-zone: the text is an IANA time zone name.
+	format?: "time-zone"
+	widens?: #UseCaseWidening
 }

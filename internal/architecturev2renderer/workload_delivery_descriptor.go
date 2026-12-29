@@ -198,9 +198,12 @@ type ApplicationDeliveryBundleDescriptor struct {
 	NodeRef           string
 	InstanceRef       string
 	SecretRefs        map[string]string
-	Components        []ApplicationDeliveryComponentDescriptor
-	ConfigFiles       []ApplicationDeliveryConfigFileDescriptor
-	Route             ApplicationDeliveryRouteDescriptor
+	// Settings are the recorded owner settings the module realizes itself;
+	// Components already carry their effect.
+	Settings    map[string]string
+	Components  []ApplicationDeliveryComponentDescriptor
+	ConfigFiles []ApplicationDeliveryConfigFileDescriptor
+	Route       ApplicationDeliveryRouteDescriptor
 	// ServicePort is the declared target port of the workload service endpoint
 	// (used to probe unrouted TCP-service workloads such as Redroid ADB 5555).
 	ServicePort int

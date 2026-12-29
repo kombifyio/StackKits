@@ -152,12 +152,12 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		return false
 	}
 	for _, f := range r.ap.Snapshot.Floors {
-		if !want("floor", f.FloorID) || f.Name == "" {
+		if !want("floor", f.FloorID) || clipName(f.Name) == "" {
 			continue
 		}
 		id := placeID("flr_", f.FloorID)
 		level := 0
-		if f.Level != nil && *f.Level >= -10 && *f.Level <= 100 {
+		if storableLevel(f.Level) {
 			level = *f.Level
 		}
 		r.g.Floors = append(r.g.Floors, Floor{ID: id, Name: clipName(f.Name), Level: level,
@@ -165,7 +165,7 @@ func (r *resolver) importHA(reimport map[string]bool) {
 		r.m.Floors[id] = f.FloorID
 	}
 	for _, a := range r.ap.Snapshot.Areas {
-		if !want("room", a.AreaID) || a.Name == "" {
+		if !want("room", a.AreaID) || clipName(a.Name) == "" {
 			continue
 		}
 		id := placeID("rom_", a.AreaID)

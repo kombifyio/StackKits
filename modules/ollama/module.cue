@@ -136,7 +136,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				valueEnvironment: "OPENAI_API_BASE_URL"
 				secretEnvironment: OPENAI_API_KEY: "external-provider-api-key"
 				egress: true
-			}]
+			},
+				{settingRef: "language", value: "auto", environment: {DEFAULT_LOCALE: ""}},
+				{settingRef: "language", value: "en", environment: {DEFAULT_LOCALE: "en-US"}},
+				{settingRef: "language", value: "de", environment: {DEFAULT_LOCALE: "de-DE"}},
+				{settingRef: "language", value: "fr", environment: {DEFAULT_LOCALE: "fr-FR"}},
+				{settingRef: "language", value: "es", environment: {DEFAULT_LOCALE: "es-ES"}},
+				{settingRef: "language", value: "it", environment: {DEFAULT_LOCALE: "it-IT"}},
+				{settingRef: "team-channels", valueEnvironment: "ENABLE_CHANNELS"},
+				{settingRef: "follow-up-questions", valueEnvironment: "ENABLE_FOLLOW_UP_GENERATION"},
+			]
 			dependsOn: ["ollama"]
 			environment: {
 				ENABLE_OPENAI_API:               "false"
@@ -174,6 +183,11 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				OLLAMA_CONTEXT_LENGTH: "8192"
 				OLLAMA_KEEP_ALIVE:     "5m"
 			}
+			settingVariants: [
+				{settingRef: "context-length", valueEnvironment: "OLLAMA_CONTEXT_LENGTH"},
+				{settingRef: "model-keep-minutes", environment: {OLLAMA_KEEP_ALIVE: "{value}m"}},
+				{settingRef: "parallel-answers", valueEnvironment: "OLLAMA_NUM_PARALLEL"},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "models", target: "/root/.ollama", class: "persistent"},

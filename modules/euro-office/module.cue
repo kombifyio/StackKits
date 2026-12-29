@@ -126,6 +126,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		setupMode:          "on-demand"
 		setupActionRefs: ["nextcloud-euro-office-setup"]
 	}
+	settings: foundation.EuroOfficeAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -176,6 +177,11 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				JWT_ENABLED:              "true"
 				JWT_HEADER:               "Authorization"
 			}
+			settingVariants: [
+				{settingRef: "max-upload-size", valueEnvironment: "MAX_FILE_SIZE", factor: 1048576},
+				{settingRef: "max-upload-size", environment: {NGINX_CLIENT_MAX_BODY_SIZE: "{value}m"}},
+				{settingRef: "editor-plugins", valueEnvironment: "PLUGINS_ENABLED"},
+			]
 			secretEnvironment: {
 				JWT_SECRET: "jwt-secret"
 			}

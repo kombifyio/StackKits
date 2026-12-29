@@ -1,10 +1,12 @@
 package applicationlifecycle
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +25,15 @@ const (
 	VaultwardenAdoptionProfile   = "vaultwarden-container-in-place/v1"
 	CloudreveAdoptionProfile     = "cloudreve-container-in-place/v1"
 	AdoptionSchemaVersion        = "stackkit.application-adoption/v1"
+
+	// HomeAssistantSupervisorReadProfile describes Home Assistant OS and
+	// supervised installations. It is no adoption profile and is therefore not
+	// registered: such an installation can be read, never operated.
+	HomeAssistantSupervisorReadProfile = "home-assistant-supervisor-read/v1"
+	AdoptionModeInPlace                = "adopt_in_place"
+	AdoptionModeObserve                = "observe"
+	InstallationContainer              = "container"
+	InstallationSupervisor             = "supervisor"
 )
 
 // AdoptionProfileSpec defines a supported First-Class in-place adoption
@@ -223,6 +234,116 @@ type AdoptionSource struct {
 	HasExternalRecorder bool     `json:"hasExternalRecorder,omitempty"`
 	VersionDrift        bool     `json:"versionDrift,omitempty"`
 	ObservedImageDigest string   `json:"observedImageDigest,omitempty"`
+	// Instance is nil when the read did not look into the data mount.
+	Instance *AdoptionInstance `json:"instance,omitempty"`
+	// Configuration summarizes what the data mount configures; nil when unread.
+	Configuration *AdoptionConfiguration `json:"configuration,omitempty"`
+	// Unproven names each value the read cannot state completely and why.
+	Unproven map[string]string `json:"unproven,omitempty"`
+}
+
+// AdoptionConfiguration names what is configured, without addresses, names or
+// credentials. Unreadable lists the files that left a value unknown.
+type AdoptionConfiguration struct {
+	Integrations []string `json:"integrations"`
+	// MQTTBroker is none, same_host, other_host or unknown.
+	MQTTBroker string `json:"mqttBroker"`
+	// Automations is nil when automations.yaml is not provably the only source.
+	Automations *int     `json:"automations,omitempty"`
+	Unreadable  []string `json:"unreadable,omitempty"`
+}
+
+// AdoptionContents lists what a Home Assistant installation consists of, one by
+// one and without paths, addresses, credentials or names a person chose.
+// Unproven names each kind that is not listed completely and why: a missing
+// item of such a kind is unknown, not absent.
+type AdoptionContents struct {
+	Items    []AdoptionContentItem `json:"items"`
+	Unproven map[string]string     `json:"unproven,omitempty"`
+	Settings *AdoptionSettings     `json:"settings,omitempty"`
+}
+
+// AdoptionSettings are the basic settings the installed Home Assistant release
+// accepts, read from its own source files. Nil means unknown, with the reason
+// under Unproven "setting". With settings present, that gap says that this
+// installation makes, or may make, a basic setting the release does not list.
+// Settings of single integrations are not covered.
+type AdoptionSettings struct {
+	Version string            `json:"version"`
+	Items   []AdoptionSetting `json:"items"`
+}
+
+// AdoptionSetting names one accepted key, never its configured value.
+type AdoptionSetting struct {
+	Key string `json:"key"`
+	// Type is text, integer, number, boolean, choice, list or group.
+	Type     string   `json:"type,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Allowed  []string `json:"allowed,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	// Unproven is type, or allowed when the release restricts the value in a
+	// way its source does not state as data.
+	Unproven string `json:"unproven,omitempty"`
+}
+
+// Digest covers every listed part except how many devices are registered, which
+// changes in normal use.
+func (c *AdoptionContents) Digest() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	bound := *c
+	bound.Items = slices.Clone(c.Items)
+	for i := range bound.Items {
+		bound.Items[i].Devices = nil
+	}
+	// The probe orders items with their device count, so order them again.
+	slices.SortFunc(bound.Items, func(a, b AdoptionContentItem) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version),
+			cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Location, b.Location), cmp.Compare(a.Detail, b.Detail))
+	})
+	raw, err := resolvedplan.CanonicalJSON(bound)
+	if err != nil {
+		return "", err
+	}
+	return setupDigest(raw), nil
+}
+
+// AdoptionContentItem leaves out every field the read could not prove.
+type AdoptionContentItem struct {
+	// Kind is addon, custom_integration, community_package, database,
+	// network_storage or external_service.
+	Kind    string `json:"kind"`
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	// Origin is official, community, local, hacs, manual or unknown.
+	Origin string `json:"origin,omitempty"`
+	// Location is installation, supervisor, same_host, other_host, network,
+	// internet or unknown.
+	Location string `json:"location"`
+	// Detail is the database engine, the use and protocol of a network storage
+	// or the category of a community package.
+	Detail string `json:"detail,omitempty"`
+	// Devices counts the devices Home Assistant registered for an integration.
+	Devices *int `json:"devices,omitempty"`
+}
+
+// AdoptionInstance names the installation inside the container. An empty
+// Identity or Version means the read-only inspection found no proof; it is
+// never filled with an assumption.
+type AdoptionInstance struct {
+	// Identity is the digest-based name the home graph uses for the same
+	// installation, never the native instance ID. A restored clone
+	// shares it, so only ContainerID and Revision tell two copies apart.
+	Identity         string `json:"identity"`
+	InstallationType string `json:"installationType"`
+	Version          string `json:"version"`
+}
+
+func (i *AdoptionInstance) Equal(other *AdoptionInstance) bool {
+	return i == other || (i != nil && other != nil && *i == *other)
 }
 
 func (s AdoptionSource) Equal(other AdoptionSource) bool {
@@ -239,7 +360,10 @@ func (s AdoptionSource) Equal(other AdoptionSource) bool {
 		s.HasCustomComponents == other.HasCustomComponents &&
 		s.HasExternalRecorder == other.HasExternalRecorder &&
 		s.VersionDrift == other.VersionDrift &&
-		s.ObservedImageDigest == other.ObservedImageDigest
+		s.ObservedImageDigest == other.ObservedImageDigest &&
+		s.Instance.Equal(other.Instance) &&
+		reflect.DeepEqual(s.Configuration, other.Configuration) &&
+		reflect.DeepEqual(s.Unproven, other.Unproven)
 }
 
 type AdoptionNotice struct {
@@ -278,6 +402,20 @@ func adoptionNotices(profile AdoptionProfileSpec, source AdoptionSource) []Adopt
 			Message:  "Attached USB/serial radio devices are preserved in place without container recreation.",
 		})
 	}
+	if source.Instance != nil && source.Instance.Identity == "" {
+		notices = append(notices, AdoptionNotice{
+			Code:     "installation_identity_unknown",
+			Severity: "warning",
+			Message:  fmt.Sprintf("%s has no readable installation identity; only this exact container is identified.", profile.DisplayName),
+		})
+	}
+	if source.SourceOrigin == InstallationSupervisor {
+		return append(notices, AdoptionNotice{
+			Code:     "supervisor_read_only",
+			Severity: "warning",
+			Message:  "A Home Assistant Supervisor manages this installation. It was only read and cannot be adopted or controlled.",
+		})
+	}
 	if source.NetworkMode == "host" {
 		notices = append(notices, AdoptionNotice{
 			Code:     "host_network_preserved",
@@ -301,7 +439,13 @@ type AdoptionPlan struct {
 	AdmittedOperations []string         `json:"admittedOperations"`
 	VerifiedOwnerRef   string           `json:"verifiedOwnerRef"`
 	Notices            []AdoptionNotice `json:"notices,omitempty"`
-	PlanDigest         string           `json:"planDigest,omitempty"`
+	// ContentsDigest binds the plan to the parts the person saw, so a changed
+	// part needs a new decision. It is no part of the source identity: an update
+	// after the adoption does not break the binding.
+	ContentsDigest string `json:"contentsDigest,omitempty"`
+	PlanDigest     string `json:"planDigest,omitempty"`
+	// Contents informs the person. PlanDigest covers it through ContentsDigest.
+	Contents *AdoptionContents `json:"contents,omitempty"`
 }
 
 type AdoptionResult struct {
@@ -311,6 +455,7 @@ type AdoptionResult struct {
 	OperationID        string           `json:"operationId"`
 	ProfileRef         string           `json:"profileRef"`
 	Mode               string           `json:"mode"`
+	ContentsDigest     string           `json:"contentsDigest,omitempty"`
 	PlanDigest         string           `json:"planDigest"`
 	Source             AdoptionSource   `json:"source"`
 	OwnedFields        []string         `json:"ownedFields"`
@@ -331,7 +476,7 @@ type AdoptionReceipt struct {
 	Evidence      Evidence                                      `json:"evidence"`
 }
 
-func NewAdoptionPlan(contract Contract, source AdoptionSource, ownerRef string) (AdoptionPlan, error) {
+func NewAdoptionPlan(contract Contract, source AdoptionSource, ownerRef, contentsDigest string) (AdoptionPlan, error) {
 	if contract.Adoption == nil || contract.Delivery.AdapterRef != "standalone-compose" {
 		return AdoptionPlan{}, errors.New("application adoption is unsupported for the selected lifecycle and runtime adapter")
 	}
@@ -340,7 +485,11 @@ func NewAdoptionPlan(contract Contract, source AdoptionSource, ownerRef string) 
 		return AdoptionPlan{}, errors.New("application adoption is unsupported for the selected lifecycle and runtime adapter")
 	}
 	a := contract.Adoption
-	p := AdoptionPlan{SchemaVersion: AdoptionSchemaVersion, APIVersion: "stackkit.application-adoption-plan/v1", Authority: authorityFromContract(contract), WorkloadRef: contract.WorkloadRef, ProfileRef: a.ProfileRef, Mode: a.Mode, Source: source, OwnedFields: a.OwnedFields, PreservedFields: a.PreservedFields, AdmittedOperations: a.Operations, VerifiedOwnerRef: ownerRef, Notices: adoptionNotices(profile, source)}
+	p := AdoptionPlan{SchemaVersion: AdoptionSchemaVersion, APIVersion: "stackkit.application-adoption-plan/v1", Authority: authorityFromContract(contract), WorkloadRef: contract.WorkloadRef, ProfileRef: a.ProfileRef, Mode: a.Mode, Source: source, OwnedFields: a.OwnedFields, PreservedFields: a.PreservedFields, AdmittedOperations: a.Operations, VerifiedOwnerRef: ownerRef, Notices: adoptionNotices(profile, source), ContentsDigest: contentsDigest}
+	if source.SourceOrigin == InstallationSupervisor || (source.Instance != nil && source.Instance.InstallationType == InstallationSupervisor) {
+		p.ProfileRef, p.Mode = HomeAssistantSupervisorReadProfile, AdoptionModeObserve
+		p.OwnedFields, p.AdmittedOperations = []string{}, []string{}
+	}
 	raw, err := resolvedplan.CanonicalJSON(p)
 	if contract.AdoptionBaselinePlanHash != "" {
 		raw, err = resolvedplan.CanonicalJSON(map[string]any{"plan": p, "baselinePlanHash": contract.AdoptionBaselinePlanHash})

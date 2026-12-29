@@ -94,6 +94,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.DoclingAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog"]
 		provided: []
@@ -132,6 +133,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				DOCLING_SERVE_MAX_SYNC_WAIT: "600"
 				HF_HUB_OFFLINE: "1"
 			}
+			settingVariants: [
+				{settingRef: "parallel-jobs", valueEnvironment: "DOCLING_SERVE_ENG_LOC_NUM_WORKERS"},
+				{settingRef: "cpu-threads", valueEnvironment: "DOCLING_NUM_THREADS"},
+				{settingRef: "answer-wait-minutes", valueEnvironment: "DOCLING_SERVE_MAX_SYNC_WAIT", factor: 60},
+				{settingRef: "result-keep-minutes", valueEnvironment: "DOCLING_SERVE_RESULT_REMOVAL_DELAY", factor: 60},
+				{settingRef: "log-level", value: "warning", environment: {DOCLING_SERVE_LOG_LEVEL: "WARNING"}},
+				{settingRef: "log-level", value: "info", environment: {DOCLING_SERVE_LOG_LEVEL: "INFO"}},
+				{settingRef: "log-level", value: "debug", environment: {DOCLING_SERVE_LOG_LEVEL: "DEBUG"}},
+			]
 			secretEnvironment: {}
 			networks: ["docling-internal"]
 			health: {kind: "http", path: "/health", port: 5001}

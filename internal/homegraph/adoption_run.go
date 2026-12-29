@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 )
@@ -20,7 +21,7 @@ const (
 	AdoptionResultSchema  = "stackkit.home-graph-adoption-result/v1"
 	// RegistryBackupSchema identifies the Home Assistant registry backup the
 	// node writes before an adoption is applied.
-	RegistryBackupSchema = "kombify.home_graph.ha_registry_backup.v1"
+	RegistryBackupSchema = "kombify.home_graph.ha_registry_backup.v2"
 
 	// AdoptionInventory reads Home Assistant and returns the plan; it never
 	// writes to Home Assistant. AdoptionApply applies a confirmed plan.
@@ -49,6 +50,7 @@ var ErrAdoptionStale = errors.New("homegraph: the adoption plan changed since th
 
 // ErrAdoptionUndecided means a conflict of the plan carries no decision and
 // no side was chosen for all conflicts.
+// Neither side nor decideAll answers which of several counterparts is meant.
 var ErrAdoptionUndecided = errors.New("homegraph: a conflict of the adoption plan has no decision")
 
 // AdoptionRecord is the adoption state the node keeps in its mapping. A
@@ -75,10 +77,13 @@ func (m Mapping) SyncBlocked(leading string) bool {
 	return m.Adoption.State != AdoptionConfirmed || m.Adoption.Leading != leading
 }
 
-// AdoptionDecision is the person's choice for one conflict.
+// AdoptionDecision is the person's choice for one conflict. HAID is the
+// counterpart of a name_collision kept from Home Assistant, one of its
+// candidates.
 type AdoptionDecision struct {
 	ConflictID string `json:"conflictId"`
 	Side       Side   `json:"side"`
+	HAID       string `json:"haId,omitempty"`
 }
 
 // AdoptionRequest is the document Cloud hands to the node through Homelab.
@@ -136,6 +141,9 @@ func (r AdoptionRequest) Validate() error {
 		if d.Side != SideKombify && d.Side != SideHA {
 			return fmt.Errorf("decisions: side %q", d.Side)
 		}
+		if d.HAID != "" && (d.Side != SideHA || len(d.HAID) > 255) {
+			return errors.New("decisions: haId is invalid")
+		}
 		if seen[d.ConflictID] {
 			return errors.New("decisions: duplicate conflictId")
 		}
@@ -179,18 +187,19 @@ type AdoptionBackup struct {
 
 // RegistryBackup is the stored Home Assistant registry backup document.
 type RegistryBackup struct {
-	Installation string     `json:"installation"`
-	Schema       string     `json:"schema"`
-	TakenAt      string     `json:"taken_at"`
-	Floors       []HAFloor  `json:"floors"`
-	Areas        []HAArea   `json:"areas"`
-	Labels       []HALabel  `json:"labels"`
-	Devices      []HADevice `json:"devices"`
+	NativeBackupID string     `json:"native_backup_id"`
+	Installation   string     `json:"installation"`
+	Schema         string     `json:"schema"`
+	TakenAt        string     `json:"taken_at"`
+	Floors         []HAFloor  `json:"floors"`
+	Areas          []HAArea   `json:"areas"`
+	Labels         []HALabel  `json:"labels"`
+	Devices        []HADevice `json:"devices"`
 }
 
 // NewRegistryBackup wraps a snapshot as a backup document.
-func NewRegistryBackup(snap HASnapshot, now time.Time) RegistryBackup {
-	return RegistryBackup{Schema: RegistryBackupSchema, Installation: snap.Installation, TakenAt: now.UTC().Format(time.RFC3339),
+func NewRegistryBackup(snap HASnapshot, backupID string, now time.Time) RegistryBackup {
+	return RegistryBackup{Schema: RegistryBackupSchema, NativeBackupID: backupID, Installation: snap.Installation, TakenAt: now.UTC().Format(time.RFC3339),
 		Floors: nonNil(snap.Floors), Areas: nonNil(snap.Areas), Labels: nonNil(snap.Labels), Devices: nonNil(snap.Devices)}
 }
 
@@ -388,15 +397,15 @@ func (m Mapping) admitsAdoption(g Graph) bool {
 // Apply re-plans, refuses with ErrInstallationUnproven when Home Assistant does
 // not name its installation, with ErrAdoptionStale when the plan differs from
 // the confirmed digest (checked again right before the first write) and with
-// ErrAdoptionUndecided when a conflict has no decision, calls backup with the
-// registry snapshot before any write, resolves the decisions and applies their
+// ErrAdoptionUndecided when a conflict has no decision, resolves the decisions,
+// verifies a native backup, saves its id with the registry snapshot and applies their
 // projection before mirroring the chosen leader. Nothing is ever deleted in
 // Home Assistant.
 // On an apply error the returned mapping holds the progress made and is
 // pending, so no plain sync builds on half an adoption. When the adoption was
 // to replace the links of another installation, those stay instead; the next
 // plan finds the objects already created by their name.
-func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mapping, now time.Time, backup func(HASnapshot) (AdoptionBackup, error)) (AdoptionResult, Mapping, error) {
+func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mapping, now time.Time, backup func(HASnapshot, string) (AdoptionBackup, error)) (AdoptionResult, Mapping, error) {
 	m = m.Clone()
 	snap, err := reg.Snapshot(ctx)
 	if err != nil {
@@ -454,18 +463,31 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 	if result.Truncated || req.PlanDigest != digest || !m.admitsAdoption(req.Graph) || req.Graph.Revision == 9007199254740991 {
 		return AdoptionResult{}, m, ErrAdoptionStale
 	}
-	decisions := map[string]Side{}
+	decisions := map[string]Decision{}
 	for _, d := range req.Decisions {
-		decisions[d.ConflictID] = d.Side
+		decisions[d.ConflictID] = Decision{Side: d.Side, HAID: d.HAID}
 	}
-	known := map[string]bool{}
+	known, chosen := map[string]bool{}, map[string]bool{}
 	for _, c := range ap.Conflicts {
 		known[c.ID] = true
 		if _, ok := decisions[c.ID]; !ok {
 			if req.DecideAll == "" {
 				return AdoptionResult{}, m, ErrAdoptionUndecided
 			}
-			decisions[c.ID] = req.DecideAll
+			decisions[c.ID] = Decision{Side: req.DecideAll}
+		}
+		d := decisions[c.ID]
+		if c.Kind != ConflictNameCollision {
+			if d.HAID != "" {
+				return AdoptionResult{}, m, ErrAdoptionStale
+			}
+			continue
+		}
+		if d.Side == SideHA {
+			if !slices.Contains(c.Candidates, d.HAID) || chosen[c.Subject+":"+d.HAID] {
+				return AdoptionResult{}, m, ErrAdoptionUndecided
+			}
+			chosen[c.Subject+":"+d.HAID] = true
 		}
 	}
 	for id := range decisions {
@@ -478,7 +500,14 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 	if err != nil {
 		return AdoptionResult{}, m, err
 	}
-	ref, err := backup(snap)
+	// Every confirmed adoption and leader change needs its own native
+	// backup, even if a previous mapping already records one.
+	backupID, err := verifiedBackup(ctx, reg, snap.Installation)
+	if err != nil {
+		return AdoptionResult{}, m, err
+	}
+	projection.Mapping.NativeBackupID = backupID
+	ref, err := backup(snap, backupID)
 	if err != nil {
 		return AdoptionResult{}, m, fmt.Errorf("homegraph: registry backup: %w", err)
 	}

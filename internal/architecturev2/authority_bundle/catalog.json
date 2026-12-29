@@ -20351,12 +20351,6 @@
                   "matches": [
                     "home-assistant"
                   ],
-                  "ref": "kombify-notify"
-                },
-                {
-                  "matches": [
-                    "home-assistant"
-                  ],
                   "ref": "lan-discovery"
                 },
                 {
@@ -20370,6 +20364,12 @@
                     "home-assistant"
                   ],
                   "ref": "homekit-bridge-ip"
+                },
+                {
+                  "matches": [
+                    "home-assistant"
+                  ],
+                  "ref": "kombify-notify"
                 }
               ]
             }
@@ -21893,13 +21893,13 @@
                   "matches": [
                     "adguard-home"
                   ],
-                  "ref": "dns-policy"
+                  "ref": "lan-listener"
                 },
                 {
                   "matches": [
                     "adguard-home"
                   ],
-                  "ref": "lan-listener"
+                  "ref": "dns-policy"
                 }
               ]
             }
@@ -35761,7 +35761,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:715869a280dc8abcc6faaea1f0c0ca65730a1c9f3b8e9195693e7bc766a3f471",
+          "contractHash": "sha256:a9a656975c496ca9c7191062ee892c14541bc45b4cd4ef4aff79c9c47ca073ec",
           "id": "openhands",
           "inputBindings": [
             {
@@ -37263,7 +37263,7 @@
             "entrypoint": [
               "/bin/sh",
               "-ec",
-              "printf 'use_default_settings: true\\nsearch:\\n  formats:\\n    - html\\n    - json\\n' \u003e /etc/searxng/settings.yml \u0026\u0026 if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml \u003e\u003e /etc/searxng/settings.yml \u0026\u0026 chmod 0600 /etc/searxng/settings.yml; fi \u0026\u0026 exec /usr/local/searxng/entrypoint.sh"
+              "printf 'use_default_settings: true\\nsearch:\\n  safe_search: %s\\n  autocomplete: \"%s\"\\n  formats:\\n    - html\\n    - json\\n' \"${STACKKIT_SEARXNG_SAFE_SEARCH:-0}\" \"${STACKKIT_SEARXNG_AUTOCOMPLETE-duckduckgo}\" \u003e /etc/searxng/settings.yml \u0026\u0026 if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml \u003e\u003e /etc/searxng/settings.yml \u0026\u0026 chmod 0600 /etc/searxng/settings.yml; fi \u0026\u0026 exec /usr/local/searxng/entrypoint.sh"
             ],
             "environment": {
               "SEARXNG_LIMITER": "false",
@@ -40250,7 +40250,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:b7a4823b4925a8c98720f644ace3031d71b87e1afc0429825d29c6e94c70f259",
+          "contractHash": "sha256:7102efee146b129aec32e17a6cf65a8b1631b9179805b6bd2058113eb32055f9",
           "id": "roundcube",
           "inputBindings": [
             {
@@ -44389,6 +44389,10 @@
       "runtime": {
         "components": [
           {
+            "command": [
+              "dashboard",
+              "/config"
+            ],
             "dependsOn": [],
             "health": {
               "kind": "http",
@@ -54165,7 +54169,7 @@
             "command": [
               "/bin/sh",
               "-ec",
-              "mkdir -p /data /data/cache \u0026\u0026 chown -R 1000:1000 /data /data/cache \u0026\u0026 (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) \u0026\u0026 grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) \u0026\u0026 (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) \u0026\u0026 usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) \u0026\u0026 printf 'log:\\n  level: info\\nrunner:\\n  file: /data/.runner\\n  capacity: 2\\n  timeout: 1h\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' \u003e /data/config.yaml \u0026\u0026 chown 1000:1000 /data/config.yaml \u0026\u0026 exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"
+              "mkdir -p /data /data/cache \u0026\u0026 chown -R 1000:1000 /data /data/cache \u0026\u0026 (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) \u0026\u0026 grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) \u0026\u0026 (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) \u0026\u0026 usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) \u0026\u0026 printf 'log:\\n  level: %s\\nrunner:\\n  file: /data/.runner\\n  capacity: %s\\n  timeout: %s\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' \"${STACKKIT_RUNNER_LOG_LEVEL:-info}\" \"${STACKKIT_RUNNER_CAPACITY:-2}\" \"${STACKKIT_RUNNER_TIMEOUT:-1h}\" \u003e /data/config.yaml \u0026\u0026 chown 1000:1000 /data/config.yaml \u0026\u0026 exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"
             ],
             "dependsOn": [],
             "egress": true,
@@ -55933,7 +55937,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:90f259424b178586a6ee96663d2305f15370a5db8be0ee8ce0abcbf62d6cdd24",
+          "contractHash": "sha256:b35a5c081011b5f63d368b3d7719552ddf15e8dc7fd31c0cf5b57926c88f9305",
           "id": "adguard-home",
           "inputBindings": [
             {
@@ -56144,8 +56148,8 @@
               "adguard-home-internal"
             ],
             "resources": {
-              "memoryLimit": "256m",
-              "memoryReservation": "128m"
+              "memoryLimit": "192m",
+              "memoryReservation": "64m"
             },
             "role": "application",
             "secretEnvironment": {
@@ -65598,8 +65602,74 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "machine-learning",
+                "model-keep-minutes",
+                "process-damaged-images",
+                "time-zone",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": true,
+                  "help": "Recognises faces and finds photos by what is in them; this needs more memory on your server.",
+                  "key": "machine-learning",
+                  "label": "Faces and smart search",
+                  "type": "boolean"
+                },
+                {
+                  "default": 5,
+                  "help": "The model stays in memory this long after the last question, so the next answer starts faster.",
+                  "key": "model-keep-minutes",
+                  "label": "Keep the model ready",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": false,
+                  "help": "The app also creates previews for files with errors, which may look broken.",
+                  "key": "process-damaged-images",
+                  "label": "Read damaged photos",
+                  "type": "boolean"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "machine-learning",
+                "model-keep-minutes",
+                "process-damaged-images",
+                "time-zone",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -65732,8 +65802,52 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "process-damaged-images",
+                "time-zone",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "The app also creates previews for files with errors, which may look broken.",
+                  "key": "process-damaged-images",
+                  "label": "Read damaged photos",
+                  "type": "boolean"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "process-damaged-images",
+                "time-zone",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -65893,14 +66007,39 @@
             },
             "settings": {
               "allowedRefs": [
-                "disable-registration"
+                "disable-registration",
+                "log-level"
               ],
               "descriptors": [
                 {
+                  "default": false,
+                  "help": "Nobody can create another account; turn this on once everyone in your home has one.",
                   "key": "disable-registration",
                   "label": "Disable new account registration",
                   "type": "boolean"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
                 }
+              ],
+              "moduleRefs": [
+                "log-level"
               ],
               "requiredRefs": []
             }
@@ -66035,8 +66174,78 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "instance-name",
+                "disable-registration",
+                "session-days",
+                "login-captcha",
+                "max-edit-size",
+                "parallel-transfers"
+              ],
+              "descriptors": [
+                {
+                  "default": "Cloudreve",
+                  "help": "The name people see at the top of the page and in the browser tab.",
+                  "key": "instance-name",
+                  "label": "Name of the app",
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "default": false,
+                  "help": "Nobody can create another account; turn this on once everyone in your home has one.",
+                  "key": "disable-registration",
+                  "label": "Disable new account registration",
+                  "type": "boolean"
+                },
+                {
+                  "default": 14,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": false,
+                  "help": "People type the characters from a picture, which slows down password guessing.",
+                  "key": "login-captcha",
+                  "label": "Ask for a code at sign-in",
+                  "type": "boolean"
+                },
+                {
+                  "default": 50,
+                  "help": "You can still download larger files and change them on your own device.",
+                  "key": "max-edit-size",
+                  "label": "Largest file to edit in the browser",
+                  "max": 500,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 4,
+                  "help": "More at once finish sooner on a fast connection.",
+                  "key": "parallel-transfers",
+                  "label": "Transfers at the same time",
+                  "max": 16,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "instance-name",
+                "disable-registration",
+                "session-days",
+                "login-captcha",
+                "max-edit-size",
+                "parallel-transfers"
+              ],
               "requiredRefs": []
             }
           },
@@ -66169,8 +66378,108 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "language",
+                "archive-size",
+                "share-link-min-length",
+                "space-quota",
+                "unfinished-upload-hours",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "en",
+                  "help": "The language people see until they choose their own.",
+                  "key": "language",
+                  "label": "Default language",
+                  "optionLabels": {
+                    "de": "Deutsch",
+                    "en": "English",
+                    "es": "Español",
+                    "fr": "Français",
+                    "it": "Italiano"
+                  },
+                  "options": [
+                    "en",
+                    "de",
+                    "fr",
+                    "es",
+                    "it"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 1,
+                  "help": "A larger folder cannot be downloaded in one piece.",
+                  "key": "archive-size",
+                  "label": "Largest folder download",
+                  "max": 100,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "GB"
+                },
+                {
+                  "default": 8,
+                  "help": "The password of a shared link needs at least this many characters.",
+                  "key": "share-link-min-length",
+                  "label": "Shortest password for shared links",
+                  "max": 64,
+                  "min": 8,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "characters"
+                },
+                {
+                  "default": 0,
+                  "help": "A space cannot grow beyond this size; 0 means no limit.",
+                  "key": "space-quota",
+                  "label": "Storage per space",
+                  "max": 100000,
+                  "min": 0,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "GB"
+                },
+                {
+                  "default": 24,
+                  "help": "An interrupted upload can continue for this long.",
+                  "key": "unfinished-upload-hours",
+                  "label": "Keep interrupted uploads for",
+                  "max": 168,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": "error",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "language",
+                "archive-size",
+                "share-link-min-length",
+                "space-quota",
+                "unfinished-upload-hours",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -66300,8 +66609,129 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "language",
+                "phone-region",
+                "time-zone",
+                "trash-days",
+                "max-upload-size",
+                "session-days",
+                "script-memory",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "en",
+                  "help": "The language people see until they choose their own.",
+                  "key": "language",
+                  "label": "Default language",
+                  "optionLabels": {
+                    "de": "Deutsch",
+                    "en": "English",
+                    "es": "Español",
+                    "fr": "Français",
+                    "it": "Italiano"
+                  },
+                  "options": [
+                    "en",
+                    "de",
+                    "fr",
+                    "es",
+                    "it"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "",
+                  "help": "Two letters such as DE, so people can leave out the country code.",
+                  "key": "phone-region",
+                  "label": "Country for phone numbers",
+                  "maxLength": 2,
+                  "pattern": "[A-Z]{2}",
+                  "type": "string"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 30,
+                  "help": "Deleted items can be restored for this long, then they are gone for good.",
+                  "key": "trash-days",
+                  "label": "Empty the trash after",
+                  "max": 3650,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 512,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 16384,
+                  "min": 16,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 15,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 512,
+                  "help": "Raise this when large files or pages fail to load.",
+                  "key": "script-memory",
+                  "label": "Memory per page",
+                  "max": 4096,
+                  "min": 256,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": "warning",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "language",
+                "phone-region",
+                "time-zone",
+                "trash-days",
+                "max-upload-size",
+                "session-days",
+                "script-memory",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -66441,8 +66871,83 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "open-signups",
+                "member-invitations",
+                "vault-trash-days",
+                "send-links",
+                "emergency-access",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Anyone who can open the app can create an account, so turn this on only while you are adding people.",
+                  "key": "open-signups",
+                  "label": "Let people create their own account",
+                  "type": "boolean",
+                  "widens": "self-signup"
+                },
+                {
+                  "default": true,
+                  "help": "People who manage an organization can invite others by e-mail address.",
+                  "key": "member-invitations",
+                  "label": "Allow invitations",
+                  "type": "boolean"
+                },
+                {
+                  "default": 0,
+                  "help": "Deleted entries are gone for good after this time; 0 keeps them until someone empties the trash.",
+                  "key": "vault-trash-days",
+                  "label": "Empty the trash after",
+                  "max": 3650,
+                  "min": 0,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": true,
+                  "help": "People can share a text or a file through a link that ends by itself.",
+                  "key": "send-links",
+                  "label": "Allow Send",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "A person you trust can ask for access to your vault.",
+                  "key": "emergency-access",
+                  "label": "Emergency access",
+                  "type": "boolean"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "open-signups",
+                "member-invitations",
+                "vault-trash-days",
+                "send-links",
+                "emergency-access",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -66596,8 +67101,60 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "invitation-days",
+                "recovery-days",
+                "second-factor-tries"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 10,
+                  "help": "An invitation nobody uses stops working after this time.",
+                  "key": "invitation-days",
+                  "label": "Invitations stay valid for",
+                  "max": 90,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 10,
+                  "help": "An account recovery nobody finishes stops working after this time.",
+                  "key": "recovery-days",
+                  "label": "Recovery links stay valid for",
+                  "max": 90,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 4,
+                  "help": "After this many wrong codes people have to sign in again.",
+                  "key": "second-factor-tries",
+                  "label": "Tries for the second factor",
+                  "max": 20,
+                  "min": 2,
+                  "step": 1,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "invitation-days",
+                "recovery-days",
+                "second-factor-tries"
+              ],
               "requiredRefs": []
             }
           },
@@ -66757,39 +67314,137 @@
                 "model-pack-coding",
                 "model-pack-vision",
                 "model-size",
-                "external-provider"
+                "external-provider",
+                "language",
+                "team-channels",
+                "follow-up-questions",
+                "context-length",
+                "model-keep-minutes",
+                "parallel-answers"
               ],
               "descriptors": [
                 {
+                  "default": false,
+                  "help": "Connects the models on your server with your kombify account.",
                   "key": "kombify-connector",
                   "label": "kombify connector",
                   "type": "boolean"
                 },
                 {
+                  "default": false,
+                  "help": "Downloads an everyday chat model when you apply the change.",
                   "key": "model-pack-general",
                   "label": "General model pack",
                   "type": "boolean"
                 },
                 {
+                  "default": false,
+                  "help": "Downloads a model for your editor and for coding agents.",
                   "key": "model-pack-coding",
                   "label": "Coding model pack",
                   "type": "boolean"
                 },
                 {
+                  "default": false,
+                  "help": "Downloads a model that understands the pictures you add to a chat.",
                   "key": "model-pack-vision",
                   "label": "Vision model pack",
                   "type": "boolean"
                 },
                 {
+                  "default": "small",
+                  "help": "Larger models answer better and need more memory.",
                   "key": "model-size",
                   "label": "Model size",
+                  "optionLabels": {
+                    "large": "Large",
+                    "medium": "Medium",
+                    "small": "Small"
+                  },
                   "options": [
                     "small",
                     "medium",
                     "large"
                   ],
                   "type": "string"
+                },
+                {
+                  "default": "auto",
+                  "help": "The language people see until they choose their own.",
+                  "key": "language",
+                  "label": "Default language",
+                  "optionLabels": {
+                    "auto": "Follow the browser",
+                    "de": "Deutsch",
+                    "en": "English",
+                    "es": "Español",
+                    "fr": "Français",
+                    "it": "Italiano"
+                  },
+                  "options": [
+                    "auto",
+                    "en",
+                    "de",
+                    "fr",
+                    "es",
+                    "it"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": false,
+                  "help": "Adds chat rooms that people and the assistant share.",
+                  "key": "team-channels",
+                  "label": "Channels",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "The assistant proposes questions after each answer, which takes some extra computing time.",
+                  "key": "follow-up-questions",
+                  "label": "Suggest next questions",
+                  "type": "boolean"
+                },
+                {
+                  "default": 8192,
+                  "help": "More text helps in long chats and needs more memory on your server.",
+                  "key": "context-length",
+                  "label": "Text the model remembers",
+                  "max": 131072,
+                  "min": 2048,
+                  "step": 1024,
+                  "type": "number",
+                  "unit": "tokens"
+                },
+                {
+                  "default": 5,
+                  "help": "The model stays in memory this long after the last question, so the next answer starts faster.",
+                  "key": "model-keep-minutes",
+                  "label": "Keep the model ready",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 1,
+                  "help": "Each answer that runs at the same time needs more memory.",
+                  "key": "parallel-answers",
+                  "label": "Answers at the same time",
+                  "max": 8,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
                 }
+              ],
+              "moduleRefs": [
+                "language",
+                "team-channels",
+                "follow-up-questions",
+                "context-length",
+                "model-keep-minutes",
+                "parallel-answers"
               ],
               "requiredRefs": []
             }
@@ -66909,8 +67564,72 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "session-days",
+                "agent-steps",
+                "model-keep-minutes",
+                "answer-wait-minutes",
+                "protect-workspaces"
+              ],
+              "descriptors": [
+                {
+                  "default": 30,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 10,
+                  "help": "How many steps the assistant may take before it has to finish.",
+                  "key": "agent-steps",
+                  "label": "Steps per task",
+                  "max": 100,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 5,
+                  "help": "The model stays in memory this long after the last question, so the next answer starts faster.",
+                  "key": "model-keep-minutes",
+                  "label": "Keep the model ready",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 5,
+                  "help": "The app gives up on a slow answer after this time.",
+                  "key": "answer-wait-minutes",
+                  "label": "Wait for an answer",
+                  "max": 240,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": false,
+                  "help": "Nobody can delete a workspace while this is on.",
+                  "key": "protect-workspaces",
+                  "label": "Protect workspaces",
+                  "type": "boolean"
+                }
+              ],
+              "moduleRefs": [
+                "session-days",
+                "agent-steps",
+                "model-keep-minutes",
+                "answer-wait-minutes",
+                "protect-workspaces"
+              ],
               "requiredRefs": []
             }
           },
@@ -67099,9 +67818,12 @@
               ],
               "descriptors": [
                 {
+                  "default": false,
+                  "help": "ComfyUI may send prompts and pictures to outside providers, which can cost money on your account there.",
                   "key": "comfyui-api-nodes",
                   "label": "ComfyUI API nodes",
-                  "type": "boolean"
+                  "type": "boolean",
+                  "widens": "external-data"
                 }
               ],
               "requiredRefs": []
@@ -67239,8 +67961,96 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "session-hours",
+                "agent-steps",
+                "agent-idle-minutes",
+                "schedule-idle-minutes",
+                "background-notices"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 12,
+                  "help": "After this time people sign in again.",
+                  "key": "session-hours",
+                  "label": "Stay signed in for",
+                  "max": 720,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": 500,
+                  "help": "How many steps the assistant may take before it has to finish.",
+                  "key": "agent-steps",
+                  "label": "Steps per task",
+                  "max": 2000,
+                  "min": 10,
+                  "step": 10,
+                  "type": "number"
+                },
+                {
+                  "default": 30,
+                  "help": "A task that does nothing for this long is stopped.",
+                  "key": "agent-idle-minutes",
+                  "label": "Stop a stuck task after",
+                  "max": 1440,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 10,
+                  "help": "A scheduled task that does nothing for this long is stopped.",
+                  "key": "schedule-idle-minutes",
+                  "label": "Stop a stuck scheduled task after",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": "concise",
+                  "help": "What the assistant tells you about work that runs in the background.",
+                  "key": "background-notices",
+                  "label": "Messages about background work",
+                  "optionLabels": {
+                    "all": "Everything",
+                    "concise": "Short updates",
+                    "error": "Only errors",
+                    "off": "Nothing",
+                    "result": "Only the result"
+                  },
+                  "options": [
+                    "concise",
+                    "all",
+                    "result",
+                    "error",
+                    "off"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "session-hours",
+                "agent-steps",
+                "agent-idle-minutes",
+                "schedule-idle-minutes",
+                "background-notices"
+              ],
               "requiredRefs": []
             }
           },
@@ -67380,6 +68190,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Model, language and limits live in the settings page of OpenHands; its start variables only name paths and ports."
+              },
               "requiredRefs": []
             }
           },
@@ -67523,8 +68336,65 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "disable-registration",
+                "schedules",
+                "max-upload-size",
+                "database-copies",
+                "database-copy-days"
+              ],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Nobody can create another account; turn this on once everyone in your home has one.",
+                  "key": "disable-registration",
+                  "label": "Disable new account registration",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "Agents start planned work on their own; turn this off to start everything yourself.",
+                  "key": "schedules",
+                  "label": "Work on a schedule",
+                  "type": "boolean"
+                },
+                {
+                  "default": 10,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 500,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": true,
+                  "help": "The app also writes its own copies next to its data; your server backup runs either way.",
+                  "key": "database-copies",
+                  "label": "Extra copies of the database",
+                  "type": "boolean"
+                },
+                {
+                  "default": 7,
+                  "help": "Older copies are removed.",
+                  "key": "database-copy-days",
+                  "label": "Keep extra copies for",
+                  "max": 90,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                }
+              ],
+              "moduleRefs": [
+                "disable-registration",
+                "schedules",
+                "max-upload-size",
+                "database-copies",
+                "database-copy-days"
+              ],
               "requiredRefs": []
             }
           },
@@ -67665,6 +68535,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Language, voices and upload size come from a file that belongs to the release; the app does not read owner values at start yet."
+              },
               "requiredRefs": []
             }
           },
@@ -67740,8 +68613,72 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "safe-search",
+                "search-suggestions",
+                "image-proxy",
+                "private-search-links"
+              ],
+              "descriptors": [
+                {
+                  "default": "off",
+                  "help": "Filters adult content out of the results until someone chooses another filter.",
+                  "key": "safe-search",
+                  "label": "Safe search",
+                  "optionLabels": {
+                    "moderate": "Moderate",
+                    "off": "Off",
+                    "strict": "Strict"
+                  },
+                  "options": [
+                    "off",
+                    "moderate",
+                    "strict"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "duckduckgo",
+                  "help": "The service you choose sees what people type into the search box.",
+                  "key": "search-suggestions",
+                  "label": "Suggestions while typing",
+                  "optionLabels": {
+                    "brave": "Brave",
+                    "duckduckgo": "DuckDuckGo",
+                    "off": "Off",
+                    "startpage": "Startpage",
+                    "wikipedia": "Wikipedia"
+                  },
+                  "options": [
+                    "off",
+                    "duckduckgo",
+                    "startpage",
+                    "brave",
+                    "wikipedia"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": false,
+                  "help": "Websites in the results do not see who looks at their pictures.",
+                  "key": "image-proxy",
+                  "label": "Load pictures through your server",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Your browser history no longer shows what you searched for, and you cannot share a search as a link.",
+                  "key": "private-search-links",
+                  "label": "Keep searches out of the address",
+                  "type": "boolean"
+                }
+              ],
+              "moduleRefs": [
+                "safe-search",
+                "search-suggestions",
+                "image-proxy",
+                "private-search-links"
+              ],
               "requiredRefs": []
             }
           },
@@ -67812,6 +68749,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Every request brings its own options, and the server reads nothing else at start except a file that Tika developers write themselves."
+              },
               "requiredRefs": []
             }
           },
@@ -67860,8 +68800,81 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "parallel-jobs",
+                "cpu-threads",
+                "answer-wait-minutes",
+                "result-keep-minutes",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 2,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 16,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 4,
+                  "help": "More threads finish one job sooner and leave less for other apps.",
+                  "key": "cpu-threads",
+                  "label": "Processor threads per job",
+                  "max": 64,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 10,
+                  "help": "The app gives up on a slow answer after this time.",
+                  "key": "answer-wait-minutes",
+                  "label": "Wait for an answer",
+                  "max": 240,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 5,
+                  "help": "Other apps can fetch a finished result for this long.",
+                  "key": "result-keep-minutes",
+                  "label": "Keep results ready for",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": "warning",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "parallel-jobs",
+                "cpu-threads",
+                "answer-wait-minutes",
+                "result-keep-minutes",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -67934,8 +68947,58 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "answer-wait-minutes",
+                "worker-processes",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 100,
+                  "help": "The app gives up on a slow answer after this time.",
+                  "key": "answer-wait-minutes",
+                  "label": "Wait for an answer",
+                  "max": 600,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 1,
+                  "help": "More processes answer more requests at once and need more memory.",
+                  "key": "worker-processes",
+                  "label": "Server processes",
+                  "max": 8,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "answer-wait-minutes",
+                "worker-processes",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -68056,8 +69119,58 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "max-request-size",
+                "search-threads",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 32,
+                  "help": "Larger requests are refused.",
+                  "key": "max-request-size",
+                  "label": "Largest request",
+                  "max": 1024,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 0,
+                  "help": "More threads answer sooner; 0 lets the app decide.",
+                  "key": "search-threads",
+                  "label": "Processor threads per search",
+                  "max": 64,
+                  "min": 0,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "max-request-size",
+                "search-threads",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -68199,8 +69312,145 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "instance-name",
+                "default-theme",
+                "time-zone",
+                "max-upload-size",
+                "attachment-size",
+                "session-days",
+                "default-branch",
+                "mirror-interval-hours",
+                "open-signups",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "Gitea: Git with a cup of tea",
+                  "help": "The name people see at the top of the page and in the browser tab.",
+                  "key": "instance-name",
+                  "label": "Name of the app",
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "default": "auto",
+                  "help": "The look people see until they choose their own.",
+                  "key": "default-theme",
+                  "label": "Default look",
+                  "optionLabels": {
+                    "auto": "Follow the device",
+                    "dark": "Dark",
+                    "light": "Light"
+                  },
+                  "options": [
+                    "auto",
+                    "light",
+                    "dark"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 50,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2048,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 100,
+                  "help": "Files that people attach to issues and releases may be this large.",
+                  "key": "attachment-size",
+                  "label": "Largest attachment",
+                  "max": 8192,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 31,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": "main",
+                  "help": "New repositories start with this branch.",
+                  "key": "default-branch",
+                  "label": "Name of the first branch",
+                  "maxLength": 100,
+                  "pattern": "[A-Za-z0-9][A-Za-z0-9._/-]*",
+                  "type": "string"
+                },
+                {
+                  "default": 8,
+                  "help": "Copies of outside repositories are refreshed this often.",
+                  "key": "mirror-interval-hours",
+                  "label": "Update mirrors every",
+                  "max": 168,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": false,
+                  "help": "Anyone who can open the app can create an account, so turn this on only while you are adding people.",
+                  "key": "open-signups",
+                  "label": "Let people create their own account",
+                  "type": "boolean",
+                  "widens": "self-signup"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "instance-name",
+                "default-theme",
+                "time-zone",
+                "max-upload-size",
+                "attachment-size",
+                "session-days",
+                "default-branch",
+                "mirror-interval-hours",
+                "open-signups",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -68303,8 +69553,145 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "instance-name",
+                "default-theme",
+                "time-zone",
+                "max-upload-size",
+                "attachment-size",
+                "session-days",
+                "default-branch",
+                "mirror-interval-hours",
+                "open-signups",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "Forgejo: Beyond coding. We forge.",
+                  "help": "The name people see at the top of the page and in the browser tab.",
+                  "key": "instance-name",
+                  "label": "Name of the app",
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "default": "auto",
+                  "help": "The look people see until they choose their own.",
+                  "key": "default-theme",
+                  "label": "Default look",
+                  "optionLabels": {
+                    "auto": "Follow the device",
+                    "dark": "Dark",
+                    "light": "Light"
+                  },
+                  "options": [
+                    "auto",
+                    "light",
+                    "dark"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 50,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2048,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 2048,
+                  "help": "Files that people attach to issues and releases may be this large.",
+                  "key": "attachment-size",
+                  "label": "Largest attachment",
+                  "max": 8192,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 31,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": "main",
+                  "help": "New repositories start with this branch.",
+                  "key": "default-branch",
+                  "label": "Name of the first branch",
+                  "maxLength": 100,
+                  "pattern": "[A-Za-z0-9][A-Za-z0-9._/-]*",
+                  "type": "string"
+                },
+                {
+                  "default": 8,
+                  "help": "Copies of outside repositories are refreshed this often.",
+                  "key": "mirror-interval-hours",
+                  "label": "Update mirrors every",
+                  "max": 168,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": false,
+                  "help": "Anyone who can open the app can create an account, so turn this on only while you are adding people.",
+                  "key": "open-signups",
+                  "label": "Let people create their own account",
+                  "type": "boolean",
+                  "widens": "self-signup"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "instance-name",
+                "default-theme",
+                "time-zone",
+                "max-upload-size",
+                "attachment-size",
+                "session-days",
+                "default-branch",
+                "mirror-interval-hours",
+                "open-signups",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -68525,8 +69912,149 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "ocr-languages",
+                "ocr-mode",
+                "date-order",
+                "time-zone",
+                "trash-days",
+                "session-days",
+                "delete-duplicates",
+                "split-by-barcode",
+                "parallel-jobs"
+              ],
+              "descriptors": [
+                {
+                  "default": "eng",
+                  "help": "Text recognition reads these languages; the choice applies to new documents.",
+                  "key": "ocr-languages",
+                  "label": "Languages in your documents",
+                  "optionLabels": {
+                    "deu": "Deutsch",
+                    "deu+eng": "Deutsch + English",
+                    "eng": "English",
+                    "fra": "Français",
+                    "fra+eng": "Français + English",
+                    "ita": "Italiano",
+                    "ita+eng": "Italiano + English",
+                    "spa": "Español",
+                    "spa+eng": "Español + English"
+                  },
+                  "options": [
+                    "eng",
+                    "deu",
+                    "fra",
+                    "spa",
+                    "ita",
+                    "deu+eng",
+                    "fra+eng",
+                    "spa+eng",
+                    "ita+eng"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "auto",
+                  "help": "When the app reads the text in a scan itself.",
+                  "key": "ocr-mode",
+                  "label": "Read text in scans",
+                  "optionLabels": {
+                    "auto": "When a page has no text",
+                    "force": "Always, and turn every page into a picture",
+                    "off": "Never",
+                    "redo": "Always, and replace earlier recognition"
+                  },
+                  "options": [
+                    "auto",
+                    "redo",
+                    "force",
+                    "off"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "day-first",
+                  "help": "How the app reads a date such as 04/05/2026 in a document.",
+                  "key": "date-order",
+                  "label": "Order of dates",
+                  "optionLabels": {
+                    "day-first": "Day, month, year",
+                    "month-first": "Month, day, year",
+                    "year-first": "Year, month, day"
+                  },
+                  "options": [
+                    "day-first",
+                    "month-first",
+                    "year-first"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 30,
+                  "help": "Deleted items can be restored for this long, then they are gone for good.",
+                  "key": "trash-days",
+                  "label": "Empty the trash after",
+                  "max": 3650,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 14,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": false,
+                  "help": "A file you have already added is deleted instead of waiting in the import folder.",
+                  "key": "delete-duplicates",
+                  "label": "Remove duplicates",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "A page with the PATCHT barcode starts a new document.",
+                  "key": "split-by-barcode",
+                  "label": "Split stacks at barcode pages",
+                  "type": "boolean"
+                },
+                {
+                  "default": 1,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 8,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "ocr-languages",
+                "ocr-mode",
+                "date-order",
+                "time-zone",
+                "trash-days",
+                "session-days",
+                "delete-duplicates",
+                "split-by-barcode",
+                "parallel-jobs"
+              ],
               "requiredRefs": []
             }
           },
@@ -68629,8 +70157,100 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "disable-registration",
+                "max-upload-size",
+                "trash-days",
+                "read-text",
+                "ocr-languages",
+                "invitation-days"
+              ],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Nobody can create another account; turn this on once everyone in your home has one.",
+                  "key": "disable-registration",
+                  "label": "Disable new account registration",
+                  "type": "boolean"
+                },
+                {
+                  "default": 25,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2000,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 30,
+                  "help": "Deleted items can be restored for this long, then they are gone for good.",
+                  "key": "trash-days",
+                  "label": "Empty the trash after",
+                  "max": 3650,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": true,
+                  "help": "You find a document by its content only while this is on.",
+                  "key": "read-text",
+                  "label": "Read text in documents",
+                  "type": "boolean"
+                },
+                {
+                  "default": "eng",
+                  "help": "Text recognition reads these languages; the choice applies to new documents.",
+                  "key": "ocr-languages",
+                  "label": "Languages in your documents",
+                  "optionLabels": {
+                    "deu": "Deutsch",
+                    "deu+eng": "Deutsch + English",
+                    "eng": "English",
+                    "fra": "Français",
+                    "fra+eng": "Français + English",
+                    "ita": "Italiano",
+                    "ita+eng": "Italiano + English",
+                    "spa": "Español",
+                    "spa+eng": "Español + English"
+                  },
+                  "options": [
+                    "eng",
+                    "deu",
+                    "fra",
+                    "spa",
+                    "ita",
+                    "deu+eng",
+                    "fra+eng",
+                    "spa+eng",
+                    "ita+eng"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 7,
+                  "help": "An invitation nobody uses stops working after this time.",
+                  "key": "invitation-days",
+                  "label": "Invitations stay valid for",
+                  "max": 90,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                }
+              ],
+              "moduleRefs": [
+                "disable-registration",
+                "max-upload-size",
+                "trash-days",
+                "read-text",
+                "ocr-languages",
+                "invitation-days"
+              ],
               "requiredRefs": []
             }
           },
@@ -68874,8 +70494,56 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "max-upload-size",
+                "restart-crashed",
+                "console-lines"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 100,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 10240,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": true,
+                  "help": "A game server that stops unexpectedly starts again by itself.",
+                  "key": "restart-crashed",
+                  "label": "Restart crashed servers",
+                  "type": "boolean"
+                },
+                {
+                  "default": 150,
+                  "help": "How many earlier lines you see when you open the console.",
+                  "key": "console-lines",
+                  "label": "Lines in the console",
+                  "max": 2000,
+                  "min": 50,
+                  "step": 10,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "max-upload-size",
+                "restart-crashed",
+                "console-lines"
+              ],
               "requiredRefs": []
             }
           },
@@ -69068,8 +70736,61 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "session-hours",
+                "activity-days",
+                "max-edit-size"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 12,
+                  "help": "After this time people sign in again.",
+                  "key": "session-hours",
+                  "label": "Stay signed in for",
+                  "max": 720,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": 90,
+                  "help": "Older entries are removed.",
+                  "key": "activity-days",
+                  "label": "Keep the activity log for",
+                  "max": 3650,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 4,
+                  "help": "You can still download larger files and change them on your own device.",
+                  "key": "max-edit-size",
+                  "label": "Largest file to edit in the browser",
+                  "max": 50,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "session-hours",
+                "activity-days",
+                "max-edit-size"
+              ],
               "requiredRefs": []
             }
           },
@@ -69244,8 +70965,63 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "language",
+                "session-minutes",
+                "max-upload-size"
+              ],
+              "descriptors": [
+                {
+                  "default": "auto",
+                  "help": "The language people see until they choose their own.",
+                  "key": "language",
+                  "label": "Default language",
+                  "optionLabels": {
+                    "auto": "Follow the browser",
+                    "de": "Deutsch",
+                    "en": "English",
+                    "es": "Español",
+                    "fr": "Français",
+                    "it": "Italiano"
+                  },
+                  "options": [
+                    "auto",
+                    "en",
+                    "de",
+                    "fr",
+                    "es",
+                    "it"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 30,
+                  "help": "After this time people sign in again.",
+                  "key": "session-minutes",
+                  "label": "Stay signed in for",
+                  "max": 1440,
+                  "min": 5,
+                  "step": 5,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 5,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 100,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                }
+              ],
+              "moduleRefs": [
+                "language",
+                "session-minutes",
+                "max-upload-size"
+              ],
               "requiredRefs": []
             }
           },
@@ -69344,8 +71120,38 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "max-upload-size",
+                "script-memory"
+              ],
+              "descriptors": [
+                {
+                  "default": 25,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 200,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 128,
+                  "help": "Raise this when large files or pages fail to load.",
+                  "key": "script-memory",
+                  "label": "Memory per page",
+                  "max": 1024,
+                  "min": 64,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                }
+              ],
+              "moduleRefs": [
+                "max-upload-size",
+                "script-memory"
+              ],
               "requiredRefs": []
             }
           },
@@ -69496,6 +71302,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Stalwart keeps its whole configuration in its own database, which you change in its administration page."
+              },
               "requiredRefs": []
             }
           },
@@ -69654,6 +71463,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Jellyfin keeps language, libraries, transcoding and access in its own dashboard; its start variables only name folders."
+              },
               "requiredRefs": []
             }
           },
@@ -69776,6 +71588,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Emby keeps language, libraries, transcoding and access in its own dashboard; its start variables only name the user and the devices."
+              },
               "requiredRefs": []
             }
           },
@@ -69922,8 +71737,115 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "language",
+                "default-theme",
+                "scan-schedule",
+                "session-hours",
+                "allow-downloads",
+                "public-links",
+                "online-info"
+              ],
+              "descriptors": [
+                {
+                  "default": "auto",
+                  "help": "The language people see until they choose their own.",
+                  "key": "language",
+                  "label": "Default language",
+                  "optionLabels": {
+                    "auto": "Follow the browser",
+                    "de": "Deutsch",
+                    "en": "English",
+                    "es": "Español",
+                    "fr": "Français",
+                    "it": "Italiano"
+                  },
+                  "options": [
+                    "auto",
+                    "en",
+                    "de",
+                    "fr",
+                    "es",
+                    "it"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "dark",
+                  "help": "The look people see until they choose their own.",
+                  "key": "default-theme",
+                  "label": "Default look",
+                  "optionLabels": {
+                    "auto": "Follow the device",
+                    "dark": "Dark",
+                    "light": "Light"
+                  },
+                  "options": [
+                    "auto",
+                    "light",
+                    "dark"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "off",
+                  "help": "New music usually appears by itself; a regular scan also finds changes on network drives.",
+                  "key": "scan-schedule",
+                  "label": "Extra library scan",
+                  "optionLabels": {
+                    "daily": "Every day",
+                    "hourly": "Every hour",
+                    "off": "Off"
+                  },
+                  "options": [
+                    "off",
+                    "hourly",
+                    "daily"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 48,
+                  "help": "After this time people sign in again.",
+                  "key": "session-hours",
+                  "label": "Stay signed in for",
+                  "max": 720,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": true,
+                  "help": "People can save songs and albums on their own device.",
+                  "key": "allow-downloads",
+                  "label": "Allow downloads",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "People can share music through a link that works without an account.",
+                  "key": "public-links",
+                  "label": "Allow share links",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "Pictures and biographies come from outside services, which see the artist names.",
+                  "key": "online-info",
+                  "label": "Load artist information",
+                  "type": "boolean"
+                }
+              ],
+              "moduleRefs": [
+                "language",
+                "default-theme",
+                "scan-schedule",
+                "session-hours",
+                "allow-downloads",
+                "public-links",
+                "online-info"
+              ],
               "requiredRefs": []
             }
           },
@@ -70074,8 +71996,60 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "session-days",
+                "podcast-wait-seconds",
+                "podcast-retries"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 30,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 30,
+                  "help": "The app gives up a download when the server does not answer in this time.",
+                  "key": "podcast-wait-seconds",
+                  "label": "Wait for a podcast server",
+                  "max": 600,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "seconds"
+                },
+                {
+                  "default": 24,
+                  "help": "After this many failed checks in a row the app stops looking for new episodes.",
+                  "key": "podcast-retries",
+                  "label": "Give up on a podcast after",
+                  "max": 1000,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "session-days",
+                "podcast-wait-seconds",
+                "podcast-retries"
+              ],
               "requiredRefs": []
             }
           },
@@ -70197,8 +72171,43 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -70332,8 +72341,34 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "max-upload-size",
+                "editor-plugins"
+              ],
+              "descriptors": [
+                {
+                  "default": 100,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2000,
+                  "min": 10,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": true,
+                  "help": "Adds the extra tools that come with the editors.",
+                  "key": "editor-plugins",
+                  "label": "Extensions",
+                  "type": "boolean"
+                }
+              ],
+              "moduleRefs": [
+                "max-upload-size",
+                "editor-plugins"
+              ],
               "requiredRefs": []
             }
           },
@@ -70464,6 +72499,15 @@
               ],
               "descriptors": [
                 {
+                  "default": false,
+                  "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+                  "key": "lan-listener",
+                  "label": "Open to devices in your home network",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Lets Home Assistant on this server reach the broker directly.",
                   "key": "home-assistant-link",
                   "label": "Home Assistant link",
                   "type": "boolean"
@@ -70594,9 +72638,73 @@
               "allowedRefs": [
                 "usb-device",
                 "mqtt-server",
-                "zigbee-adapter"
+                "zigbee-adapter",
+                "device-availability",
+                "last-seen",
+                "firmware-checks",
+                "firmware-check-hours",
+                "log-level"
               ],
-              "descriptors": [],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "You see which devices are offline.",
+                  "key": "device-availability",
+                  "label": "Check whether devices answer",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Adds the time of the last message to every device.",
+                  "key": "last-seen",
+                  "label": "Show when a device last reported",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "The app asks regularly whether a device has newer firmware and tells you.",
+                  "key": "firmware-checks",
+                  "label": "Look for device updates",
+                  "type": "boolean"
+                },
+                {
+                  "default": 24,
+                  "help": "How often the app asks for newer firmware.",
+                  "key": "firmware-check-hours",
+                  "label": "Look for device updates every",
+                  "max": 168,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "device-availability",
+                "last-seen",
+                "firmware-checks",
+                "firmware-check-hours",
+                "log-level"
+              ],
               "requiredRefs": [
                 "usb-device",
                 "mqtt-server"
@@ -70670,8 +72778,76 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "visitor-downloads",
+                "show-titles",
+                "show-descriptions",
+                "show-expiry",
+                "group-by-date",
+                "autoplay-videos"
+              ],
+              "descriptors": [
+                {
+                  "default": "off",
+                  "help": "Whether people with a share link can save your photos.",
+                  "key": "visitor-downloads",
+                  "label": "Downloads for visitors",
+                  "optionLabels": {
+                    "always": "Always",
+                    "by-link": "When the share link allows it",
+                    "off": "Never"
+                  },
+                  "options": [
+                    "off",
+                    "by-link",
+                    "always"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": true,
+                  "help": "Visitors see the name of a shared album.",
+                  "key": "show-titles",
+                  "label": "Show album names",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Visitors see the description of a shared album.",
+                  "key": "show-descriptions",
+                  "label": "Show descriptions",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Visitors see how long the share link still works.",
+                  "key": "show-expiry",
+                  "label": "Show when a link ends",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Photos stand under the day they were taken.",
+                  "key": "group-by-date",
+                  "label": "Group by date",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "A video starts as soon as a visitor opens it.",
+                  "key": "autoplay-videos",
+                  "label": "Start videos by themselves",
+                  "type": "boolean"
+                }
+              ],
+              "moduleRefs": [
+                "visitor-downloads",
+                "show-titles",
+                "show-descriptions",
+                "show-expiry",
+                "group-by-date",
+                "autoplay-videos"
+              ],
               "requiredRefs": []
             }
           },
@@ -70792,8 +72968,131 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "slide-seconds",
+                "photo-layout",
+                "photo-transition",
+                "show-videos",
+                "show-memories",
+                "show-photo-date",
+                "show-photo-place",
+                "show-clock",
+                "show-date",
+                "time-zone"
+              ],
+              "descriptors": [
+                {
+                  "default": 60,
+                  "help": "The next photo appears after this time.",
+                  "key": "slide-seconds",
+                  "label": "Show each photo for",
+                  "max": 3600,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "seconds"
+                },
+                {
+                  "default": "single",
+                  "help": "How photos fill the screen.",
+                  "key": "photo-layout",
+                  "label": "Layout",
+                  "optionLabels": {
+                    "landscape": "Only wide photos",
+                    "portrait": "Only upright photos",
+                    "single": "One photo",
+                    "splitview": "Two upright photos side by side",
+                    "splitview-landscape": "Two wide photos, one above the other"
+                  },
+                  "options": [
+                    "single",
+                    "portrait",
+                    "landscape",
+                    "splitview",
+                    "splitview-landscape"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": "none",
+                  "help": "How one photo turns into the next.",
+                  "key": "photo-transition",
+                  "label": "Change of photos",
+                  "optionLabels": {
+                    "cross-fade": "Blend into each other",
+                    "fade": "Fade out and in",
+                    "none": "Immediately"
+                  },
+                  "options": [
+                    "none",
+                    "fade",
+                    "cross-fade"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": false,
+                  "help": "The slideshow also plays videos.",
+                  "key": "show-videos",
+                  "label": "Show videos",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "The slideshow also shows photos from this day in earlier years.",
+                  "key": "show-memories",
+                  "label": "Show memories",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "The date stands on the photo when the app knows it.",
+                  "key": "show-photo-date",
+                  "label": "Show when a photo was taken",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "The place stands on the photo when the app knows it.",
+                  "key": "show-photo-place",
+                  "label": "Show where a photo was taken",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "The current time stands on top of the photo.",
+                  "key": "show-clock",
+                  "label": "Show the time",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "Today's date stands on top of the photo.",
+                  "key": "show-date",
+                  "label": "Show the date",
+                  "type": "boolean"
+                },
+                {
+                  "default": "Europe/London",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "slide-seconds",
+                "photo-layout",
+                "photo-transition",
+                "show-videos",
+                "show-memories",
+                "show-photo-date",
+                "show-photo-place",
+                "show-clock",
+                "show-date",
+                "time-zone"
+              ],
               "requiredRefs": []
             }
           },
@@ -70922,6 +73221,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "The tool only takes the connection to Immich at start, and StackKits sets that; everything else follows your Immich account."
+              },
               "requiredRefs": []
             }
           },
@@ -71062,23 +73364,29 @@
             },
             "settings": {
               "allowedRefs": [
-                "kombify-notify",
                 "lan-discovery",
                 "matter-server",
-                "homekit-bridge-ip"
+                "homekit-bridge-ip",
+                "kombify-notify"
               ],
               "descriptors": [
                 {
+                  "default": true,
+                  "help": "Home Assistant finds devices in your home network by itself.",
                   "key": "lan-discovery",
                   "label": "Home LAN discovery",
                   "type": "boolean"
                 },
                 {
+                  "default": false,
+                  "help": "Adds the service that connects Matter devices; it needs home LAN discovery.",
                   "key": "matter-server",
                   "label": "Matter Server",
                   "type": "boolean"
                 },
                 {
+                  "default": "",
+                  "help": "Enter the address of this server in your home network to use your devices in Apple Home, or leave it empty.",
                   "key": "homekit-bridge-ip",
                   "label": "Private IPv4 address for Apple Home",
                   "type": "string"
@@ -71231,8 +73539,22 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone"
+              ],
+              "descriptors": [
+                {
+                  "default": "Etc/UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone"
+              ],
               "requiredRefs": []
             }
           },
@@ -71285,6 +73607,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "This Home Assistant runs outside the containers StackKits manages, so you change it in Home Assistant itself."
+              },
               "requiredRefs": []
             }
           },
@@ -71320,6 +73645,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "This Home Assistant runs outside the containers StackKits manages, so you change it in Home Assistant itself."
+              },
               "requiredRefs": []
             }
           },
@@ -71355,6 +73683,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "This Home Assistant runs outside the containers StackKits manages, so you change it in Home Assistant itself."
+              },
               "requiredRefs": []
             }
           },
@@ -71625,6 +73956,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "Coolify keeps its settings in its own database, which you change in its dashboard."
+              },
               "requiredRefs": []
             }
           },
@@ -71699,8 +74033,71 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "message-size-kb",
+                "request-burst",
+                "keepalive-seconds",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 4,
+                  "help": "Longer messages are refused.",
+                  "key": "message-size-kb",
+                  "label": "Longest message",
+                  "max": 64,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "KB"
+                },
+                {
+                  "default": 60,
+                  "help": "A device may send this many messages at once before it has to slow down.",
+                  "key": "request-burst",
+                  "label": "Messages in a row",
+                  "max": 1000,
+                  "min": 10,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 45,
+                  "help": "A shorter time notices a lost connection sooner and uses more battery.",
+                  "key": "keepalive-seconds",
+                  "label": "Check the connection every",
+                  "max": 300,
+                  "min": 10,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "seconds"
+                },
+                {
+                  "default": "warning",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "message-size-kb",
+                "request-burst",
+                "keepalive-seconds",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -71858,8 +74255,100 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "history-days",
+                "keep-successful-runs",
+                "max-upload-size",
+                "workflow-templates",
+                "session-days",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": "America/New_York",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 14,
+                  "help": "Older runs disappear from the history.",
+                  "key": "history-days",
+                  "label": "Keep past runs",
+                  "max": 365,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": true,
+                  "help": "Turn this off to keep only failed runs and save space.",
+                  "key": "keep-successful-runs",
+                  "label": "Keep successful runs",
+                  "type": "boolean"
+                },
+                {
+                  "default": 200,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2000,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": true,
+                  "help": "Shows the public template library inside the app.",
+                  "key": "workflow-templates",
+                  "label": "Offer workflow templates",
+                  "type": "boolean"
+                },
+                {
+                  "default": 7,
+                  "help": "After this time people sign in again.",
+                  "key": "session-days",
+                  "label": "Stay signed in for",
+                  "max": 90,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "history-days",
+                "keep-successful-runs",
+                "max-upload-size",
+                "workflow-templates",
+                "session-days",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -71991,8 +74480,97 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "max-run-minutes",
+                "history-days",
+                "poll-interval-minutes",
+                "max-upload-size",
+                "parallel-jobs",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 10,
+                  "help": "A run that takes longer is stopped.",
+                  "key": "max-run-minutes",
+                  "label": "Longest run",
+                  "max": 120,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 30,
+                  "help": "Older runs disappear from the history.",
+                  "key": "history-days",
+                  "label": "Keep past runs",
+                  "max": 365,
+                  "min": 30,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": 5,
+                  "help": "Services that do not report changes on their own are asked this often.",
+                  "key": "poll-interval-minutes",
+                  "label": "Look for new events every",
+                  "max": 1440,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": 25,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 500,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 1,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 10,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "max-run-minutes",
+                "history-days",
+                "poll-interval-minutes",
+                "max-upload-size",
+                "parallel-jobs",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -72138,6 +74716,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "The host only starts the workbench runtime; you choose agents, models and limits in the workbench itself."
+              },
               "requiredRefs": []
             }
           },
@@ -72261,8 +74842,70 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "disable-sharing",
+                "schedules",
+                "time-zone",
+                "undo-history",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Nobody can publish a session as a link on opencode.ai.",
+                  "key": "disable-sharing",
+                  "label": "Turn off shared links",
+                  "type": "boolean"
+                },
+                {
+                  "default": true,
+                  "help": "Agents start planned work on their own; turn this off to start everything yourself.",
+                  "key": "schedules",
+                  "label": "Work on a schedule",
+                  "type": "boolean"
+                },
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": true,
+                  "help": "The app remembers earlier states of your files, which takes space in large projects.",
+                  "key": "undo-history",
+                  "label": "Undo file changes",
+                  "type": "boolean"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "disable-sharing",
+                "schedules",
+                "time-zone",
+                "undo-history",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -72413,9 +75056,90 @@
             "settings": {
               "allowedRefs": [
                 "forge-type",
-                "forge-url"
+                "forge-url",
+                "parallel-jobs",
+                "max-run-minutes",
+                "approval-mode",
+                "session-hours",
+                "log-level"
               ],
-              "descriptors": [],
+              "descriptors": [
+                {
+                  "default": 2,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 16,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 60,
+                  "help": "A run that takes longer is stopped.",
+                  "key": "max-run-minutes",
+                  "label": "Longest run",
+                  "max": 120,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "minutes"
+                },
+                {
+                  "default": "forks",
+                  "help": "Changes from this group wait for your approval before they run.",
+                  "key": "approval-mode",
+                  "label": "Ask before running",
+                  "optionLabels": {
+                    "all-events": "Every change",
+                    "forks": "Outside contributors",
+                    "pull-requests": "Every pull request"
+                  },
+                  "options": [
+                    "forks",
+                    "pull-requests",
+                    "all-events"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 72,
+                  "help": "After this time people sign in again.",
+                  "key": "session-hours",
+                  "label": "Stay signed in for",
+                  "max": 720,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "parallel-jobs",
+                "max-run-minutes",
+                "approval-mode",
+                "session-hours",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -72524,8 +75248,58 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "parallel-jobs",
+                "max-run-hours",
+                "log-level"
+              ],
+              "descriptors": [
+                {
+                  "default": 2,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 16,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 1,
+                  "help": "A run that takes longer is stopped.",
+                  "key": "max-run-hours",
+                  "label": "Longest run",
+                  "max": 24,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "hours"
+                },
+                {
+                  "default": "info",
+                  "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
+                  "key": "log-level",
+                  "label": "Log detail",
+                  "optionLabels": {
+                    "debug": "Everything",
+                    "error": "Errors only",
+                    "info": "Normal",
+                    "warning": "Warnings"
+                  },
+                  "options": [
+                    "error",
+                    "warning",
+                    "info",
+                    "debug"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "moduleRefs": [
+                "parallel-jobs",
+                "max-run-hours",
+                "log-level"
+              ],
               "requiredRefs": []
             }
           },
@@ -72611,8 +75385,56 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "screen-size",
+                "screen-density",
+                "screen-fps"
+              ],
+              "descriptors": [
+                {
+                  "default": "phone",
+                  "help": "The size of the virtual screen.",
+                  "key": "screen-size",
+                  "label": "Screen",
+                  "optionLabels": {
+                    "phone": "Phone (720 x 1280)",
+                    "phone-large": "Large phone (1080 x 1920)",
+                    "tablet": "Tablet (1200 x 1920)"
+                  },
+                  "options": [
+                    "phone",
+                    "phone-large",
+                    "tablet"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 320,
+                  "help": "A higher value shows larger text and icons.",
+                  "key": "screen-density",
+                  "label": "Size of text and icons",
+                  "max": 640,
+                  "min": 120,
+                  "step": 10,
+                  "type": "number",
+                  "unit": "dpi"
+                },
+                {
+                  "default": 15,
+                  "help": "More pictures look smoother and need more processor time.",
+                  "key": "screen-fps",
+                  "label": "Pictures per second",
+                  "max": 60,
+                  "min": 5,
+                  "step": 1,
+                  "type": "number"
+                }
+              ],
+              "moduleRefs": [
+                "screen-size",
+                "screen-density",
+                "screen-fps"
+              ],
               "requiredRefs": []
             }
           },
@@ -72661,8 +75483,38 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "disk-size",
+                "vm-memory"
+              ],
+              "descriptors": [
+                {
+                  "default": 32,
+                  "help": "The disk can grow later but never shrink.",
+                  "key": "disk-size",
+                  "label": "Size of the disk",
+                  "max": 2048,
+                  "min": 32,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "GB"
+                },
+                {
+                  "default": 4,
+                  "help": "Your server needs this much free memory while Windows runs.",
+                  "key": "vm-memory",
+                  "label": "Memory for Windows",
+                  "max": 5,
+                  "min": 2,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "GB"
+                }
+              ],
+              "moduleRefs": [
+                "disk-size",
+                "vm-memory"
+              ],
               "requiredRefs": []
             }
           },
@@ -72751,8 +75603,62 @@
               ]
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "parallel-jobs",
+                "queue-length",
+                "max-run-seconds",
+                "max-request-size"
+              ],
+              "descriptors": [
+                {
+                  "default": 4,
+                  "help": "More jobs at once finish sooner but need more memory and processor time.",
+                  "key": "parallel-jobs",
+                  "label": "Jobs at the same time",
+                  "max": 20,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 10,
+                  "help": "Further jobs wait in line; beyond this number they are refused.",
+                  "key": "queue-length",
+                  "label": "Waiting jobs",
+                  "max": 100,
+                  "min": 0,
+                  "step": 1,
+                  "type": "number"
+                },
+                {
+                  "default": 60,
+                  "help": "A run that takes longer is stopped.",
+                  "key": "max-run-seconds",
+                  "label": "Longest run",
+                  "max": 3600,
+                  "min": 10,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "seconds"
+                },
+                {
+                  "default": 10,
+                  "help": "Larger requests are refused.",
+                  "key": "max-request-size",
+                  "label": "Largest request",
+                  "max": 500,
+                  "min": 1,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                }
+              ],
+              "moduleRefs": [
+                "parallel-jobs",
+                "queue-length",
+                "max-run-seconds",
+                "max-request-size"
+              ],
               "requiredRefs": []
             }
           },
@@ -72896,6 +75802,9 @@
             "settings": {
               "allowedRefs": [],
               "descriptors": [],
+              "notApplicable": {
+                "reason": "The wiki has no options of its own; its content and access follow the connections of your homelab."
+              },
               "requiredRefs": []
             }
           },
@@ -72994,8 +75903,48 @@
               "requiredRefs": []
             },
             "settings": {
-              "allowedRefs": [],
-              "descriptors": [],
+              "allowedRefs": [
+                "time-zone",
+                "max-upload-size",
+                "script-memory"
+              ],
+              "descriptors": [
+                {
+                  "default": "UTC",
+                  "format": "time-zone",
+                  "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin.",
+                  "key": "time-zone",
+                  "label": "Time zone",
+                  "type": "string"
+                },
+                {
+                  "default": 128,
+                  "help": "Larger files are refused.",
+                  "key": "max-upload-size",
+                  "label": "Largest upload",
+                  "max": 2048,
+                  "min": 2,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                },
+                {
+                  "default": 256,
+                  "help": "Raise this when large files or pages fail to load.",
+                  "key": "script-memory",
+                  "label": "Memory per page",
+                  "max": 2048,
+                  "min": 64,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "MB"
+                }
+              ],
+              "moduleRefs": [
+                "time-zone",
+                "max-upload-size",
+                "script-memory"
+              ],
               "requiredRefs": []
             }
           },
@@ -73148,10 +76097,18 @@
             },
             "settings": {
               "allowedRefs": [
-                "dns-policy",
-                "lan-listener"
+                "lan-listener",
+                "dns-policy"
               ],
-              "descriptors": [],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+                  "key": "lan-listener",
+                  "label": "Open to devices in your home network",
+                  "type": "boolean"
+                }
+              ],
               "requiredRefs": [
                 "dns-policy"
               ]
@@ -73257,9 +76214,75 @@
             },
             "settings": {
               "allowedRefs": [
-                "lan-listener"
+                "lan-listener",
+                "query-log",
+                "query-history-days",
+                "default-theme",
+                "session-minutes"
               ],
-              "descriptors": [],
+              "descriptors": [
+                {
+                  "default": false,
+                  "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+                  "key": "lan-listener",
+                  "label": "Open to devices in your home network",
+                  "type": "boolean"
+                },
+                {
+                  "default": false,
+                  "help": "You see which device asked for which address, and so does everyone else who can open the app.",
+                  "key": "query-log",
+                  "label": "Write down requests",
+                  "type": "boolean"
+                },
+                {
+                  "default": 0,
+                  "help": "0 keeps no history on the disk.",
+                  "key": "query-history-days",
+                  "label": "Keep the history for",
+                  "max": 365,
+                  "min": 0,
+                  "step": 1,
+                  "type": "number",
+                  "unit": "days"
+                },
+                {
+                  "default": "auto",
+                  "help": "The look people see until they choose their own.",
+                  "key": "default-theme",
+                  "label": "Default look",
+                  "optionLabels": {
+                    "auto": "Follow the device",
+                    "dark": "Dark",
+                    "high-contrast": "High contrast",
+                    "light": "Light"
+                  },
+                  "options": [
+                    "auto",
+                    "light",
+                    "dark",
+                    "high-contrast"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "default": 30,
+                  "help": "After this time people sign in again.",
+                  "key": "session-minutes",
+                  "label": "Stay signed in for",
+                  "max": 1440,
+                  "min": 5,
+                  "step": 5,
+                  "type": "number",
+                  "unit": "minutes"
+                }
+              ],
+              "moduleRefs": [
+                "query-log",
+                "query-history-days",
+                "default-theme",
+                "session-minutes"
+              ],
               "requiredRefs": []
             }
           },

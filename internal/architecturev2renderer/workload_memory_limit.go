@@ -59,9 +59,9 @@ func memoryLimitUnit(unit RenderUnit) (RenderUnit, map[string]string, error) {
 	return normalized, overrides, nil
 }
 
-// withMemoryLimitOverrides records the raised limits in the one workload bundle
-// a module renderer produced.
-func withMemoryLimitOverrides(unit RenderUnit, overrides map[string]string, outputs []UnitOutput) ([]UnitOutput, error) {
+// withWorkloadRecord changes the one workload bundle a module renderer
+// produced; record names what is written, for an error.
+func withWorkloadRecord(unit RenderUnit, outputs []UnitOutput, record string, change func(*selectedPaaSWorkloadBundle)) ([]UnitOutput, error) {
 	path := "resolvedPlan.modules." + unit.moduleID + ".renderUnits." + unit.id + ".outputs"
 	recorded := 0
 	result := make([]UnitOutput, len(outputs))
@@ -73,18 +73,18 @@ func withMemoryLimitOverrides(unit RenderUnit, overrides map[string]string, outp
 		}
 		canonical, err := json.Marshal(bundle)
 		if err != nil || !bytes.Equal(append(canonical, '\n'), output.Bytes) {
-			return nil, fail(ErrRendererFailure, path, "workload bundle %q is not in canonical form for a memory limit", output.Ref)
+			return nil, fail(ErrRendererFailure, path, "workload bundle %q is not in canonical form for %s", output.Ref, record)
 		}
 		recorded++
-		bundle.Workload.MemoryLimitOverrides = overrides
+		change(&bundle)
 		data, err := json.Marshal(bundle)
 		if err != nil {
-			return nil, wrap(ErrRendererFailure, path, "marshal workload bundle memory limits", err)
+			return nil, wrap(ErrRendererFailure, path, "marshal workload bundle with "+record, err)
 		}
 		result[index] = UnitOutput{Ref: output.Ref, Bytes: append(data, '\n')}
 	}
 	if recorded != 1 {
-		return nil, fail(ErrRendererFailure, path, "module %s delivers no single workload bundle for its memory limits", unit.moduleID)
+		return nil, fail(ErrRendererFailure, path, "module %s delivers no single workload bundle for %s", unit.moduleID, record)
 	}
 	return result, nil
 }

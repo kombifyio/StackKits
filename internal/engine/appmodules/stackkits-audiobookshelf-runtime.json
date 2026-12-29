@@ -20,7 +20,48 @@
       "audiobookshelf-owner-bootstrap"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "session-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 365,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "podcast-wait-seconds",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "The app gives up a download when the server does not answer in this time.",
+      "label": "Wait for a podcast server",
+      "max": 600,
+      "min": 5,
+      "unit": "seconds"
+    },
+    {
+      "id": "podcast-retries",
+      "type": "integer",
+      "required": false,
+      "default": 24,
+      "help": "After this many failed checks in a row the app stops looking for new episodes.",
+      "label": "Give up on a podcast after",
+      "max": 1000,
+      "min": 1
+    }
+  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -91,6 +132,26 @@
         "ref": "ghcr.io/advplyr/audiobookshelf:2.36.1",
         "digest": "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358"
       },
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        },
+        {
+          "settingRef": "session-days",
+          "valueEnvironment": "REFRESH_TOKEN_EXPIRY",
+          "factor": 86400
+        },
+        {
+          "settingRef": "podcast-wait-seconds",
+          "valueEnvironment": "PODCAST_DOWNLOAD_TIMEOUT",
+          "factor": 1000
+        },
+        {
+          "settingRef": "podcast-retries",
+          "valueEnvironment": "MAX_FAILED_EPISODE_CHECKS"
+        }
+      ],
       "dependsOn": [],
       "environment": {},
       "secretEnvironment": {},

@@ -23,9 +23,6 @@ package foundation
 
 import "list"
 
-// #AppModuleV3EnvName is a container environment variable name.
-#AppModuleV3EnvName: =~"^[A-Za-z_][A-Za-z0-9_]*$"
-
 // #AppModuleV3Duration is a Compose duration ("10s", "1m30s").
 #AppModuleV3Duration: =~"^([0-9]+(ns|us|ms|s|m|h))+$"
 
@@ -147,9 +144,17 @@ import "list"
 	renderEntrypoint?: true
 	// The workload bundle schema describes the stable wire format. Its
 	// component graph and image pins are checked separately at both ends.
-	schemaFormat?:             "workload-bundle/v2"
+	schemaFormat?:             "workload-bundle/v2" | "workload-bundle/v3"
 	schemaBoundary?:           string
 	_exactSchema: (schemaFormat == _|_ || (schemaBoundary != _|_ && schemaBoundary != "" && (admitsEarlierContract == _|_ || admitsEarlierContract == false))) & true
+	if schemaFormat != _|_ if schemaFormat == "workload-bundle/v3" {
+		computeProfiles:    #ModuleComputeProfilesV2
+		// Exact applied profiles for this recipe. Never a source of new allocations.
+		retainedProfileHashes?: [#AppModuleV3Slug]: [...#ContentHash] & list.UniqueItems()
+		forbidAccelerator:  true
+		allowAnyResources?: false
+		renderEntrypoint?:  _|_
+	}
 	supportedSiteKinds?:       [...("home" | "cloud")]
 	allowAnyResources?:        bool
 	forbidAccelerator?:        bool
@@ -438,25 +443,6 @@ import "list"
 	}
 }
 
-// #AppModuleV3SettingVariant is what one value of an owner setting changes in a
-// component. Without a value it applies to any value the owner set; default
-// marks the variant of an unset setting. A setting no variant answers refuses
-// the render.
-#AppModuleV3SettingVariant: {
-	settingRef: #AppModuleV3Slug
-	value?:     string & !=""
-	default?:   bool
-	// arguments append to the command.
-	arguments?: [string, ...string]
-	// environment replaces declared variables of the same name;
-	// valueEnvironment receives the setting's value.
-	environment?: [#AppModuleV3EnvName]: string
-	valueEnvironment?: #AppModuleV3EnvName
-	secretEnvironment?: [#AppModuleV3EnvName]: #AppModuleV3Slug
-	// egress joins the outbound-only workload bridge.
-	egress?: bool
-}
-
 // #AppModuleV3Component is one container.
 #AppModuleV3Component: {
 	id:   #AppModuleV3Slug
@@ -672,6 +658,16 @@ import "list"
 
 	_settingIDs: [for s in settings {s.id}]
 	_settingIDsUnique: list.UniqueItems(_settingIDs) & true
+	_booleanSettings: [for s in settings if s.type == "boolean" {s.id}]
+	_peerChoices: [for c in components if c.traits.peerNetworks != _|_ for p in c.traits.peerNetworks if p.settingRef != _|_ {list.Contains(_booleanSettings, p.settingRef) & true}]
+	// A single budget has exactly one consumer. A multi-component
+	// allocation requires explicit accounting for every component.
+	if catalog != _|_ if catalog.schemaFormat != _|_ if catalog.schemaFormat == "workload-bundle/v3" {
+		_singleComponent: len(components) & 1
+		_profileOwners: [for c in components if c.resourcesFromComputeProfile != _|_ if c.resourcesFromComputeProfile {c.id}] & [_]
+		_boundProfiles: list.Contains([AppModuleV3CatalogComputeProfiles[moduleRef]], catalog.computeProfiles) & true
+		_budgetOwners: [for _, p in catalog.computeProfiles {p.components & [_profileOwners[0]]}]
+	}
 
 	_componentIDs: [for c in components {c.id}]
 	_componentIDsUnique: list.UniqueItems(_componentIDs) & true
@@ -682,6 +678,14 @@ import "list"
 	_networksDeclared: [for c in components for n in c.networks {networks[n] != _|_ & true}]
 	_secretSlotsDeclared: [for c in components for _, slot in c.secretEnvironment {secrets[slot] != _|_ & true}]
 	_configOwnersDeclared: [for f in configFiles {list.Contains(_componentIDs, f.componentRef) & true}]
+}
+
+// The compiler hashes each profile body independently of its name. Project
+// the same catalog here so the bundle reader can verify the pair as well.
+AppModuleV3CatalogComputeProfiles: {
+	for module in ArchitectureV2Catalog.modules if module.computeProfiles != _|_ {
+		(module.metadata.id): module.computeProfiles
+	}
 }
 
 // AppModuleV3CatalogImages projects the immutable runtime image authority of

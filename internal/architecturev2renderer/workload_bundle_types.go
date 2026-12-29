@@ -257,6 +257,9 @@ type selectedPaaSWorkloadBundle struct {
 		// MemoryLimitOverrides are the raised limits by component
 		// (workload_memory_limit.go).
 		MemoryLimitOverrides map[string]string `json:"memoryLimitOverrides,omitempty"`
+		// Settings are the owner settings the module realizes itself, as text
+		// (workload_module_settings.go).
+		Settings map[string]string `json:"settings,omitempty"`
 	} `json:"workload"`
 	Target struct {
 		SiteRef     string `json:"siteRef"`

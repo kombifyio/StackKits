@@ -94,28 +94,30 @@ func matchObjects(ks []objK, hs []objH, mapped map[string]string, firstRun, byNa
 		pending = append(pending, k)
 	}
 	if byName {
-		count := map[string]int{}
-		for _, k := range pending {
-			count[normName(k.name)]++
-		}
+		// Count every claim before the first pair: an object that two names or
+		// aliases mean belongs to neither of them without a decision.
+		candidates, claims := map[string][]string{}, map[string]int{}
 		for _, k := range pending {
 			kk := keysOf(k.name, k.aliases)
-			var cands []string
 			for _, h := range hs {
 				if used[h.id] {
 					continue
 				}
 				for key := range keysOf(h.name, h.aliases) {
 					if kk[key] {
-						cands = append(cands, h.id)
+						candidates[k.id] = append(candidates[k.id], h.id)
+						claims[h.id]++
 						break
 					}
 				}
 			}
+		}
+		for _, k := range pending {
+			cands := candidates[k.id]
 			switch {
 			case len(cands) == 0:
 				res.onlyK = append(res.onlyK, k.id)
-			case len(cands) == 1 && count[normName(k.name)] == 1:
+			case len(cands) == 1 && claims[cands[0]] == 1:
 				res.pairs = append(res.pairs, [2]string{k.id, cands[0]})
 				used[cands[0]] = true
 			default:

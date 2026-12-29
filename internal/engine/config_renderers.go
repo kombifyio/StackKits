@@ -58,7 +58,7 @@ var configRenderers = map[string]ConfigRenderer{
 	},
 	"config/home-assistant-init-script": {
 		Ref:         "config/home-assistant-init-script",
-		Description: "Home Assistant entrypoint that seeds only missing user configuration and execs the image init",
+		Description: "Home Assistant entrypoint that seeds missing user files, protects managed volumes from native restore and starts the image",
 		Render: func(input ConfigRenderInput) (string, error) {
 			return HomeAssistantInitScriptFor(
 				input.EnabledSettings[HomeAssistantMatterServerSettingRef],
@@ -242,10 +242,11 @@ if __name__ == "__main__":
     asyncio.run(main())
 `
 
-// HomeAssistantInitScript seeds only missing user configuration. The
-// immutable baseline and this script are bind-mounted; editable automation
-// data stays in the config volume.
-const HomeAssistantInitScript = `#!/bin/sh
+// HomeAssistantInitScript seeds missing user files and guards the managed
+// mounts on every Core start. Editable automations stay in the config volume.
+const HomeAssistantInitScript = homeAssistantInitPrelude + homeAssistantRestoreGuard + "exec /init\n"
+
+const homeAssistantInitPrelude = `#!/bin/sh
 set -eu
 for entry in 'automations.yaml:[]' 'scripts.yaml:{}' 'scenes.yaml:[]'; do
   file=/config/${entry%%:*}
@@ -255,7 +256,6 @@ for entry in 'automations.yaml:[]' 'scripts.yaml:{}' 'scenes.yaml:[]'; do
     (umask 077; set -C; printf '%s\n' "${entry#*:}" > "$file") || exit $?
   fi
 done
-exec /init
 `
 
 // HomeAssistantInitScriptFor returns the default init script unchanged while
@@ -267,17 +267,7 @@ func HomeAssistantInitScriptFor(matter, homeKit, lanDiscovery bool) string {
 		return HomeAssistantInitScript
 	}
 	var b strings.Builder
-	b.WriteString(`#!/bin/sh
-set -eu
-for entry in 'automations.yaml:[]' 'scripts.yaml:{}' 'scenes.yaml:[]'; do
-  file=/config/${entry%%:*}
-  if test -e "$file" || test -L "$file"; then
-    test -f "$file" && test ! -L "$file" || exit 1
-  else
-    (umask 077; set -C; printf '%s\n' "${entry#*:}" > "$file") || exit $?
-  fi
-done
-`)
+	b.WriteString(homeAssistantInitPrelude)
 	if matter {
 		b.WriteString(`svc=` + HomeAssistantMatterProxyServiceDir + `
 test ! -L "$svc" || exit 1
@@ -302,6 +292,7 @@ chmod 0700 "$svc/run"
 	if lanDiscovery {
 		b.WriteString(homeAssistantLANDiscoveryInitSnippet())
 	}
+	b.WriteString(homeAssistantRestoreGuard)
 	b.WriteString("exec /init\n")
 	return b.String()
 }
@@ -326,8 +317,8 @@ stackkits:
 kombify:
 `)
 	if notify {
-		// Opt-in kombify notify: the platform file and its secrets are mounted
-		// by Apply, which also binds the node address.
+		// Only the platform file goes here. Apply binds the private
+		// header outside the configuration archive.
 		body.WriteString(HomeAssistantNotifyInclude + "\n")
 	}
 	body.WriteString(`

@@ -40,7 +40,46 @@
       "calagopus-game-server-setup"
     ]
   },
-  "settings": [],
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 100,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 10240,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "restart-crashed",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Restart crashed servers",
+      "help": "A game server that stops unexpectedly starts again by itself."
+    },
+    {
+      "id": "console-lines",
+      "type": "integer",
+      "required": false,
+      "default": 150,
+      "help": "How many earlier lines you see when you open the console.",
+      "label": "Lines in the console",
+      "max": 2000,
+      "min": 50,
+      "step": 10
+    }
+  ],
   "route": {
     "serviceRef": "game",
     "targetPort": 8000,
@@ -329,6 +368,12 @@
       "entrypoint": [
         "/bin/sh",
         "/stackkit/panel-entrypoint.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        }
       ],
       "dependsOn": [
         "panel-cache",
@@ -725,6 +770,24 @@
         "-c",
         "export CALAGOPUS_SYSTEM_ROOT_DIRECTORY=\"$STACKKIT_GAME_DATA_HOST_PATH\" CALAGOPUS_SYSTEM_PASSWD_DIRECTORY=\"$STACKKIT_GAME_DATA_HOST_PATH/passwd\"; exec /usr/bin/calagopus-wings \"$@\"",
         "calagopus-wings"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "time-zone",
+          "valueEnvironment": "TZ"
+        },
+        {
+          "settingRef": "max-upload-size",
+          "valueEnvironment": "CALAGOPUS_API_UPLOAD_LIMIT"
+        },
+        {
+          "settingRef": "restart-crashed",
+          "valueEnvironment": "CALAGOPUS_SYSTEM_CRASH_DETECTION_ENABLED"
+        },
+        {
+          "settingRef": "console-lines",
+          "valueEnvironment": "CALAGOPUS_SYSTEM_WEBSOCKET_LOG_COUNT"
+        }
       ],
       "dependsOn": [
         "wings-bootstrap"

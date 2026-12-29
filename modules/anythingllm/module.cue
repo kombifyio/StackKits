@@ -133,6 +133,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "anythingllm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.AnythingLLMAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "manual"
@@ -174,6 +175,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				SERVER_PORT: "3001"
 				STORAGE_DIR: "/app/server/storage"
 			}
+			settingVariants: [
+				{settingRef: "session-days", environment: {JWT_EXPIRY: "{value}d"}},
+				{settingRef: "agent-steps", valueEnvironment: "AGENT_MAX_TOOL_CALLS"},
+				{settingRef: "model-keep-minutes", valueEnvironment: "OLLAMA_KEEP_ALIVE_TIMEOUT", factor: 60},
+				{settingRef: "answer-wait-minutes", valueEnvironment: "OLLAMA_RESPONSE_TIMEOUT", factor: 60000},
+				{settingRef: "protect-workspaces", value: "true", environment: {WORKSPACE_DELETION_PROTECTION: "1"}},
+				{settingRef: "protect-workspaces", value: "false"},
+			]
 			secretEnvironment: {
 				AUTH_TOKEN: "owner-password"
 				JWT_SECRET: "session-key"

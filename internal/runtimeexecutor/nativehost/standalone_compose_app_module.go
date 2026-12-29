@@ -162,6 +162,7 @@ func appModuleRenderInput(
 		ProfileResources: map[string]engine.AppModuleV3Resources{}, SettingEnvironment: map[string]map[string]string{},
 		MemoryLimits: map[string]string{},
 	}
+	maps.Copy(ctx.Settings, bundle.Settings)
 	if bundle.WorkloadRef != module.WorkloadRef || bundle.EntryComponent != module.EntryComponent {
 		return ctx, errors.New("workload bundle differs from its module declaration")
 	}
@@ -209,7 +210,7 @@ func appModuleRenderInput(
 				ctx.SettingEnvironment[component.ID][name] = value
 			}
 		}
-		appModuleOwnerRights(declared, component, &ctx)
+		appModuleOwnerRights(module, declared, component, &ctx)
 		if accelerator := component.Accelerator; accelerator != nil {
 			profile, admitted := declared.Traits.AcceleratorProfiles[accelerator.Profile]
 			if !admitted || profile.Access != accelerator.Access {
@@ -268,6 +269,7 @@ func appModuleRenderInput(
 // add-ons wired to it. A right the module does not declare is left out here
 // and refused by appModuleRenderMatchesBundle.
 func appModuleOwnerRights(
+	module engine.AppModuleV3,
 	declared engine.AppModuleV3Component,
 	component architecturev2renderer.ApplicationDeliveryComponentDescriptor,
 	ctx *engine.AppModuleRenderContext,
@@ -283,6 +285,10 @@ func appModuleOwnerRights(
 		}
 	}
 	for _, variant := range declared.SettingVariants {
+		// The bundle records the settings the module realizes itself.
+		if setting, _ := module.Setting(variant.SettingRef); !setting.PlanInput {
+			continue
+		}
 		if value, selected := appModuleSettingValue(variant, component); selected {
 			ctx.Settings[variant.SettingRef] = value
 		}

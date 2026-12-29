@@ -137,7 +137,7 @@
       ]
     }
   ],
-  "contentDigest": "sha256:3a63bc3bec6cd141275c6d1b56a08d09e7599def537991468bee88f300742a17",
+  "contentDigest": "sha256:194ddf8f501d66a8ab1b7329042485d605bd32369417eb30c137834d925444b9",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -5725,7 +5725,7 @@
           "id": "machine-learning",
           "kind": "toggle",
           "name": "Smart search and faces",
-          "realization": "recorded"
+          "realization": "install"
         },
         {
           "default": "kit-storage",
@@ -6839,7 +6839,7 @@
           "id": "open-signups",
           "kind": "toggle",
           "name": "Open sign-ups",
-          "realization": "recorded"
+          "realization": "install"
         }
       ],
       "title": "Password Vault",

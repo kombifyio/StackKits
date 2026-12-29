@@ -103,6 +103,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode: "manual"
 	}
+	settings: foundation.ImmichPublicProxyAppSettings.fields
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
 		provided: []
@@ -142,6 +143,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			environment: {
 				IMMICH_URL: "http://immich-server:2283"
 			}
+			settingVariants: [
+				{settingRef: "visitor-downloads", value: "off", jsonEnvironment: {name: "CONFIG", path: ["ipp", "allowDownload"], value: 0}},
+				{settingRef: "visitor-downloads", value: "by-link", jsonEnvironment: {name: "CONFIG", path: ["ipp", "allowDownload"], value: 1}},
+				{settingRef: "visitor-downloads", value: "always", jsonEnvironment: {name: "CONFIG", path: ["ipp", "allowDownload"], value: 2}},
+				{settingRef: "show-titles", jsonEnvironment: {name: "CONFIG", path: ["ipp", "gallery", "showTitle"]}},
+				{settingRef: "show-descriptions", jsonEnvironment: {name: "CONFIG", path: ["ipp", "gallery", "showDescription"]}},
+				{settingRef: "show-expiry", jsonEnvironment: {name: "CONFIG", path: ["ipp", "gallery", "showExpiryDate"]}},
+				{settingRef: "group-by-date", jsonEnvironment: {name: "CONFIG", path: ["ipp", "gallery", "groupByDate"]}},
+				{settingRef: "autoplay-videos", jsonEnvironment: {name: "CONFIG", path: ["ipp", "lightbox", "autoPlayVideos"]}},
+			]
 			secretEnvironment: {}
 			networks: ["immich-public-proxy-internal"]
 			health: {kind: "http", path: "/share/healthcheck", port: 3000}

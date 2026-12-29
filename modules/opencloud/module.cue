@@ -214,6 +214,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		forbidAccelerator: true
 	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.OpenCloudAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "manual"
@@ -275,6 +276,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PROXY_ENABLE_BASIC_AUTH: "false"
 				PROXY_TLS: "false"
 			}
+			settingVariants: [
+				{settingRef: "language", valueEnvironment: "OC_DEFAULT_LANGUAGE"},
+				{settingRef: "archive-size", valueEnvironment: "FRONTEND_ARCHIVER_MAX_SIZE", factor: 1073741824},
+				{settingRef: "share-link-min-length", valueEnvironment: "OC_PASSWORD_POLICY_MIN_CHARACTERS"},
+				{settingRef: "space-quota", valueEnvironment: "OC_SPACES_MAX_QUOTA", factor: 1073741824},
+				{settingRef: "unfinished-upload-hours", valueEnvironment: "STORAGE_USERS_UPLOAD_EXPIRATION", factor: 3600},
+				{settingRef: "log-level", value: "error", environment: {OC_LOG_LEVEL: "error"}},
+				{settingRef: "log-level", value: "warning", environment: {OC_LOG_LEVEL: "warn"}},
+				{settingRef: "log-level", value: "info", environment: {OC_LOG_LEVEL: "info"}},
+				{settingRef: "log-level", value: "debug", environment: {OC_LOG_LEVEL: "debug"}},
+			]
 			secretEnvironment: {
 				IDM_ADMIN_PASSWORD: "owner-password"
 			}

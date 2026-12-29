@@ -60,7 +60,7 @@ _architectureV2MarketplaceWorkloads: [#WorkloadContractV2 & {
 		route: {serviceRef: "marketplace", healthRef: "marketplace-bootstrap-ready"}
 		runtime: {allowedKinds: ["host"], allowedDeliveries: ["stackkit"], allowedAdapterRefs: []}
 		setup: {mode: "automatic", owner: "module", actionRefs: ["marketplace-owner-bootstrap"]}
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
+		inputs: {settings: {notApplicable: reason: "Coolify keeps its settings in its own database, which you change in its dashboard."}, secretInputs: {allowedRefs: [], requiredRefs: []}}
 		infrastructure: _architectureV2MarketplaceInfrastructure
 	}]
 }]

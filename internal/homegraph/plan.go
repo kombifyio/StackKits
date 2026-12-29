@@ -138,6 +138,75 @@ func (p *planner) decide(key, graphVal, haVal string) action {
 	return actUpdate
 }
 
+// standIn marks the sync state of a field kombify could not take over as it is:
+// a name it shortened, a level it made up, a floor it does not know. The Home
+// Assistant value it stands for follows, so a later change there is noticed.
+// No name starts with a NUL, so the mark never equals a real value.
+const standIn = "\x00stand-in:"
+
+// decideStandIn is decide for a field whose kombify value may only stand in for
+// the Home Assistant one. shown gives the value kombify makes of a Home Assistant
+// value by itself. A stand-in is never written, restores included. A value the
+// person sets instead of it is, as long as Home Assistant still holds the value
+// it stood for; after a change on both sides it is drift.
+func (p *planner) decideStandIn(key, own, ha string, shown func(string) string) action {
+	last, known := p.m.Synced[key]
+	base, marked := strings.CutPrefix(last, standIn)
+	switch {
+	case own == ha:
+	case own == shown(ha) && (!known || marked):
+		if !known || own != shown(base) {
+			p.m.Synced[key] = standIn + ha
+		}
+		return actNone
+	case marked && own == shown(base):
+		return actDrift
+	case marked && ha == base:
+		return actUpdate
+	}
+	return p.decide(key, own, ha)
+}
+
+// decideName is decide for a name. A name that is only the shortened or trimmed
+// Home Assistant name is no difference unless the person decided against
+// exactly that Home Assistant name.
+func (p *planner) decideName(key, name, native string) action {
+	last, known := p.m.Synced[key]
+	if known && name != native && name == clipName(native) && last != native && !strings.HasPrefix(last, standIn) {
+		if last != name { // kombify took over a new name
+			p.m.Synced[key] = standIn + native
+		}
+		return actNone
+	}
+	return p.decideStandIn(key, name, native, clipName)
+}
+
+func (p *planner) decideLevel(key string, level int, native *int) action {
+	return p.decideStandIn(key, strconv.Itoa(level), levelText(native), shownLevel)
+}
+
+// shownLevel is the level an import gives a floor: 0 when Home Assistant has
+// none or one kombify cannot store.
+func shownLevel(native string) string {
+	if level, err := strconv.Atoi(native); err == nil && storableLevel(&level) {
+		return native
+	}
+	return "0"
+}
+
+// decideFloor is decide for the floor of a room. A room without a floor in
+// kombify removes the one in Home Assistant only when both sides agreed on it
+// or the person decided against it, not even with a restore.
+func (p *planner) decideFloor(key, target, native string) action {
+	act := p.decideStandIn(key, target, native, func(string) string { return "" })
+	if target == "" && native != "" && (act == actNone || p.m.Synced[key] != native) {
+		return actDrift
+	}
+	return act
+}
+
+func storableLevel(level *int) bool { return level != nil && *level >= -10 && *level <= 100 }
+
 // PlanProjection plans the writes that project g onto Home Assistant when
 // kombify leads. When Home Assistant leads, nothing is written from here and
 // the plan is empty. It never plans a delete.
@@ -218,21 +287,17 @@ func (p *planner) floors() {
 			continue
 		}
 		var fields []string
-		switch p.decide("floor:"+f.ID+":name", f.Name, cur.Name) {
+		switch p.decideName("floor:"+f.ID+":name", f.Name, cur.Name) {
 		case actUpdate:
 			fields = append(fields, "name")
 		case actDrift:
 			p.drift("floor", "name", f.ID, haID, f.Name, cur.Name)
 		}
-		haLevel := ""
-		if cur.Level != nil {
-			haLevel = strconv.Itoa(*cur.Level)
-		}
-		switch p.decide("floor:"+f.ID+":level", strconv.Itoa(f.Level), haLevel) {
+		switch p.decideLevel("floor:"+f.ID+":level", f.Level, cur.Level) {
 		case actUpdate:
 			fields = append(fields, "level")
 		case actDrift:
-			p.drift("floor", "level", f.ID, haID, strconv.Itoa(f.Level), haLevel)
+			p.drift("floor", "level", f.ID, haID, strconv.Itoa(f.Level), levelText(cur.Level))
 		}
 		if len(fields) > 0 {
 			p.plan.Ops = append(p.plan.Ops, Op{Kind: OpUpdateFloor, KombifyID: f.ID, HAID: haID, Name: f.Name, Level: f.Level, Fields: fields})
@@ -290,7 +355,7 @@ func (p *planner) areas() {
 			continue
 		}
 		var fields []string
-		switch p.decide("area:"+r.ID+":name", r.Name, cur.Name) {
+		switch p.decideName("area:"+r.ID+":name", r.Name, cur.Name) {
 		case actUpdate:
 			fields = append(fields, "name")
 		case actDrift:
@@ -300,7 +365,7 @@ func (p *planner) areas() {
 		if cur.FloorID != nil {
 			haFloor = *cur.FloorID
 		}
-		switch p.decide("area:"+r.ID+":floor", p.floorTarget(r.FloorID), haFloor) {
+		switch p.decideFloor("area:"+r.ID+":floor", p.floorTarget(r.FloorID), haFloor) {
 		case actUpdate:
 			if parentSkipped {
 				p.drift("area", "parent_skipped", r.ID, haID, r.Name, *r.FloorID)

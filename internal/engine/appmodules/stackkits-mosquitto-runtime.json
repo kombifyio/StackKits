@@ -13,9 +13,133 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "computeProfiles": {
+      "low": {
+        "components": [
+          "mosquitto"
+        ],
+        "description": "MQTT allocation: 16 MiB RAM reservation, 64 MiB container limit and 0.1 CPU limit. Same application configuration across all profiles. Client count, offline retention and throughput are unverified.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 0.05,
+          "ramGB": 0.046875
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "beta",
+        "provenance": {
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "reservation": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          },
+          "headroom": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          }
+        },
+        "realization": "apply-ready",
+        "reservation": {
+          "cpuCores": 0.05,
+          "ramGB": 0.015625
+        }
+      },
+      "standard": {
+        "components": [
+          "mosquitto"
+        ],
+        "description": "MQTT allocation: 32 MiB RAM reservation, 128 MiB container limit and 0.25 CPU limit. Same application configuration across all profiles. Client count, offline retention and throughput are unverified.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 0.125,
+          "ramGB": 0.09375
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "beta",
+        "provenance": {
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "reservation": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          },
+          "headroom": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          }
+        },
+        "realization": "apply-ready",
+        "reservation": {
+          "cpuCores": 0.125,
+          "ramGB": 0.03125
+        }
+      },
+      "high": {
+        "components": [
+          "mosquitto"
+        ],
+        "description": "MQTT allocation: 128 MiB RAM reservation, 512 MiB container limit and 1 CPU limit. Same application configuration across all profiles. A measured benefit over standard has not been established.",
+        "executable": true,
+        "headroom": {
+          "cpuCores": 0.5,
+          "ramGB": 0.375
+        },
+        "hostFloor": {
+          "minCpuCores": 2,
+          "minRamGB": 4,
+          "minStorageGB": 20
+        },
+        "maturity": "beta",
+        "provenance": {
+          "hostFloor": {
+            "source": "policy",
+            "ref": "Kombify host floor support policy"
+          },
+          "reservation": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          },
+          "headroom": {
+            "source": "policy",
+            "ref": "foundation/architecture_v2_module_profiles.cue#_architectureV2MosquittoComputeProfiles"
+          }
+        },
+        "realization": "apply-ready",
+        "reservation": {
+          "cpuCores": 0.5,
+          "ramGB": 0.125
+        }
+      }
+    },
+    "retainedProfileHashes": {
+      "low": [
+        "sha256:bfb0b7eceff16ea7f2e70c561eefb22bd6c20830ca073b73569a1696826bf626"
+      ],
+      "standard": [
+        "sha256:7164ce91e8eb381a0f7a664e8b6c7c74115400051a522454282ef7e18c9c2d76"
+      ],
+      "high": [
+        "sha256:a5c6c0e4453b6c862358b81c128fb8594c5296c16335eb3238395462ef5462b8"
+      ]
+    },
     "unitRef": "mosquitto",
     "templateRef": "builtin://workloads/mosquitto/bundle/v3.json",
-    "templateVersion": "3.0.0"
+    "templateVersion": "3.0.0",
+    "forbidAccelerator": true,
+    "schemaBoundary": "provider-lifecycle:not-owned|components:mosquitto|release:2.1.2-alpine|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network",
+    "schemaFormat": "workload-bundle/v3"
   },
   "delivery": {
     "contract": "opentofu-stage1",
@@ -36,12 +160,20 @@
     {
       "id": "lan-listener",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+      "label": "Open to devices in your home network",
+      "planInput": true
     },
     {
       "id": "home-assistant-link",
       "type": "boolean",
-      "required": false
+      "required": false,
+      "default": false,
+      "help": "Lets Home Assistant on this server reach the broker directly.",
+      "label": "Home Assistant link",
+      "planInput": true
     }
   ],
   "workloadRef": "smart-home-mqtt",

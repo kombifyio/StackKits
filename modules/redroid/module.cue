@@ -80,6 +80,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "redroid"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.RedroidAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog"], provided: []}
 	lifecycle: {
 		setupMode: "manual"
@@ -97,6 +98,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["redroid"]
 			command: ["androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
 			environment: {}
+			settingVariants: [
+				{settingRef: "screen-size", value: "phone", arguments: ["androidboot.redroid_width=720", "androidboot.redroid_height=1280"]},
+				{settingRef: "screen-size", value: "phone-large", arguments: ["androidboot.redroid_width=1080", "androidboot.redroid_height=1920"]},
+				{settingRef: "screen-size", value: "tablet", arguments: ["androidboot.redroid_width=1200", "androidboot.redroid_height=1920"]},
+				{settingRef: "screen-density", arguments: ["androidboot.redroid_dpi={value}"]},
+				{settingRef: "screen-fps", arguments: ["androidboot.redroid_fps={value}"]},
+			]
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/data", class: "cache"},

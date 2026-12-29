@@ -67,7 +67,7 @@ if _architectureV2WikiPublication != null {
 			runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}}]}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["wiki-starter-setup"]}
 			infrastructure: _architectureV2WikiInfrastructure
-			inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"], requiredRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"]}}
+			inputs: {settings: {notApplicable: reason: "The wiki has no options of its own; its content and access follow the connections of your homelab."}, secretInputs: {allowedRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"], requiredRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"]}}
 		}, SingleServiceApplications.dokuwiki.alternative]
 	}]
 	_architectureV2WikiLifecycles: [#ApplicationLifecycleContractV1 & {

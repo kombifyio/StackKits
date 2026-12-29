@@ -248,16 +248,39 @@ type AcceleratorProfileFacts struct {
 	Reservation    *ResourceBudget `json:"reservation,omitempty"`
 }
 
+// ConfigurationSetting is one typed owner setting of an application; the
+// projection of foundation.#PublicConfigurationSettingV1. Default is what the
+// application runs with while the owner set nothing.
 type ConfigurationSetting struct {
-	Key     string `json:"key"`
-	Type    string `json:"type"`
-	Label   string `json:"label"`
-	Options []any  `json:"options,omitempty"`
+	Key          string            `json:"key"`
+	Type         string            `json:"type"`
+	Label        string            `json:"label"`
+	Help         string            `json:"help,omitempty"`
+	Default      any               `json:"default,omitempty"`
+	Options      []any             `json:"options,omitempty"`
+	OptionLabels map[string]string `json:"optionLabels,omitempty"`
+	Min          *float64          `json:"min,omitempty"`
+	Max          *float64          `json:"max,omitempty"`
+	Step         *float64          `json:"step,omitempty"`
+	Unit         string            `json:"unit,omitempty"`
+	MaxLength    int               `json:"maxLength,omitempty"`
+	Pattern      string            `json:"pattern,omitempty"`
+	Format       string            `json:"format,omitempty"`
+	Widens       string            `json:"widens,omitempty"`
 }
 
 type ConfigurationInputs struct {
 	Settings   []ConfigurationSetting `json:"settings"`
 	SecretRefs []string               `json:"secretRefs"`
+	// NotApplicable says why an application without settings has none.
+	NotApplicable *NotApplicable `json:"notApplicable,omitempty"`
+	// allowed also names the settings the compiler interprets without a field.
+	allowed []string
+}
+
+// NotApplicable is the projection of foundation.#UseCaseNotApplicable.
+type NotApplicable struct {
+	Reason string `json:"reason"`
 }
 
 type AuthoringAlternative struct {

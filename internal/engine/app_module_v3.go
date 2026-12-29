@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"encoding/json"
+
 	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
 
@@ -51,12 +53,25 @@ type AppModuleV3 struct {
 
 // AppModuleV3Setting declares one typed owner setting owned by the module.
 type AppModuleV3Setting struct {
-	ID          string   `json:"id"`
-	Type        string   `json:"type"`
-	Required    bool     `json:"required"`
-	Default     any      `json:"default,omitempty"`
-	EnumValues  []string `json:"enumValues,omitempty"`
-	Description string   `json:"description,omitempty"`
+	ID         string            `json:"id"`
+	Type       string            `json:"type"`
+	Required   bool              `json:"required"`
+	Default    any               `json:"default,omitempty"`
+	EnumValues []string          `json:"enumValues,omitempty"`
+	EnumLabels map[string]string `json:"enumLabels,omitempty"`
+	Label      string            `json:"label,omitempty"`
+	Help       string            `json:"help,omitempty"`
+	Min        *int64            `json:"min,omitempty"`
+	Max        *int64            `json:"max,omitempty"`
+	Step       int64             `json:"step,omitempty"`
+	Unit       string            `json:"unit,omitempty"`
+	MaxLength  int               `json:"maxLength,omitempty"`
+	Pattern    string            `json:"pattern,omitempty"`
+	Widens     string            `json:"widens,omitempty"`
+	// PlanInput marks a setting the compiler, the route or the app's own
+	// renderer interprets. Every other one takes effect only through the
+	// components' SettingVariants.
+	PlanInput bool `json:"planInput,omitempty"`
 }
 
 // AppModuleV3WorkloadRequirement declares a dependency on another workload and
@@ -135,6 +150,11 @@ type AppModuleV3CatalogMeta struct {
 	UnorderedDependsOn       bool                  `json:"unorderedDependsOn,omitempty"`
 	SecretRefPins            map[string]string     `json:"secretRefPins,omitempty"`
 	OmitDescriptorComponents bool                  `json:"omitDescriptorComponents,omitempty"`
+
+	// ComputeProfiles preserves catalog numbers for the compiler's canonical hash.
+	ComputeProfiles map[string]json.RawMessage `json:"computeProfiles,omitempty"`
+	// RetainedProfileHashes is read-only history. It cannot authorize rendering.
+	RetainedProfileHashes map[string][]string `json:"retainedProfileHashes,omitempty"`
 }
 
 // AppModuleV3Delivery is the delivery contract.
@@ -270,14 +290,24 @@ type AppModuleV3CommandOption struct {
 // component. An empty Value matches every value the owner set; Default marks
 // the variant of an unset setting.
 type AppModuleV3SettingVariant struct {
-	SettingRef        string            `json:"settingRef"`
-	Value             string            `json:"value,omitempty"`
-	Default           bool              `json:"default,omitempty"`
-	Arguments         []string          `json:"arguments,omitempty"`
-	Environment       map[string]string `json:"environment,omitempty"`
-	ValueEnvironment  string            `json:"valueEnvironment,omitempty"`
-	SecretEnvironment map[string]string `json:"secretEnvironment,omitempty"`
-	Egress            bool              `json:"egress,omitempty"`
+	SettingRef        string                      `json:"settingRef"`
+	Value             string                      `json:"value,omitempty"`
+	Default           bool                        `json:"default,omitempty"`
+	Arguments         []string                    `json:"arguments,omitempty"`
+	Environment       map[string]string           `json:"environment,omitempty"`
+	ValueEnvironment  string                      `json:"valueEnvironment,omitempty"`
+	Factor            int64                       `json:"factor,omitempty"`
+	JSONEnvironment   *AppModuleV3JSONEnvironment `json:"jsonEnvironment,omitempty"`
+	SecretEnvironment map[string]string           `json:"secretEnvironment,omitempty"`
+	Egress            bool                        `json:"egress,omitempty"`
+}
+
+// AppModuleV3JSONEnvironment is one field of the JSON object a variable holds.
+// Value replaces the setting's own value.
+type AppModuleV3JSONEnvironment struct {
+	Name  string   `json:"name"`
+	Path  []string `json:"path"`
+	Value any      `json:"value,omitempty"`
 }
 
 // AppModuleV3OfflineModel is the import command of a Full Local run and the

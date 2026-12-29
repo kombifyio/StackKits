@@ -198,6 +198,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowAnyResources: true
 	}
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	settings: foundation.PassboltAppSettings.fields
 	capabilities: {required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"], provided: []}
 	lifecycle: {
 		setupMode: "manual"
@@ -242,6 +243,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED: "false"
 				PASSBOLT_SSL_FORCE:                         "false"
 			}
+			settingVariants: [
+				{settingRef: "time-zone", valueEnvironment: "APP_DEFAULT_TIMEZONE"},
+				{settingRef: "invitation-days", environment: {PASSBOLT_AUTH_REGISTER_TOKEN_EXPIRY: "{value} days"}},
+				{settingRef: "recovery-days", environment: {PASSBOLT_AUTH_RECOVER_TOKEN_EXPIRY: "{value} days"}},
+				{settingRef: "second-factor-tries", valueEnvironment: "PASSBOLT_SECURITY_MFA_MAX_ATTEMPTS"},
+			]
 			secretEnvironment: {
 				DATASOURCES_DEFAULT_PASSWORD: "database-password"
 			}

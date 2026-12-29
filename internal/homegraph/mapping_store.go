@@ -26,6 +26,9 @@ type Mapping struct {
 	// proven: its links then count for no installation until the person
 	// confirms an adoption.
 	Installation string `json:"installation,omitempty"`
+	// NativeBackupID records the verified manual backup before this
+	// installation's first write or its most recent confirmed adoption.
+	NativeBackupID string `json:"native_backup_id,omitempty"`
 	// LabelID is the Home Assistant id of the label "kombify".
 	LabelID string `json:"label_id,omitempty"`
 	// Floors, Areas and Devices map a kombify floor, room and device id to the
@@ -128,6 +131,7 @@ func ParseMapping(b []byte) (Mapping, error) {
 	switch m.Schema {
 	case "", legacyMappingSchema:
 		m.Installation = ""
+		m.NativeBackupID = ""
 		m.SpaceID, m.MinRevision, m.TargetRequired = "", 0, false
 		m.PendingCommit = ""
 		m.PendingRemoved = nil
