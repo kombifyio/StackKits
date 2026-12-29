@@ -557,8 +557,7 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 			if len(result.Drift) == maxDrift {
 				break
 			}
-			d = reportedDrift(snap, d)
-			result.Drift = append(result.Drift, SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA)})
+			result.Drift = append(result.Drift, syncDrift(snap, d))
 		}
 	}
 	if merged.LeadingSystem == LeadingHomeAssistant {

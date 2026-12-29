@@ -284,6 +284,10 @@ With `leading_system: kombify` the command plans the floors, areas (labelled
 Assistant id mapping on the node in `.stackkit/home-graph/home-graph-mapping.json`
 (mode 0600, written atomically). A field that changed in Home Assistant since
 the last sync is reported as drift and left alone unless it is in `restore`.
+Each drift item says in `restorable` whether a restore writes it. It is false for a
+value kombify only made up or shortened at import, for a room without a floor in
+kombify when both sides never agreed on one, and for a parent that is missing in
+Home Assistant.
 The only thing ever deleted in Home Assistant is an area named in the optional
 `removeAreas` list (at most 256 area ids), and only when kombify created it (node
 mapping and `kombify` label), no room uses it and no device or entity is in it.

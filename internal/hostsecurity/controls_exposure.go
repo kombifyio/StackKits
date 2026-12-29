@@ -6,9 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -291,12 +293,13 @@ func (o *observation) judgeExposure(ctx context.Context, c Control, found []obse
 }
 
 // publishedListeners reads container-published ports. No docker means no
-// published ports; a docker that cannot be queried is not observable.
+// published ports; a docker that cannot be queried, or is stopped and would be
+// started by the question, is not observable.
 func (o *observation) publishedListeners(ctx context.Context) (found []observedListener, note string, observable bool) {
 	if _, installed := o.engine.toolPath("docker"); !installed {
 		return nil, "no container runtime is installed", true
 	}
-	output, err := o.engine.run(ctx, "docker", "ps", "--format", "{{.Ports}}")
+	output, err := o.engine.docker(ctx, "ps", "--format", "{{.Ports}}")
 	if err != nil {
 		return nil, "docker could not list containers: " + err.Error(), false
 	}
@@ -350,8 +353,12 @@ func (o *observation) certificates(ctx context.Context) (Control, bool) {
 			}
 		}
 	}
-	for _, cert := range o.acmeLeafCertificates(ctx) {
+	leaves, unread := o.acmeLeafCertificates(ctx)
+	for _, cert := range leaves {
 		inspect("traefik leaf "+valueOr(cert.Subject.CommonName, "certificate"), cert, true)
+	}
+	if unread != "" && len(drifted) == 0 {
+		return o.finish(c, StateUnknown, valueOr(strings.Join(limitList(lines, 6), "; "), "not observed"), "the certificates of Traefik were not read: "+unread), true
 	}
 	if len(lines) == 0 {
 		o.note("certificate expiry: no step-ca custody or Traefik ACME certificate is discoverable on this host, so the control is not reported")
@@ -381,28 +388,42 @@ func parseCertificates(raw []byte) []*x509.Certificate {
 }
 
 // acmeLeafCertificates reads the leaf certificates of Traefik ACME storage in
-// Docker volumes whose name mentions acme. Anything unreadable is skipped: this
-// is a best-effort discovery, not a requirement.
-func (o *observation) acmeLeafCertificates(ctx context.Context) []*x509.Certificate {
-	volumes, err := o.engine.run(ctx, "docker", "volume", "ls", "--format", "{{.Name}}")
-	if err != nil || volumes.ExitCode != 0 {
-		return nil
+// Docker volumes whose name mentions acme. A volume without that storage is
+// skipped; unread says why an installed Docker did not name its volumes, or why
+// one of them could not be read.
+func (o *observation) acmeLeafCertificates(ctx context.Context) (leaves []*x509.Certificate, unread string) {
+	volumes, err := o.engine.docker(ctx, "volume", "ls", "--format", "{{.Name}}")
+	switch {
+	case errors.Is(err, errToolMissing):
+		return nil, ""
+	case err != nil:
+		return nil, "docker could not list volumes: " + err.Error()
+	case volumes.ExitCode != 0:
+		return nil, "docker volume ls failed: " + boundedText(volumes.Stderr)
 	}
-	var leaves []*x509.Certificate
 	for _, name := range strings.Fields(volumes.Stdout) {
 		if !strings.Contains(name, "acme") {
 			continue
 		}
-		inspected, inspectErr := o.engine.run(ctx, "docker", "volume", "inspect", "--format", "{{.Mountpoint}}", name)
-		if inspectErr != nil || inspected.ExitCode != 0 {
-			continue
-		}
+		inspected, inspectErr := o.engine.docker(ctx, "volume", "inspect", "--format", "{{.Mountpoint}}", name)
 		mountpoint := strings.TrimSpace(inspected.Stdout)
-		if mountpoint == "" {
+		switch {
+		case inspectErr != nil:
+			unread = "docker could not describe volume " + name + ": " + inspectErr.Error()
+			continue
+		case inspected.ExitCode != 0 || mountpoint == "":
+			unread = "docker volume inspect " + name + " failed: " + boundedText(inspected.Stderr)
 			continue
 		}
 		raw, readErr := o.engine.Host.ReadFile(mountpoint + "/acme.json")
-		if readErr != nil || len(raw) > 8<<20 {
+		if errors.Is(readErr, os.ErrNotExist) {
+			continue
+		}
+		if readErr != nil {
+			unread = "volume " + name + " is not readable: " + readErr.Error()
+			continue
+		}
+		if len(raw) > 8<<20 {
 			continue
 		}
 		var store map[string]struct {
@@ -425,5 +446,5 @@ func (o *observation) acmeLeafCertificates(ctx context.Context) []*x509.Certific
 			}
 		}
 	}
-	return leaves
+	return leaves, unread
 }

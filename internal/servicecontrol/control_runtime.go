@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,11 +12,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
-	"github.com/kombifyio/stackkits/internal/rollout"
 )
 
 // ObserveResult is a read-only observation of one managed service's current
@@ -66,7 +62,7 @@ func (c *Controller) Observe(ctx context.Context, serviceKey string) (ObserveRes
 
 func (c *Controller) Logs(ctx context.Context, serviceKey string, tail int, cursor string) (LogsResult, error) {
 	result := LogsResult{APIVersion: LogsAPIVersion, ServiceKey: normalizeServiceKey(serviceKey), Entries: []LogEntry{}}
-	if tail < 1 || tail > 200 {
+	if tail < 1 || tail > maxLogWindow {
 		return result, &Error{ReasonCode: "invalid_log_limit", Message: "service log tail must be between 1 and 200"}
 	}
 	if cursor != "" && !cursorPattern.MatchString(cursor) {
@@ -87,16 +83,27 @@ func (c *Controller) Logs(ctx context.Context, serviceKey string, tail int, curs
 	if err != nil {
 		return result, err
 	}
-	args := logsArgs(tail, definition.ComponentRefs)
+	// One extra line proves there is a continuation. A subsequent read
+	// can only find its anchor within the existing bounded Docker tail.
+	window := min(tail+1, maxLogWindow)
+	if cursor != "" {
+		window = maxLogWindow
+	}
+	args := logsArgs(window, definition.ComponentRefs)
 	output, err := c.runner.Run(ctx, runtimeCommand(target, args, definition.ComponentRefs))
+	if errors.Is(err, errLogOutputBound) {
+		return result, logOutputTooLarge()
+	}
 	if err != nil {
 		return result, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "service logs unavailable: " + logging.RedactText(err.Error())}
 	}
-	result.Entries, result.Truncated = parseLogs(output.Bytes, tail, c.now().UTC())
-	if len(result.Entries) > 0 {
-		payload, _ := json.Marshal(result.Entries[len(result.Entries)-1])
-		sum := sha256.Sum256(payload)
-		result.NextCursor = "sha256:" + hex.EncodeToString(sum[:])
+	page := logScope{
+		Plan: authority.PlanHash, Service: result.ServiceKey,
+		Adapter: target.Adapter, Runtime: target.RuntimeRef, External: target.ExternalID,
+	}
+	result.Entries, result.NextCursor, result.Truncated, err = page.read(output.Bytes, tail, cursor, c.now().UTC())
+	if err != nil {
+		return result, err
 	}
 	result.EvidenceRef, err = c.persistEvidence(result)
 	return result, err
@@ -163,37 +170,6 @@ func logsArgs(tail int, components []string) []string {
 	return append([]string{"logs", "--no-color", "--timestamps", "--tail", strconv.Itoa(tail)}, components...)
 }
 
-func parseLogs(raw []byte, limit int, fallback time.Time) ([]LogEntry, bool) {
-	entries := make([]LogEntry, 0, limit)
-	// A QR code spans lines, so it goes before they are read one by one.
-	scanner := bufio.NewScanner(strings.NewReader(rollout.RedactPairing(string(raw))))
-	scanner.Buffer(make([]byte, 1024), 256*1024)
-	truncated := false
-	for scanner.Scan() {
-		line := logging.RedactText(scanner.Text())
-		if len(line) > 4096 {
-			line = line[:4096]
-			truncated = true
-		}
-		timestamp := fallback
-		fields := strings.Fields(line)
-		for _, field := range fields {
-			if parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(field)); err == nil {
-				timestamp = parsed.UTC()
-				break
-			}
-		}
-		entries = append(entries, LogEntry{Timestamp: timestamp, Message: line})
-		if len(entries) == limit {
-			if scanner.Scan() {
-				truncated = true
-			}
-			break
-		}
-	}
-	return entries, truncated
-}
-
 type osRunner struct{}
 
 func (osRunner) Run(ctx context.Context, request runtimeCommandRequest) (runtimeCommandOutput, error) {
@@ -215,6 +191,23 @@ func (osRunner) Run(ctx context.Context, request runtimeCommandRequest) (runtime
 	workspace := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(request.ComposePath))))
 	command.Env = append([]string{"LANG=C", "LC_ALL=C", "STACKKIT_CUSTODY_DIR=" + filepath.Join(workspace, ".stackkit", "custody")},
 		localevidence.StackKitServerComposeEnvironment(workspace)...)
+	return composeOutput(command, request.Args)
+}
+
+func composeOutput(command *exec.Cmd, args []string) (runtimeCommandOutput, error) {
+	if len(args) > 0 && args[0] == ActionLogs {
+		remaining := maxServiceLogBytes
+		output := &dockerOutputBuffer{remaining: &remaining}
+		command.Stdout, command.Stderr = output, output
+		err := command.Run()
+		if output.exceeded {
+			return runtimeCommandOutput{}, errLogOutputBound
+		}
+		if err != nil {
+			return runtimeCommandOutput{}, errors.New("docker compose logs failed")
+		}
+		return runtimeCommandOutput{Bytes: output.buffer.Bytes()}, nil
+	}
 	output, err := command.CombinedOutput()
 	if err != nil {
 		return runtimeCommandOutput{}, fmt.Errorf("docker compose: %s", logging.RedactText(string(output)))
@@ -234,7 +227,7 @@ func allowedArgs(args, components []string) bool {
 	}
 	if args[0] == ActionLogs && len(args) >= 6 && slices.Equal(args[1:4], []string{"--no-color", "--timestamps", "--tail"}) {
 		tail, err := strconv.Atoi(args[4])
-		return err == nil && tail >= 1 && tail <= 200 && allowedComponents(args[5:], components)
+		return err == nil && tail >= 1 && tail <= maxLogWindow && allowedComponents(args[5:], components)
 	}
 	return isAllowedPilotLogArgs(args, components)
 }

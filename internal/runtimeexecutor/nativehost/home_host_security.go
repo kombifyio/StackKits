@@ -132,7 +132,9 @@ func (e *HomeHostSecurityExecutor) Execute(ctx context.Context, request runtimee
 
 // validateHomeHostSecurityObservation refuses anything short of every enforced
 // control being compliant or an owner-approved exception, measured during this
-// invocation: an unknown control is not proof. One open finding is tolerated: a
+// invocation: an unknown control is not proof. A first firewall that would cut
+// the login the owner confirmed for this setup (own_access_not_kept) stays an
+// open finding. Otherwise one open finding is tolerated: a
 // host whose owner has not proven a key login of their own keeps its password
 // logins (disabling them could lock the owner out), reported as
 // ssh.password_authentication or ssh.root_login drifted with the
@@ -157,12 +159,22 @@ func validateHomeHostSecurityObservation(observation HomeHostSecurityObservation
 		control := states[id]
 		switch {
 		case control.State == string(hostsecurity.StateCompliant) || control.State == string(hostsecurity.StateException):
-		case passwordLoginControl(id) && control.State == string(hostsecurity.StateDrifted) && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey:
+		case control.State == string(hostsecurity.StateDrifted) && keepsOwnLogin(id, control.ReasonCode):
+		case id == hostsecurity.ControlSSHPort && control.State == string(hostsecurity.StateUnknown) &&
+			keepsOwnLogin(hostsecurity.ControlFirewall, states[hostsecurity.ControlFirewall].ReasonCode):
+			// Without a firewall there is no policy the ssh port could differ from.
 		default:
 			return fmt.Errorf("control %s is %q after enforcement; the Home host security baseline is not met", id, valueOrMissing(control.State))
 		}
 	}
 	return nil
+}
+
+// keepsOwnLogin reports an open finding that exists because closing it could
+// lock the owner out of their own server.
+func keepsOwnLogin(id, reasonCode string) bool {
+	return passwordLoginControl(id) && reasonCode == hostsecurity.ReasonNoAuthorizedKey ||
+		id == hostsecurity.ControlFirewall && reasonCode == hostsecurity.ReasonOwnAccessNotKept
 }
 
 // passwordLoginControl names the controls whose repair takes a password login

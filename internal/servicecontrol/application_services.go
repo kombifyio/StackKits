@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os/exec"
 	"path/filepath"
 
@@ -12,7 +11,6 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/engine"
-	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
@@ -212,9 +210,5 @@ func runBoundedCompose(ctx context.Context, request runtimeCommandRequest, direc
 	command := exec.CommandContext(ctx, "docker", append(prefix, request.Args...)...) //nolint:gosec // finite arguments validated by the caller
 	command.Dir = directory
 	command.Env = []string{"LANG=C", "LC_ALL=C"}
-	output, err := command.CombinedOutput()
-	if err != nil {
-		return runtimeCommandOutput{}, fmt.Errorf("docker compose: %s", logging.RedactText(string(output)))
-	}
-	return runtimeCommandOutput{Bytes: output}, nil
+	return composeOutput(command, request.Args)
 }

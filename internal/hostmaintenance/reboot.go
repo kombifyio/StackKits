@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/docker"
 )
 
 // The Homelab control plane as it is shipped: the packaged systemd unit
@@ -190,7 +192,9 @@ func (e Engine) controlPlane(ctx context.Context) (string, error) {
 }
 
 // controlPlaneContainer asks Docker when its daemon socket exists. A daemon
-// that exists but does not answer cannot rule the container out.
+// that exists but does not answer cannot rule the container out. A surely
+// stopped one is not asked, because that would start it and its containers: the processes
+// of any container that still runs were read already.
 func (e Engine) controlPlaneContainer(ctx context.Context) (string, error) {
 	socket := false
 	for _, path := range dockerSockets {
@@ -204,6 +208,21 @@ func (e Engine) controlPlaneContainer(ctx context.Context) (string, error) {
 	}
 	probe, cancel := context.WithTimeout(ctx, shortProbeTimeout)
 	defer cancel()
+	if e.Host.Exists("/run/systemd/system") {
+		err := docker.EngineMayBeAsked(func(unit string) (string, error) {
+			output, err := e.Host.Run(probe, Command{Name: "systemctl", Args: []string{"show", "--property=ActiveState", unit}})
+			if err == nil && output.ExitCode != 0 {
+				err = errors.New("systemctl show failed: " + boundedText(output.Stderr))
+			}
+			return output.Stdout, err
+		})
+		if errors.Is(err, docker.ErrEngineStopped) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	output, err := e.Host.Run(probe, Command{Name: "docker", Args: []string{
 		"ps", "--no-trunc", "--format",
 		`{{.Image}}` + "\t" + `{{.Names}}` + "\t" + `{{.Label "` + controlPlaneComposeLabel + `"}}`,

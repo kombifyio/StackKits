@@ -53,6 +53,9 @@ type Drift struct {
 	HAID      string
 	Graph     string
 	HA        string
+	// Restorable reports that a restore of this field would write the kombify
+	// value. It stays false where a restore changes nothing.
+	Restorable bool
 }
 
 // Plan is the set of writes that projects the graph onto Home Assistant.
@@ -205,6 +208,15 @@ func (p *planner) decideFloor(key, target, native string) action {
 	return act
 }
 
+// restorable asks decide what it would do if the person restored the field.
+func (p *planner) restorable(key string, decide func() action) bool {
+	asked := p.restore[key]
+	p.restore[key] = true
+	act := decide()
+	p.restore[key] = asked
+	return act == actUpdate
+}
+
 func storableLevel(level *int) bool { return level != nil && *level >= -10 && *level <= 100 }
 
 // PlanProjection plans the writes that project g onto Home Assistant when
@@ -287,17 +299,19 @@ func (p *planner) floors() {
 			continue
 		}
 		var fields []string
-		switch p.decideName("floor:"+f.ID+":name", f.Name, cur.Name) {
+		name := func() action { return p.decideName("floor:"+f.ID+":name", f.Name, cur.Name) }
+		switch name() {
 		case actUpdate:
 			fields = append(fields, "name")
 		case actDrift:
-			p.drift("floor", "name", f.ID, haID, f.Name, cur.Name)
+			p.fieldDrift("floor", "name", f.ID, haID, f.Name, cur.Name, name)
 		}
-		switch p.decideLevel("floor:"+f.ID+":level", f.Level, cur.Level) {
+		level := func() action { return p.decideLevel("floor:"+f.ID+":level", f.Level, cur.Level) }
+		switch level() {
 		case actUpdate:
 			fields = append(fields, "level")
 		case actDrift:
-			p.drift("floor", "level", f.ID, haID, strconv.Itoa(f.Level), levelText(cur.Level))
+			p.fieldDrift("floor", "level", f.ID, haID, strconv.Itoa(f.Level), levelText(cur.Level), level)
 		}
 		if len(fields) > 0 {
 			p.plan.Ops = append(p.plan.Ops, Op{Kind: OpUpdateFloor, KombifyID: f.ID, HAID: haID, Name: f.Name, Level: f.Level, Fields: fields})
@@ -355,17 +369,21 @@ func (p *planner) areas() {
 			continue
 		}
 		var fields []string
-		switch p.decideName("area:"+r.ID+":name", r.Name, cur.Name) {
+		name := func() action { return p.decideName("area:"+r.ID+":name", r.Name, cur.Name) }
+		switch name() {
 		case actUpdate:
 			fields = append(fields, "name")
 		case actDrift:
-			p.drift("area", "name", r.ID, haID, r.Name, cur.Name)
+			p.fieldDrift("area", "name", r.ID, haID, r.Name, cur.Name, name)
 		}
 		haFloor := ""
 		if cur.FloorID != nil {
 			haFloor = *cur.FloorID
 		}
-		switch p.decideFloor("area:"+r.ID+":floor", p.floorTarget(r.FloorID), haFloor) {
+		floor := func() action {
+			return p.decideFloor("area:"+r.ID+":floor", p.floorTarget(r.FloorID), haFloor)
+		}
+		switch floor() {
 		case actUpdate:
 			if parentSkipped {
 				p.drift("area", "parent_skipped", r.ID, haID, r.Name, *r.FloorID)
@@ -373,7 +391,11 @@ func (p *planner) areas() {
 			}
 			fields = append(fields, "floor")
 		case actDrift:
-			p.drift("area", "floor", r.ID, haID, p.floorTarget(r.FloorID), haFloor)
+			if parentSkipped { // a restore could not write this floor either
+				p.drift("area", "floor", r.ID, haID, p.floorTarget(r.FloorID), haFloor)
+				break
+			}
+			p.fieldDrift("area", "floor", r.ID, haID, p.floorTarget(r.FloorID), haFloor, floor)
 		}
 		if len(fields) > 0 {
 			p.plan.Ops = append(p.plan.Ops, Op{Kind: OpUpdateArea, KombifyID: r.ID, HAID: haID, Name: r.Name, ParentKombifyID: parent, Fields: fields})
@@ -407,17 +429,24 @@ func (p *planner) devices() {
 		if cur.AreaID != nil {
 			haArea = *cur.AreaID
 		}
-		switch p.decide("device:"+d.ID+":area", target, haArea) {
+		area := func() action { return p.decide("device:"+d.ID+":area", target, haArea) }
+		switch area() {
 		case actUpdate:
 			p.plan.Ops = append(p.plan.Ops, Op{Kind: OpSetDeviceArea, KombifyID: d.ID, HAID: ref, ParentKombifyID: *d.RoomID, Fields: []string{"area"}})
 		case actDrift:
-			p.drift("device", "area", d.ID, ref, target, haArea)
+			p.fieldDrift("device", "area", d.ID, ref, target, haArea, area)
 		}
 	}
 }
 
 func (p *planner) drift(kind, field, kid, haID, graph, ha string) {
 	p.plan.Drift = append(p.plan.Drift, Drift{Kind: kind, Field: field, KombifyID: kid, HAID: haID, Graph: graph, HA: ha})
+}
+
+// fieldDrift is drift of one field, with what a restore of it would do.
+func (p *planner) fieldDrift(kind, field, kid, haID, graph, ha string, decide func() action) {
+	p.drift(kind, field, kid, haID, graph, ha)
+	p.plan.Drift[len(p.plan.Drift)-1].Restorable = p.restorable(kind+":"+kid+":"+field, decide)
 }
 
 func (p *planner) floorByName(name string) (HAFloor, bool) {

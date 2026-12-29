@@ -93,6 +93,9 @@ func (r *repairer) repairFirewall(ctx context.Context) error {
 	if err := admitsManagementPath(policy, r.path); err != nil {
 		return blocked("%s", err)
 	}
+	if problem := r.firstFirewallProblem(ctx, policy); problem != "" {
+		return &blockedError{code: ReasonOwnAccessNotKept, reason: ReasonOwnAccessNotKept + ": " + problem}
+	}
 	r.firewall = &policy
 	if err := r.ensurePackages(ctx, "nftables"); err != nil {
 		return err

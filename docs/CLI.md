@@ -1973,6 +1973,12 @@ baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline
   --drift-scope enforced`.
 - `host security status [--json] [--fail-on-drift [--drift-scope all|enforced]]` reads the stored evidence and judges it now:
   evidence past `expires_at` is `unknown`.
+- `host security confirm-access --approval sha256:<digest> [--json]`
+  confirms, before the first home setup of a server that already runs the
+  owner's applications, that the owner can sign in without kombify. Run it with
+  sudo in an ssh session opened with the owner's own key. It records the proven
+  login on this server and changes nothing else; see
+  [Security](SECURITY.md#host-security-baseline).
 - `host security repair [--apply] [--control <id>]... [--management-source <cidr>]...`
   plans by default and changes the host only with `--apply`. It restores the
   named or drifted controls that can be restored automatically, records each

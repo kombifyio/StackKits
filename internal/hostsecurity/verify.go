@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/docker"
 )
 
 const (
@@ -108,7 +110,8 @@ func (e Engine) Verify(ctx context.Context, options Options) Evidence {
 		ObservedAt: now, ExpiresAt: now.Add(freshness), FreshnessSecs: int(freshness / time.Second),
 	}
 	run := observation{engine: e, options: options}
-	controls := []Control{run.firewall(ctx)}
+	evidence.IndependentAccess = run.independentAccess(ctx)
+	controls := []Control{run.holdFirstFirewall(ctx, run.firewall(ctx))}
 	controls = append(controls, run.ssh(ctx)...)
 	controls = append(controls, run.sshAccess(ctx)...)
 	endpoints := map[string]*ObserveSSH{}
@@ -206,6 +209,26 @@ func (e Engine) run(ctx context.Context, name string, args ...string) (Output, e
 		return Output{}, fmt.Errorf("%s: %w", name, errToolMissing)
 	}
 	return e.Host.Run(ctx, path, args...)
+}
+
+// docker asks the container engine, unless that would start a stopped one: a
+// look at the host, before a repair too, starts nobody's containers.
+func (e Engine) docker(ctx context.Context, args ...string) (Output, error) {
+	if _, installed := e.toolPath("docker"); !installed {
+		return Output{}, fmt.Errorf("docker: %w", errToolMissing)
+	}
+	if _, err := e.Host.Stat("/run/systemd/system"); err == nil {
+		if err := docker.EngineMayBeAsked(func(unit string) (string, error) {
+			output, err := e.run(ctx, "systemctl", "show", "--property=ActiveState", unit)
+			if err == nil && output.ExitCode != 0 {
+				err = errors.New("systemctl show failed: " + boundedText(output.Stderr))
+			}
+			return output.Stdout, err
+		}); err != nil {
+			return Output{}, err
+		}
+	}
+	return e.run(ctx, "docker", args...)
 }
 
 func (e Engine) isRoot() bool { return e.Host.Geteuid() == 0 }

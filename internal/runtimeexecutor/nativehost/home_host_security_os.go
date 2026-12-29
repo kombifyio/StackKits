@@ -63,7 +63,7 @@ func (o *osHomeHostSecurityOperations) Enforce(ctx context.Context) (HomeHostSec
 		Controls: hostsecurity.EnforcedControls(),
 		Apply:    true,
 	})
-	if report.Outcome == hostsecurity.OutcomeFailed || (report.Outcome == hostsecurity.OutcomeBlocked && !onlyNoAuthorizedKeyBlocked(report)) {
+	if report.Outcome == hostsecurity.OutcomeFailed || (report.Outcome == hostsecurity.OutcomeBlocked && !onlyOwnLoginBlocked(report)) {
 		return HomeHostSecurityObservation{}, errors.New(homeHostSecurityRefusal(report))
 	}
 	if report.After == nil {
@@ -100,7 +100,11 @@ func (o *osHomeHostSecurityOperations) recordObservation(evidence hostsecurity.E
 	}
 	for _, control := range evidence.Controls {
 		observation.Controls = append(observation.Controls, HomeHostSecurityControlState{ID: control.ID, State: string(control.State), ReasonCode: control.ReasonCode})
-		if passwordLoginControl(control.ID) && control.ReasonCode == hostsecurity.ReasonNoAuthorizedKey {
+		if keepsOwnLogin(control.ID, control.ReasonCode) && control.ID == hostsecurity.ControlFirewall {
+			finding := control.ID + ": " + control.Reason
+			observation.Findings = append(observation.Findings, finding)
+			fmt.Fprintln(os.Stderr, "kombify host security: no firewall was installed. "+finding)
+		} else if keepsOwnLogin(control.ID, control.ReasonCode) {
 			finding := control.ID + ": " + hostsecurity.ReasonNoAuthorizedKey + ": " + control.Remediation.Action
 			observation.Findings = append(observation.Findings, finding)
 			// The apply succeeds, so the owner must be told where it matters.
@@ -110,14 +114,15 @@ func (o *osHomeHostSecurityOperations) recordObservation(evidence hostsecurity.E
 	return observation, nil
 }
 
-// onlyNoAuthorizedKeyBlocked reports whether every refusal in the report is the
-// tolerated no-authorized-key finding on a password login.
-func onlyNoAuthorizedKeyBlocked(report hostsecurity.RepairReport) bool {
+// onlyOwnLoginBlocked reports whether every refusal in the report is a tolerated
+// finding that keeps the owner's own login working: a password login without a
+// proven key login, or a first firewall that would cut the confirmed login.
+func onlyOwnLoginBlocked(report hostsecurity.RepairReport) bool {
 	for _, step := range report.Steps {
 		if step.Status != hostsecurity.StepBlocked {
 			continue
 		}
-		if !passwordLoginControl(step.Control) || step.ReasonCode != hostsecurity.ReasonNoAuthorizedKey {
+		if !keepsOwnLogin(step.Control, step.ReasonCode) {
 			return false
 		}
 	}

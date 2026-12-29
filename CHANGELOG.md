@@ -903,6 +903,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.49 (2026-12-29)
+
+### Fixed
+
+* **homelab:** page older service logs without replay or missed lines (platform-vpcyqp)
+* **homelab:** offer a first-setup approval only with a release that can complete it
+
+## 0.72.48 (2026-12-29)
+
+### Added
+
+* **homelab:** the server prepares Docker only as approved
+
+## 0.72.47 (2026-12-29)
+
+### Added
+
+* **homelab:** ask the owner before the first setup changes a server that already runs Home Assistant
+
+### Fixed
+
+* **home-graph:** say which difference a restore can write
+
 ## 0.72.46 (2026-12-29)
 
 ### Added

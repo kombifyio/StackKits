@@ -118,6 +118,9 @@ type SyncDrift struct {
 	HAID      string `json:"haId"`
 	Graph     string `json:"graph"`
 	HA        string `json:"ha"`
+	// Restorable reports that naming this field in restore writes the kombify
+	// value while kombify leads.
+	Restorable bool `json:"restorable"`
 }
 
 // SyncLinks maps kombify ids to Home Assistant ids.
@@ -356,10 +359,14 @@ func (r *SyncResult) addDrift(snap HASnapshot, lists ...[]Drift) {
 			if len(r.Drift) == maxDrift {
 				return
 			}
-			d = reportedDrift(snap, d)
-			r.Drift = append(r.Drift, SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA)})
+			r.Drift = append(r.Drift, syncDrift(snap, d))
 		}
 	}
+}
+
+func syncDrift(snap HASnapshot, d Drift) SyncDrift {
+	d = reportedDrift(snap, d)
+	return SyncDrift{Kind: d.Kind, Field: d.Field, KombifyID: d.KombifyID, HAID: clip(d.HAID), Graph: clip(d.Graph), HA: clip(d.HA), Restorable: d.Restorable}
 }
 
 // reportedDrift turns "parent_skipped", which only the planner knows, into the

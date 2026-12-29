@@ -78,7 +78,7 @@ unknown control never counts as compliant.
 It works on its own (Standard Mode, no account) and through the pinned CLI when
 Homelab manages the deployment (--mode advanced).`,
 	}
-	security.AddCommand(newHostSecurityVerifyCommand(), newHostSecurityStatusCommand(), newHostSecurityRepairCommand(), newHostSecurityNetworkCommand())
+	security.AddCommand(newHostSecurityVerifyCommand(), newHostSecurityStatusCommand(), newHostSecurityRepairCommand(), newHostSecurityNetworkCommand(), newHostSecurityConfirmAccessCommand())
 	return security
 }
 
@@ -586,6 +586,40 @@ of a compliant control changes nothing.`,
 	cmd.Flags().BoolVar(&flags.apply, "apply", false, "Carry out the repair; without it the command only plans")
 	cmd.Flags().StringArrayVar(&flags.controls, "control", nil, "Restrict the repair to this control ID (repeatable)")
 	cmd.Flags().BoolVar(&flags.noRecord, "no-record", false, "Do not write the post-repair evidence under .stackkit/")
+	return cmd
+}
+
+func newHostSecurityConfirmAccessCommand() *cobra.Command {
+	var approval string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "confirm-access",
+		Short: "Confirm that you can sign in to this server without kombify",
+		Long: `Confirm, before the first home setup of a server that already runs your own
+applications, that you can still sign in without kombify.
+
+Run it with sudo in an ssh session you opened with your own SSH key. It checks
+that sshd accepted this login in the last two hours and would accept it again,
+and records it on this server for the one approval kombify shows. It changes no
+account, key, sshd setting or firewall, and prints none of them. Until the first
+firewall is installed, StackKits installs none that would cut this login.`,
+		Example: `  sudo stackkit host security confirm-access --approval sha256:<digest shown by kombify>`,
+		Args:    machineAwareNoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := (hostsecurity.Engine{Host: hostsecurity.LocalHost{}}).ConfirmOwnAccess(cmd.Context(), strings.TrimSpace(approval)); err != nil {
+				return machineAwareCommandError(cmd, err)
+			}
+			if asJSON {
+				return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", map[string]string{"approval": strings.TrimSpace(approval)})
+			}
+			if !humanOutputSuppressed() {
+				printSuccess("Your own login is confirmed for this setup. Go back to kombify to continue.")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&approval, "approval", "", "Digest of the approval kombify shows for this setup")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Emit the result as machine-readable JSON")
 	return cmd
 }
 

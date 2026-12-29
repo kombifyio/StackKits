@@ -8771,11 +8771,43 @@
       "examples": [],
       "flags": [],
       "subcommands": [
+        "stackkit host security confirm-access",
         "stackkit host security network",
         "stackkit host security repair",
         "stackkit host security status",
         "stackkit host security verify"
       ]
+    },
+    {
+      "path": "stackkit host security confirm-access",
+      "name": "confirm-access",
+      "parent": "stackkit host security",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit host security confirm-access [flags]",
+      "short": "Confirm that you can sign in to this server without kombify",
+      "description": "Confirm, before the first home setup of a server that already runs your own\napplications, that you can still sign in without kombify.\n\nRun it with sudo in an ssh session you opened with your own SSH key. It checks\nthat sshd accepted this login in the last two hours and would accept it again,\nand records it on this server for the one approval kombify shows. It changes no\naccount, key, sshd setting or firewall, and prints none of them. Until the first\nfirewall is installed, StackKits installs none that would cut this login.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "sudo stackkit host security confirm-access --approval sha256:<digest shown by kombify>"
+        }
+      ],
+      "flags": [
+        {
+          "name": "approval",
+          "type": "string",
+          "description": "Digest of the approval kombify shows for this setup",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the result as machine-readable JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit host security network",

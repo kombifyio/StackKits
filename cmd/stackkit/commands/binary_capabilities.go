@@ -29,6 +29,10 @@ const adoptedOwnerStopManifest = `stackkit.binary-capabilities/v1:{"capabilities
 // Candidate validation reports the same typed issues and hashes as Apply's resolver.
 const candidateValidationManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.resolve.candidate-result.v2"]}:end-stackkit.binary-capabilities`
 
+// The owner can prove a login of their own with `host security confirm-access`,
+// and the host evidence answers for the approval it names.
+const confirmAccessManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.host.confirm-access.v1"]}:end-stackkit.binary-capabilities`
+
 func init() {
 	rootCmd.AddCommand(&cobra.Command{Use: "binary-capabilities", Short: "Print capabilities implemented by this executable", Args: cobra.NoArgs, Run: func(cmd *cobra.Command, _ []string) {
 		fmt.Fprintln(cmd.OutOrStdout(), binaryCapabilityManifest)
@@ -39,5 +43,6 @@ func init() {
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), adoptedOwnerStopManifest)
 		fmt.Fprintln(cmd.OutOrStdout(), candidateValidationManifest)
+		fmt.Fprintln(cmd.OutOrStdout(), confirmAccessManifest)
 	}})
 }

@@ -17,7 +17,6 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
-	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -111,7 +110,7 @@ func runCoolifyLogs(ctx context.Context, request runtimeCommandRequest) (runtime
 		return runtimeCommandOutput{}, errors.New("Coolify service logs require the retained service identity")
 	}
 	tail, err := strconv.Atoi(request.Args[4])
-	if err != nil || tail < 1 || tail > 200 {
+	if err != nil || tail < 1 || tail > maxLogWindow {
 		return runtimeCommandOutput{}, errors.New("Coolify service logs require a tail between 1 and 200")
 	}
 	type line struct {
@@ -119,7 +118,7 @@ func runCoolifyLogs(ctx context.Context, request runtimeCommandRequest) (runtime
 		text string
 	}
 	var lines []line
-	remaining := maxCoolifyLogBytes
+	remaining := maxServiceLogBytes
 	retainedBytes := 0
 	for _, name := range request.ComponentRefs {
 		ids, err := dockerOutput(ctx, &remaining, "ps", "--all", "--quiet", "--no-trunc",
@@ -143,8 +142,8 @@ func runCoolifyLogs(ctx context.Context, request runtimeCommandRequest) (runtime
 				}
 				entry := line{text: name + " | " + text}
 				retainedBytes += len(entry.text) + 1
-				if retainedBytes > maxCoolifyLogBytes || len(lines) >= maxCoolifyLogLines {
-					return runtimeCommandOutput{}, errors.New("Coolify service log tail exceeds its total output bound")
+				if retainedBytes > maxServiceLogBytes || len(lines) >= maxServiceLogLines {
+					return runtimeCommandOutput{}, errLogOutputBound
 				}
 				if field, _, ok := strings.Cut(text, " "); ok {
 					if parsed, err := time.Parse(time.RFC3339Nano, field); err == nil {
@@ -165,9 +164,8 @@ func runCoolifyLogs(ctx context.Context, request runtimeCommandRequest) (runtime
 }
 
 const (
-	maxCoolifyLogBytes   = 4 << 20
-	maxCoolifyLogLines   = 4096
-	maxCoolifyErrorBytes = 4096
+	maxServiceLogBytes = 4 << 20
+	maxServiceLogLines = 4096
 )
 
 func hostDeploymentDigest(state deploymentcontract.HostDeployment) string {
@@ -178,14 +176,16 @@ func hostDeploymentDigest(state deploymentcontract.HostDeployment) string {
 
 // Docker stdout and stderr share one writer and one budget across all
 // components/containers. CombinedOutput would allocate before applying a cap.
-type coolifyOutputBuffer struct {
+type dockerOutputBuffer struct {
 	buffer    bytes.Buffer
 	remaining *int
+	exceeded  bool
 }
 
-func (b *coolifyOutputBuffer) Write(p []byte) (int, error) {
+func (b *dockerOutputBuffer) Write(p []byte) (int, error) {
 	if len(p) > *b.remaining {
-		return 0, errors.New("Coolify Docker output exceeds its total byte bound")
+		b.exceeded = true
+		return 0, errLogOutputBound
 	}
 	n, err := b.buffer.Write(p)
 	*b.remaining -= n
@@ -195,14 +195,15 @@ func (b *coolifyOutputBuffer) Write(p []byte) (int, error) {
 func dockerOutput(ctx context.Context, remaining *int, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // finite arguments built from validated labels and container IDs
 	command.Env = []string{"LANG=C", "LC_ALL=C"}
-	output := &coolifyOutputBuffer{remaining: remaining}
+	output := &dockerOutputBuffer{remaining: remaining}
 	command.Stdout, command.Stderr = output, output
-	if err := command.Run(); err != nil {
-		excerpt := logging.RedactText(output.buffer.String())
-		if len(excerpt) > maxCoolifyErrorBytes {
-			excerpt = excerpt[:maxCoolifyErrorBytes] + " [truncated]"
-		}
-		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, excerpt)
+	err := command.Run()
+	if output.exceeded {
+		return nil, errLogOutputBound
+	}
+	if err != nil {
+		// An unsuccessful read can already contain private log lines.
+		return nil, fmt.Errorf("docker %s failed: %w", args[0], err)
 	}
 	return output.buffer.Bytes(), nil
 }
