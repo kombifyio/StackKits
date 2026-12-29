@@ -3,7 +3,7 @@
     "abort": {
       "already_configured": "kombify ist bereits verbunden.",
       "kombify_unreachable": "kombify ist gerade nicht erreichbar. Versuche es gleich noch einmal.",
-      "reauth_successful": "kombify ist wieder verbunden.",
+      "reauth_successful": "kombify ist wieder verbunden. War die Verbindung zuvor getrennt, weise deine Agenten in Companion Studio neu zu.",
       "version_unknown": "kombify wurde für Home Assistant {version} noch nicht geprüft. Aktualisiere kombify oder warte auf die nächste Version.",
       "wrong_account": "Das ist ein anderes kombify-Konto. Melde dich mit dem Konto an, mit dem dieses Zuhause verbunden ist."
     },
@@ -21,9 +21,19 @@
         "description": "Er ist abgelaufen oder wurde abgelehnt. Fahre fort, um einen neuen zu bekommen.",
         "submit": "Weiter"
       },
+      "setup_not_removed": {
+        "title": "Die alte Verbindung konnte nicht aufgeräumt werden",
+        "description": "Home Assistant konnte eine kombify-Datei nicht aus seinem Speicher entfernen. Es wurde nichts geändert. Prüfe den freien Platz und den Speicher und fahre dann fort. Du musst dich nicht noch einmal anmelden.",
+        "submit": "Weiter"
+      },
+      "old_sign_in": {
+        "title": "Die alte Anmeldung ist noch nicht beendet",
+        "description": "Dieses Zuhause wurde getrennt, aber kombify konnte die alte Anmeldung gerade nicht beenden. Versuche es noch einmal. Du musst keinen weiteren Code bestätigen.",
+        "submit": "Erneut versuchen"
+      },
       "reauth_confirm": {
         "title": "kombify erneut verbinden",
-        "description": "Die Anmeldung ist abgelaufen oder dieses Zuhause wurde in kombify entfernt. Bestätige einen neuen Code, um fortzufahren.",
+        "description": "Entweder ist die Anmeldung abgelaufen, dann bleiben die Verbindung und die Zuweisungen deiner Agenten bestehen. Oder die Verbindung wurde in kombify getrennt. Dann entsteht eine neue Verbindung, und du musst deine Agenten danach in Companion Studio neu zuweisen. Bestätige einen neuen Code, um fortzufahren.",
         "submit": "Weiter"
       },
       "sign_in": {
@@ -84,6 +94,10 @@
     "home_taken": {
       "title": "kombify hat schon eine Verbindung für dieses Home Assistant",
       "description": "Ein Home Assistant mit derselben Installations-ID ist bereits mit deinem Konto verbunden. Das kann das Original sein, wenn du hier eine Kopie oder eine wiederhergestellte Sicherung nutzt. kombify gibt die Verbindung nicht weiter. Ist das hier eine Kopie, entferne kombify hier; die andere Verbindung bleibt bestehen. Willst du dieses Home Assistant nutzen, trenne die alte Verbindung in Companion Studio unter Home Assistant. Melde dich danach hier neu an und weise deine Agenten neu zu."
+    },
+    "home_unproven": {
+      "title": "Verknüpfe kombify neu mit diesem Home Assistant",
+      "description": "Dieses Home Assistant kann nicht belegen, dass seine frühere kombify-Verbindung zu ihm gehört. Deshalb nutzt kombify sie hier nicht. Die Verbindung und die Zuweisungen deiner Agenten bleiben in kombify gespeichert. Ist das hier eine Kopie, entferne kombify hier; die Verbindung bleibt bestehen. Willst du dieses Home Assistant nutzen, trenne die alte Verbindung in Companion Studio unter Home Assistant. Melde dich danach hier neu an und weise deine Agenten neu zu."
     },
     "home_identity_unavailable": {
       "title": "Die Zuordnung zu diesem Zuhause fehlt",

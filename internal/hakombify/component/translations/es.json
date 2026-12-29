@@ -3,7 +3,7 @@
     "abort": {
       "already_configured": "kombify ya está conectado.",
       "kombify_unreachable": "No se puede acceder a kombify en este momento. Inténtalo de nuevo en un momento.",
-      "reauth_successful": "kombify vuelve a estar conectado.",
+      "reauth_successful": "kombify vuelve a estar conectado. Si antes se había desconectado la conexión, vuelve a asignar tus agentes en Companion Studio.",
       "version_unknown": "kombify aún no se ha revisado para Home Assistant {version}. Actualiza kombify o espera a la próxima versión.",
       "wrong_account": "Esta es otra cuenta de kombify. Inicia sesión con la cuenta a la que está conectada esta casa."
     },
@@ -21,9 +21,19 @@
         "description": "Caducó o se rechazó. Continúa para obtener uno nuevo.",
         "submit": "Continuar"
       },
+      "setup_not_removed": {
+        "title": "No se pudo limpiar la conexión anterior",
+        "description": "Home Assistant no pudo eliminar un archivo de kombify de su almacenamiento. No se ha cambiado nada. Comprueba el espacio libre y el almacenamiento y continúa. No hace falta que vuelvas a iniciar sesión.",
+        "submit": "Continuar"
+      },
+      "old_sign_in": {
+        "title": "La sesión anterior aún no ha terminado",
+        "description": "Este hogar se desconectó, pero kombify no ha podido cerrar ahora la sesión anterior. Inténtalo de nuevo. No tienes que confirmar otro código.",
+        "submit": "Reintentar"
+      },
       "reauth_confirm": {
         "title": "Volver a conectar kombify",
-        "description": "La sesión ha terminado o esta casa se quitó en kombify. Confirma un código nuevo para continuar.",
+        "description": "O bien la sesión ha caducado, y la conexión y las asignaciones de tus agentes se conservan. O bien la conexión se desconectó en kombify. En ese caso se crea una conexión nueva y después tendrás que volver a asignar tus agentes en Companion Studio. Confirma un código nuevo para continuar.",
         "submit": "Continuar"
       },
       "sign_in": {
@@ -84,6 +94,10 @@
     "home_taken": {
       "title": "kombify ya tiene una conexión para este Home Assistant",
       "description": "Un Home Assistant con el mismo identificador de instalación ya está conectado a tu cuenta. Puede ser el original si aquí usas una copia o una copia de seguridad restaurada. kombify no traspasa su conexión. Si esto es una copia, elimina kombify aquí; la otra conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
+    },
+    "home_unproven": {
+      "title": "Vuelve a vincular kombify con este Home Assistant",
+      "description": "Este Home Assistant no puede demostrar que su conexión anterior de kombify le pertenece, así que kombify no la usa aquí. Esa conexión y las asignaciones de tus agentes siguen guardadas en kombify. Si esto es una copia, elimina kombify aquí; la conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
     },
     "home_identity_unavailable": {
       "title": "No se pudo identificar este hogar",

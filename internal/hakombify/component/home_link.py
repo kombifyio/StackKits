@@ -6,7 +6,7 @@ before anything is read or switched, kombify is asked again whether exactly this
 
 import asyncio
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -15,20 +15,33 @@ import logging
 import math
 import random
 import re
+import secrets
 import time
 from typing import TYPE_CHECKING, Any
 import uuid
 
 import aiohttp
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import instance_id, issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api import KombifyClient
-from .auth import KombifyError, KombifySignInNeeded, KombifyUnavailable
-from .const import API_ORIGIN, CONNECTION_REMOVED, CONNECTION_TAKEN, DOMAIN
+from .auth import KombifyAuth, KombifyError, KombifySignInNeeded, KombifyUnavailable
+from .const import (
+    API_ORIGIN,
+    CONF_CONNECTION_ID,
+    CONF_REFRESH_TOKEN,
+    CONNECTION_DISCONNECTED,
+    CONNECTION_REMOVED,
+    CONNECTION_TAKEN,
+    CONNECTION_UNPROVEN,
+    DOMAIN,
+)
 from .home import HomeRefusal, async_home_command, check_place, home_camera, home_place, home_state
 from .media import MEDIA_OPERATIONS, Media
 from .support import backup_provider
@@ -43,9 +56,11 @@ _PLAN_ISSUE = "plan_without_home"
 _REFUSED_ISSUE = "home_refused"
 _AWAY_ISSUE = "home_unreachable"
 _TAKEN_ISSUE = "home_taken"
-_ISSUES = (_PLAN_ISSUE, _REFUSED_ISSUE, _AWAY_ISSUE, _TAKEN_ISSUE, "home_identity_unavailable")
+_UNPROVEN_ISSUE = "home_unproven"
+_ISSUES = (_PLAN_ISSUE, _REFUSED_ISSUE, _AWAY_ISSUE, _TAKEN_ISSUE, _UNPROVEN_ISSUE, "home_identity_unavailable")
 # Answers after which only the person can connect this home again.
 _ENDED = {
+    "home_assistant_connection_disconnected": CONNECTION_DISCONNECTED,
     "home_assistant_connection_removed": CONNECTION_REMOVED,
     "home_assistant_installation_in_use": CONNECTION_TAKEN,
 }
@@ -55,11 +70,13 @@ _BACKOFF_MAX = 300
 # A short interruption heals by itself; only a longer one is worth a notice.
 _AWAY_NOTICE = 10 * 60
 _REQUEST_TIMEOUT = 20
+_FINISH_TIMEOUT = 30
 _MAX_FRAME = 256 * 1024
 _MAX_PARALLEL = 8
 _REMEMBERED = 1024
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
 _INSTALLATION = re.compile(r"home-assistant-[0-9a-f]{32}")
+_SETUP_SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
 _INSTANCE_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 _TIMEOUT = aiohttp.ClientTimeout(total=15)
 _STATE = "home.state"
@@ -109,10 +126,10 @@ class _Refused(Exception):
 
 
 class _Ended(Exception):
-    """The person removed this home in kombify, or kombify holds a connection of the same installation."""
+    """Only the person can connect this home again: it was removed, is connected elsewhere or cannot prove itself."""
 
     def __init__(self, reason: str) -> None:
-        """Keep which of the two it was."""
+        """Keep which of them it was."""
         super().__init__(reason)
         self.reason = reason
 
@@ -134,6 +151,87 @@ async def async_installation(hass: HomeAssistant) -> str | None:
     return f"home-assistant-{hashlib.sha256(value.encode()).hexdigest()[:32]}"
 
 
+def token_keeper(hass: HomeAssistant, entry: ConfigEntry) -> Callable[[str, str], None]:
+    """Answer what replaces a refresh token in the entry, unless a new sign-in is already there."""
+
+    @callback
+    def keep(previous: str, token: str) -> None:
+        if entry.data[CONF_REFRESH_TOKEN] == previous:
+            hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_REFRESH_TOKEN: token})
+
+    return keep
+
+
+async def async_end_disconnected(hass: HomeAssistant, entry: ConfigEntry, keep: Callable[[str, str], None]) -> None:
+    """End the sign-in of a home the person disconnected. Raises `KombifyError` until that is confirmed.
+
+    It is the last chance to finish a disconnect that kombify was interrupted in, so that is tried first, but not for long.
+    """
+    if not entry.data[CONF_REFRESH_TOKEN]:
+        return
+    session = async_get_clientsession(hass)
+    auth = KombifyAuth(session, entry.data[CONF_REFRESH_TOKEN], keep)
+    connection_id = entry.data.get(CONF_CONNECTION_ID)
+    try:
+        async with asyncio.timeout(_FINISH_TIMEOUT):
+            if connection_id and (secret := await SetupSecret(hass, entry.entry_id).async_get()):
+                await KombifyClient(session, auth).async_disconnect_home(connection_id, secret)
+    except (KombifyError, TimeoutError) as err:
+        _LOGGER.info("kombify could not be asked whether the disconnect is complete (%s)", type(err).__name__)
+    await auth.async_end()
+    keep(auth.refresh_token, "")
+
+
+class SetupSecret:
+    """The proof that a call belongs to the setup this home began, so that a lost first answer can be asked for again.
+
+    It has a file of its own: Home Assistant writes an entry a second after a change, which can be after the first call.
+    It belongs to one entry, is told to kombify only and never logged.
+    """
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        """Prepare the file; nothing is read yet."""
+        self._hass = hass
+        self._entry_id = entry_id
+
+    def _store(self) -> Store[dict[str, str]]:
+        return Store(self._hass, 1, f"{DOMAIN}.setup", private=True, atomic_writes=True)
+
+    async def async_get(self) -> str | None:
+        """Answer the secret of this entry, if it has one."""
+        try:
+            kept = await self._store().async_load()
+        except (HomeAssistantError, OSError) as err:
+            _LOGGER.error("The setup of the kombify connection cannot be read (%s)", type(err).__name__)
+            raise KombifyUnavailable("home_setup_unreadable") from err
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # Valid JSON, but not a file Home Assistant writes. Its content is not logged.
+            kept = None
+        if not isinstance(kept, dict) or kept.get("entry") != self._entry_id:
+            return None
+        secret = kept.get("secret")
+        return secret if isinstance(secret, str) and _SETUP_SECRET.fullmatch(secret) else None
+
+    async def async_create(self) -> str:
+        """Choose a secret and answer it once it is on the disk."""
+        secret = secrets.token_urlsafe(32)
+        await self._store().async_save({"entry": self._entry_id, "secret": secret})
+        # Home Assistant only logs a failed write, and puts one off while it stops.
+        if await self.async_get() != secret:
+            _LOGGER.error("The setup of the kombify connection cannot be saved, so this home is not connected yet")
+            raise KombifyUnavailable("home_setup_not_saved")
+        return secret
+
+    async def async_forget(self) -> bool:
+        """Drop the secret, so that the next setup has one of its own. Answers whether it is gone."""
+        try:
+            await self._store().async_remove()
+        except OSError as err:
+            _LOGGER.error("The setup of the kombify connection cannot be removed (%s)", type(err).__name__)
+            return False
+        return True
+
+
 def request_digest(app: str, operation: str, instance_id: str, params: Mapping[str, Any]) -> str:
     """Digest of one request, byte for byte as the Gateway computes it (JSON.stringify with sorted parameters)."""
 
@@ -148,7 +246,7 @@ def request_digest(app: str, operation: str, instance_id: str, params: Mapping[s
 @callback
 def async_show_ended(hass: HomeAssistant, reason: str) -> None:
     """Explain why this home stays apart until the next sign-in. A removed one needs no notice beside the sign-in."""
-    async_show_issue(hass, _TAKEN_ISSUE if reason == CONNECTION_TAKEN else None)
+    async_show_issue(hass, {CONNECTION_TAKEN: _TAKEN_ISSUE, CONNECTION_UNPROVEN: _UNPROVEN_ISSUE}.get(reason))
 
 
 @callback
@@ -173,9 +271,10 @@ class HomeLink:
         client: KombifyClient,
         resource_id: str,
         connection_id: str | None,
+        setup: SetupSecret,
         on_connected: Callable[[str], None],
         on_sign_in_needed: Callable[[], None],
-        on_ended: Callable[[str], None],
+        on_ended: Callable[[str], Awaitable[None]],
         *,
         states_only: bool,
     ) -> None:
@@ -189,6 +288,7 @@ class HomeLink:
         self._client = client
         self._resource_id = resource_id
         self._connection_id = connection_id
+        self._setup = setup
         self._on_connected = on_connected
         self._on_sign_in_needed = on_sign_in_needed
         self._on_ended = on_ended
@@ -206,9 +306,15 @@ class HomeLink:
 
     async def _async_pair(self) -> None:
         """Connect this home to the person's kombify, or renew its credential. The credential is never written to disk."""
+        secret = await self._setup.async_get()
+        if secret is None:
+            if self._connection_id is not None:
+                # The id alone proves nothing, so kombify is not even asked. The person decides about the old connection.
+                raise _Ended(CONNECTION_UNPROVEN)
+            secret = await self._setup.async_create()
         try:
             answer = await self._client.async_connect_home(
-                self._resource_id, self._hass.config.location_name, self._connection_id
+                self._resource_id, self._hass.config.location_name, self._connection_id, secret
             )
         except KombifyError as err:
             if reason := _ENDED.get(err.code):
@@ -249,9 +355,7 @@ class HomeLink:
             except _Ended as err:
                 # The person decides whether this home comes back, never this loop and never a restart.
                 _LOGGER.warning("kombify does not connect this home without a new sign-in (%s)", err.reason)
-                self._on_ended(err.reason)
-                async_show_ended(self._hass, err.reason)
-                self._on_sign_in_needed()
+                await self._on_ended(err.reason)
                 return
             except _Refused:
                 # Asking for a new credential tells whether the home was removed or only the credential has ended.

@@ -496,3 +496,61 @@ backend observably did.
 Not yet: the object-lock backend adapter, its provisioning (Homelab provider
 lifecycle) and the live hosted-target run. The bead stays open until a Guard G
 backup-survival test-window receipt exists.
+
+## Restore a Home Assistant copy without kombify
+
+This is for the copy of a Home Assistant Container. It needs the emergency key
+and the copy, but no original and no journal. From your own S3 store you fetch it
+without kombify. For a copy in the store kombify keeps for a homelab, first use
+the download that kombify offers its owner, save it as `copy.tar` and go on with
+step 2. After the homelab has ended, that download is no longer available.
+
+First make sure that the original is off and stays off. Two running copies of
+one home use the same accounts and may switch the same devices twice. If you do
+not know whether it still runs, stop here. Never use the original's
+configuration directory for the new installation, and delete neither the
+original nor the copy.
+
+1. List the objects under `home-assistant/migrations/` in your bucket with any
+   S3 client. Names do not tell which home or day a copy belongs to, so choose
+   by time and size. If you still have a backup result, `archive_ref` is the
+   name and `archive_sha256` the checksum. With curl, and the access keys in a
+   private file `s3.cfg` that holds the line
+   `user = "ACCESS_KEY_ID:SECRET_ACCESS_KEY"`:
+
+   ```sh
+   curl -K s3.cfg --aws-sigv4 "aws:amz:auto:s3" \
+     "https://s3.example.test/home-copies?list-type=2&prefix=home-assistant/migrations/"
+   curl -K s3.cfg --aws-sigv4 "aws:amz:auto:s3" -o copy.tar \
+     "https://s3.example.test/home-copies/home-assistant/migrations/NAME.tar"
+   ```
+
+   Replace `auto` when your store needs a region.
+2. Compare `sha256sum copy.tar` with the checksum if you have it. Then read what
+   is not encrypted: `tar -xOf copy.tar ./backup.json`. `date` is the time of the
+   copy, `homeassistant.version` its version, and `extra.instance_id` is the same
+   in all copies of one installation. If you cannot tell which home the copy
+   belongs to, stop here.
+3. Start a new Home Assistant Container of exactly that version with a new,
+   empty configuration directory. Keep it away from your devices until you have
+   checked it, for example in a network of its own.
+4. Open it in the browser. Do not create an account. Choose to restore from a
+   backup, upload `copy.tar` and enter the emergency key. A wrong key is refused
+   and changes nothing. If the upload fails right after the first start, wait a
+   minute and try again. With the right key Home Assistant restarts.
+5. Sign in with an account of the original. Check rooms, devices, helpers and
+   automations yourself. Values can be older than the last ones the original
+   showed. Relative symbolic links inside the configuration directory can be
+   missing.
+6. External databases, brokers, radios and other volumes are not in the copy.
+   Restore or connect them separately before you rely on the new installation.
+
+To go back, stop the new installation first and then start the original again
+with its own configuration directory. The restore changed nothing there. What
+happened in the new installation stays in it and is not merged. Keep the copy
+until you have decided.
+
+Proven on 2026-12-29 with Home Assistant Core 2026.12.4, an S3 test server and
+synthetic data in an isolated network, including the way back. The upload and the
+key went through the interface behind the browser page, not through a browser. A
+real household has not used it yet.

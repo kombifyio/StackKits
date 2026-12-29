@@ -16,7 +16,11 @@ CONF_CONNECTION_ID: Final = "connection_id"
 # Why kombify refused this home's connection. While it is kept, only a new sign-in connects the home.
 CONF_CONNECTION_REFUSED: Final = "connection_refused"
 CONNECTION_REMOVED: Final = "removed"
+# The same, and kombify confirmed with this home's own secret that it was this connection.
+CONNECTION_DISCONNECTED: Final = "disconnected"
 CONNECTION_TAKEN: Final = "taken"
+# This home cannot prove that the connection it names is its own.
+CONNECTION_UNPROVEN: Final = "unproven"
 CONF_PIPELINE_ID: Final = "pipeline_id"
 CONF_PREVIOUS_PIPELINE_ID: Final = "previous_pipeline_id"
 

@@ -63,11 +63,9 @@ type SyncRequest struct {
 	SchemaVersion  string          `json:"schemaVersion"`
 	Graph          Graph           `json:"graph"`
 	Restore        []Restore       `json:"restore"`
-	// ReportUnusedAreas asks for unusedAreas in the result; an orchestrator
-	// that does not know that field never sets it.
-	ReportUnusedAreas bool `json:"reportUnusedAreas,omitempty"`
-	// RemoveAreas names unused areas the person asked to remove.
-	RemoveAreas []string `json:"removeAreas,omitempty"`
+	// Only callers that understand node-issued references request offers.
+	ReportAreaRemovalRefs bool     `json:"reportAreaRemovalRefs,omitempty"`
+	RemoveAreaRefs        []string `json:"removeAreaRefs,omitempty"`
 }
 
 // Validate checks the schema id, the graph, the restore and the removal list.
@@ -84,7 +82,10 @@ func (r SyncRequest) Validate() error {
 	if len(r.Restore) > maxRestore {
 		return fmt.Errorf("restore: at most %d items", maxRestore)
 	}
-	if err := validateRemoveAreas(r.RemoveAreas); err != nil {
+	if len(r.RemoveAreaRefs) > 0 && (!r.ReportAreaRemovalRefs || r.Installation == UnboundInstallation || r.Graph.LeadingSystem != LeadingKombify) {
+		return errors.New("removeAreaRefs: expected a bound kombify projection with removal reporting")
+	}
+	if err := validateRemoveAreaRefs(r.RemoveAreaRefs); err != nil {
 		return err
 	}
 	fields := map[string]map[string]bool{
@@ -168,6 +169,7 @@ type SyncResult struct {
 	SyncedAt      string        `json:"syncedAt"`
 	Graph         *Graph        `json:"graph"`
 	UnusedAreas   []UnusedArea  `json:"unusedAreas,omitempty"`
+	AreaRemoval   *AreaRemoval  `json:"areaRemoval,omitempty"`
 }
 
 // Sync runs one synchronization. Leading kombify: plan (with the restore
@@ -178,6 +180,8 @@ type SyncResult struct {
 // removal. An error returns no inventory. Only PartialSyncError carries new
 // links that can be kept for the next sync.
 func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, now time.Time) (SyncResult, Mapping, error) {
+	started := time.Now()
+	currentTime := func() time.Time { return now.Add(time.Since(started)) }
 	snap, err := reg.Snapshot(ctx)
 	if err != nil {
 		return SyncResult{}, mapping, err
@@ -186,6 +190,10 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 		return SyncResult{}, mapping, err
 	}
 	bound := mapping.forInstallation(snap.Installation, req.Graph.SpaceID)
+	// Do not save an earlier offer with partial projection progress,
+	// even if the command stops before reaching the removal phase.
+	offers := bound.AreaOffers
+	bound.AreaOffers = nil
 	bound.MinRevision = req.Graph.Revision
 	bound.PendingCommit = ""
 	bound.PendingRemoved = nil
@@ -204,7 +212,7 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 	if req.Graph.LeadingSystem == LeadingKombify {
 		plan := PlanProjectionRestore(req.Graph, snap, bound, req.Restore)
 		var before HASnapshot
-		if !plan.Empty() || len(req.RemoveAreas) > 0 {
+		if !plan.Empty() || len(req.RemoveAreaRefs) > 0 {
 			before, err = prepareSyncWrites(ctx, reg, snap, &plan)
 			if err != nil {
 				return SyncResult{}, mapping, err
@@ -217,8 +225,7 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 				return stoppedSync(ctx, reg, snap.Installation, mapping, next, err)
 			}
 		}
-		// After the projection, so devices it moved no longer occupy an area.
-		removed, removeErr := removeUnusedAreas(ctx, reg, req.Graph, &next, req.RemoveAreas)
+		removed, removeErr := removeUnusedAreas(ctx, reg, req.Graph, snap, &next, offers, req.RemoveAreaRefs, currentTime)
 		if errors.Is(removeErr, ErrInstallationChanged) {
 			return SyncResult{}, mapping, removeErr
 		}
@@ -226,7 +233,10 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 			return stoppedSync(ctx, reg, snap.Installation, mapping, next, removeErr)
 		}
 		result.Operations = len(plan.Ops) + removed
-		if result.Operations > 0 || len(req.RemoveAreas) > 0 {
+		if len(req.RemoveAreaRefs) > 0 {
+			result.AreaRemoval = &AreaRemoval{Removed: removed, Unconfirmed: len(req.RemoveAreaRefs) - removed}
+		}
+		if result.Operations > 0 || len(req.RemoveAreaRefs) > 0 {
 			after, err := confirmInstallation(ctx, reg, snap.Installation)
 			if err != nil {
 				return unconfirmedSync(mapping, next, err)
@@ -279,9 +289,8 @@ func Sync(ctx context.Context, reg Registry, req SyncRequest, mapping Mapping, n
 	next.normalize()
 	result.Links = SyncLinks{Floors: cloneMap(next.Floors), Areas: cloneMap(next.Areas), Devices: cloneMap(next.Devices)}
 	result.Inventory = inventoryOf(snap, next)
-	if req.ReportUnusedAreas && req.Graph.LeadingSystem == LeadingKombify {
-		unused := unusedAreas(req.Graph, snap, next)
-		result.UnusedAreas = unused[:min(len(unused), maxUnusedAreas)]
+	if req.ReportAreaRemovalRefs && req.Installation != UnboundInstallation && req.Graph.LeadingSystem == LeadingKombify {
+		result.UnusedAreas = offerUnusedAreas(req.Graph, snap, &next, now)
 	}
 	result.SyncedAt = now.UTC().Format(time.RFC3339)
 	return result, next, nil

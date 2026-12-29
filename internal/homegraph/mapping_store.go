@@ -40,6 +40,12 @@ type Mapping struct {
 	// ("floor:<id>", "area:<id>"). Only these may ever be removed, and only with
 	// the person's confirmation.
 	Created map[string]bool `json:"created"`
+	// Only the create response proves which incarnation of a reusable
+	// area id we own. Never infer this value from an inventory read.
+	CreatedAreaAt map[string]float64 `json:"created_area_at,omitempty"`
+	// AreaOffers belongs to the last report stored by this node. It keeps
+	// native details local and gives a delayed command a bounded lifetime.
+	AreaOffers map[string]areaOffer `json:"area_offers,omitempty"`
 	// Synced holds the value each synchronized field had after the last
 	// successful write or comparison; it tells a change made in kombify from a
 	// change made in Home Assistant.
@@ -86,6 +92,9 @@ func (m *Mapping) normalize() {
 	if m.Created == nil {
 		m.Created = map[string]bool{}
 	}
+	if m.CreatedAreaAt == nil {
+		m.CreatedAreaAt = map[string]float64{}
+	}
 	if m.Synced == nil {
 		m.Synced = map[string]string{}
 	}
@@ -98,6 +107,8 @@ func (m Mapping) Clone() Mapping {
 	c.Areas = cloneMap(m.Areas)
 	c.Devices = cloneMap(m.Devices)
 	c.Synced = cloneMap(m.Synced)
+	c.CreatedAreaAt = maps.Clone(m.CreatedAreaAt)
+	c.AreaOffers = maps.Clone(m.AreaOffers)
 	c.Created = make(map[string]bool, len(m.Created))
 	for k, v := range m.Created {
 		c.Created[k] = v
@@ -131,6 +142,7 @@ func ParseMapping(b []byte) (Mapping, error) {
 	switch m.Schema {
 	case "", legacyMappingSchema:
 		m.Installation = ""
+		m.CreatedAreaAt, m.AreaOffers = nil, nil
 		m.NativeBackupID = ""
 		m.SpaceID, m.MinRevision, m.TargetRequired = "", 0, false
 		m.PendingCommit = ""

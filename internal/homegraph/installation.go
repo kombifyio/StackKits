@@ -427,7 +427,7 @@ func (m Mapping) admitSync(req SyncRequest, snap HASnapshot) error {
 		return ErrAdoptionRequired
 	case req.Installation != UnboundInstallation && string(req.Installation) != snap.Installation:
 		return ErrInstallationChanged
-	case req.Installation == UnboundInstallation && (len(req.Restore) != 0 || len(req.RemoveAreas) != 0):
+	case req.Installation == UnboundInstallation && (len(req.Restore) != 0 || len(req.RemoveAreaRefs) != 0):
 		return ErrInstallationChanged
 	case req.Installation == UnboundInstallation && g.hasHAReferences():
 		return ErrAdoptionRequired

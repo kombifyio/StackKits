@@ -136,14 +136,20 @@ def _subject(id_token: Any) -> str:
 class KombifyAuth:
     """Access tokens for one signed-in person."""
 
-    def __init__(self, session: aiohttp.ClientSession, refresh_token: str, store: Callable[[str], None]) -> None:
-        """`store` keeps a rotated refresh token in the config entry."""
+    def __init__(self, session: aiohttp.ClientSession, refresh_token: str, store: Callable[[str, str], None]) -> None:
+        """`store` gets a refresh token that was replaced and the one that replaces it."""
         self._session = session
         self._refresh_token = refresh_token
         self._store = store
         self._access_token = ""
         self._expires_at = 0.0
         self._renewal: asyncio.Task[None] | None = None
+        self._closed = False
+
+    @property
+    def refresh_token(self) -> str:
+        """The latest refresh token of this sign-in."""
+        return self._refresh_token
 
     def invalidate(self, token: str) -> None:
         """Forget an access token kombify refused, unless a newer one is already in use."""
@@ -152,26 +158,48 @@ class KombifyAuth:
 
     async def async_token(self) -> str:
         """Return a valid access token. Raises `KombifySignInNeeded` once the sign-in has ended."""
+        self._check_open()
         if not self._access_token or time.monotonic() >= self._expires_at:
             # One renewal for everyone who waits: a refresh token is good for one use, also when a waiting caller gives up.
             if self._renewal is None or self._renewal.done():
                 self._renewal = asyncio.ensure_future(self._async_exchange())
                 self._renewal.add_done_callback(lambda renewal: renewal.cancelled() or renewal.exception())
             await asyncio.shield(self._renewal)
+            self._check_open()
         return self._access_token
 
-    async def async_end(self) -> None:
-        """End the sign-in for good."""
+    def _check_open(self) -> None:
+        if self._closed:
+            raise KombifySignInNeeded("sign_in_ended")
+
+    async def async_close(self) -> None:
+        """Stop using the sign-in at once, for everyone. Waits until a renewal that already runs has stored its token."""
+        self._closed = True
+        self._access_token = ""
         if self._renewal is not None:
             with contextlib.suppress(KombifyError):
                 await asyncio.shield(self._renewal)
+        self._access_token = ""
+
+    async def async_end(self) -> None:
+        """End the sign-in for good. Raises until the sign-in server confirmed it; nothing uses the sign-in meanwhile."""
+        await self.async_close()
+        for delay in (1, 3, None):
+            try:
+                return await self._async_revoke()
+            except KombifyError:
+                if delay is None:
+                    raise
+            await asyncio.sleep(delay)
+
+    async def _async_revoke(self) -> None:
         form = {"client_id": AUTH_CLIENT_ID, "token": self._refresh_token}
         try:
             async with self._session.post(
                 f"{AUTH_ORIGIN}/oauth/revoke", data=form, timeout=_TIMEOUT, allow_redirects=False
             ) as response:
-                if response.status >= 400:
-                    raise KombifyError(f"http_{response.status}", response.status)
+                if response.status >= 300:
+                    raise KombifyUnavailable(f"http_{response.status}", response.status)
         except (aiohttp.ClientError, TimeoutError) as err:
             raise KombifyUnavailable("sign_in_unreachable") from err
 
@@ -186,8 +214,8 @@ class KombifyAuth:
         if status == 200 and isinstance(token, str) and token:
             rotated = body.get("refresh_token")
             if isinstance(rotated, str) and rotated and rotated != self._refresh_token:
-                self._refresh_token = rotated
-                self._store(rotated)
+                previous, self._refresh_token = self._refresh_token, rotated
+                self._store(previous, rotated)
             self._access_token = token
             self._expires_at = time.monotonic() + max(0, int(body.get("expires_in", 0)) - _EXPIRY_MARGIN)
             return

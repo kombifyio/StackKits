@@ -6387,7 +6387,7 @@ _architectureV2Modules: list.Concat([[
 			rendererRef:  "stackkit"
 			templateRef:  "builtin://foundation/security-baseline/apply.sh"
 			version:      "1.0.0"
-			contractHash: "sha256:a8f629c2e7df8fb9f38b2f57c1b10d6bc76c67d8be615c116310c68e48a6d6e4"
+			contractHash: "sha256:28d7cf97afb296c8a2fc34111a6d315766a721de6701ce55622e05685532b2b9"
 			publicInputRefs: []
 			secretInputRefs: []
 			outputs: ["foundation/security-baseline/apply.sh"]

@@ -14,7 +14,7 @@
 // type in this package serializes one, no error carries one and nothing logs
 // one. kombify deletes nothing in Home Assistant on its own: plans contain no
 // delete operation. A sync removes only an empty, unused area kombify created,
-// and only when the person named it (SyncRequest.RemoveAreas). Nothing here
+// and only with a fresh confirmation (SyncRequest.RemoveAreaRefs). Nothing here
 // writes to a Loxone Miniserver: the structure file is read-only and Loxone
 // Config owns the configuration. The node runs the projection with `stackkit
 // setup home-graph` and the adoption of an existing Home Assistant, as well as a

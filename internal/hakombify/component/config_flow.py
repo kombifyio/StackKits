@@ -2,13 +2,17 @@
 
 import asyncio
 from collections.abc import Mapping
+import contextlib
+from dataclasses import replace
+import logging
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import __version__
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .auth import DeviceCode, KombifyError, SignIn, async_request_code, async_wait_for_approval
+from .api import KombifyClient
+from .auth import DeviceCode, KombifyAuth, KombifyError, SignIn, async_request_code, async_wait_for_approval
 from .const import (
     ASSISTANT_EVERYWHERE,
     ASSISTANT_SELECTABLE,
@@ -16,9 +20,13 @@ from .const import (
     CONF_CONNECTION_ID,
     CONF_CONNECTION_REFUSED,
     CONF_REFRESH_TOKEN,
+    CONNECTION_DISCONNECTED,
     DOMAIN,
 )
+from .home_link import SetupSecret, async_end_disconnected, token_keeper
 from .support import Support, async_support
+
+_LOGGER = logging.getLogger(__name__)
 
 _QR_SCALE = 4
 _QR_MARGIN = 4
@@ -125,14 +133,61 @@ class KombifyConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_mismatch(reason="wrong_account")
             entry = self._get_reauth_entry()
             # The home keeps its connection and what agents may do there. Only a refused one is given up for a new one.
+            try:
+                disconnected = await self._async_disconnected(entry)
+            except KombifyError:
+                # The old sign-in must not outlive the disconnect. Try again with the same new one.
+                return await self.async_step_old_sign_in()
             data = dict(entry.data)
-            if data.pop(CONF_CONNECTION_REFUSED, None):
+            if data.pop(CONF_CONNECTION_REFUSED, None) or disconnected:
+                # With the old secret the new setup would be the refused one again.
+                if not await SetupSecret(self.hass, entry.entry_id).async_forget():
+                    return await self.async_step_setup_not_removed()
                 data.pop(CONF_CONNECTION_ID, None)
             return self.async_update_reload_and_abort(
                 entry, data={**data, CONF_REFRESH_TOKEN: self._sign_in.refresh_token}
             )
         self._abort_if_unique_id_configured()
         return self.async_show_menu(step_id="signed_in", menu_options=[ASSISTANT_EVERYWHERE, ASSISTANT_SELECTABLE])
+
+    async def _async_disconnected(self, entry: ConfigEntry) -> bool:
+        """Answer whether the person disconnected this home, also if it was away and does not know yet.
+
+        Asked with the new sign-in: otherwise connecting would tell, and end the sign-in the person has just made.
+        """
+        if refused := entry.data.get(CONF_CONNECTION_REFUSED):
+            if refused == CONNECTION_DISCONNECTED:
+                await async_end_disconnected(self.hass, entry, token_keeper(self.hass, entry))
+            return False
+
+        def renewed(_previous: str, token: str) -> None:
+            self._sign_in = replace(self._sign_in, refresh_token=token)
+
+        connection_id = entry.data.get(CONF_CONNECTION_ID)
+        session = async_get_clientsession(self.hass)
+        client = KombifyClient(session, KombifyAuth(session, self._sign_in.refresh_token, renewed))
+        try:
+            secret = await SetupSecret(self.hass, entry.entry_id).async_get() if connection_id else None
+            if secret is None or not await client.async_home_disconnected(connection_id, secret):
+                return False
+        except KombifyError as err:
+            _LOGGER.info("kombify could not be asked about this home's connection (%s), so it is kept", err.code)
+            return False
+        with contextlib.suppress(KombifyError):
+            await client.async_disconnect_home(connection_id, secret)
+        return True
+
+    async def async_step_old_sign_in(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The old sign-in has not ended yet: try again and keep the one the person has just made."""
+        if user_input is None:
+            return self.async_show_form(step_id="old_sign_in")
+        return await self.async_step_signed_in()
+
+    async def async_step_setup_not_removed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The old connection's file cannot be removed: change nothing, and try again with the same sign-in."""
+        if user_input is None:
+            return self.async_show_form(step_id="setup_not_removed")
+        return await self.async_step_signed_in()
 
     async def async_step_everywhere(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The Companion answers on every voice device that follows the home's assistant."""

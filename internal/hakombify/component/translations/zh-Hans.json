@@ -3,7 +3,7 @@
     "abort": {
       "already_configured": "kombify 已连接。",
       "kombify_unreachable": "目前无法连接 kombify。请稍后再试。",
-      "reauth_successful": "kombify 已重新连接。",
+      "reauth_successful": "kombify 已重新连接。如果之前已断开连接，请在 Companion Studio 中重新分配智能体。",
       "version_unknown": "kombify 尚未针对 Home Assistant {version} 进行审核。请更新 kombify，或等待其下一个版本。",
       "wrong_account": "这是另一个 kombify 账户。请使用此家庭所连接的账户登录。"
     },
@@ -21,9 +21,19 @@
         "description": "代码已过期或被拒绝。继续以获取新代码。",
         "submit": "继续"
       },
+      "setup_not_removed": {
+        "title": "无法清理旧连接",
+        "description": "Home Assistant 无法从其存储中移除一个 kombify 文件。未做任何更改。请检查可用空间和存储，然后继续。你无需重新登录。",
+        "submit": "继续"
+      },
+      "old_sign_in": {
+        "title": "旧的登录尚未结束",
+        "description": "此家庭已断开连接，但 kombify 目前无法结束旧的登录。请重试。你无需再确认其他代码。",
+        "submit": "重试"
+      },
       "reauth_confirm": {
         "title": "重新连接 kombify",
-        "description": "登录已结束，或此家庭已在 kombify 中移除。请确认新代码以继续。",
+        "description": "如果只是登录已过期，连接和智能体分配都会保留。如果连接已在 kombify 中断开，则会创建新的连接，之后需要在 Companion Studio 中重新分配智能体。请确认新代码以继续。",
         "submit": "继续"
       },
       "sign_in": {
@@ -84,6 +94,10 @@
     "home_taken": {
       "title": "kombify 已有此 Home Assistant 的连接",
       "description": "具有相同安装 ID 的 Home Assistant 已连接到你的账户。如果你在此使用的是副本或已恢复的备份，那个可能就是原来的 Home Assistant。kombify 不会转交其连接。如果这是副本，请在此处移除 kombify；另一个连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的 Home Assistant 下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
+    },
+    "home_unproven": {
+      "title": "将 kombify 重新关联到此 Home Assistant",
+      "description": "此 Home Assistant 无法证明之前的 kombify 连接属于它，因此 kombify 不会在此处使用该连接。该连接和你的智能体分配仍保存在 kombify 中。如果这是副本，请在此处移除 kombify；该连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的 Home Assistant 下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
     },
     "home_identity_unavailable": {
       "title": "无法识别此家庭",

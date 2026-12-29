@@ -271,6 +271,12 @@ func (ap AdoptionPlan) Digest() string {
 	snapshot := ap.Snapshot
 	snapshot.Floors = append([]HAFloor{}, snapshot.Floors...)
 	snapshot.Areas = append([]HAArea{}, snapshot.Areas...)
+	for i := range snapshot.Areas {
+		// Native timestamps and area sensors are for removal checks only.
+		// They do not change the owner's adoption choices.
+		snapshot.Areas[i].CreatedAt, snapshot.Areas[i].ModifiedAt = 0, 0
+		snapshot.Areas[i].HumidityEntityID, snapshot.Areas[i].TemperatureEntityID = nil, nil
+	}
 	snapshot.Devices = append([]HADevice{}, snapshot.Devices...)
 	for i := range snapshot.Devices {
 		snapshot.Devices[i].Identifiers = sortedPairs(snapshot.Devices[i].Identifiers)

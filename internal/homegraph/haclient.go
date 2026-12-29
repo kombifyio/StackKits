@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,12 @@ type HAArea struct {
 	FloorID *string  `json:"floor_id"`
 	Labels  []string `json:"labels"`
 	Aliases []string `json:"aliases"`
+	// Native registry timestamps, in seconds since the Unix epoch. Old
+	// entries migrated by Home Assistant can carry a zero creation time.
+	CreatedAt           float64 `json:"created_at,omitempty"`
+	ModifiedAt          float64 `json:"modified_at,omitempty"`
+	HumidityEntityID    *string `json:"humidity_entity_id,omitempty"`
+	TemperatureEntityID *string `json:"temperature_entity_id,omitempty"`
 }
 
 // HALabel is a Home Assistant label registry entry.
@@ -104,6 +111,7 @@ type Registry interface {
 	UpdateFloor(ctx context.Context, id string, name *string, level *int) error
 	CreateArea(ctx context.Context, name string, floorID *string, labels []string) (HAArea, error)
 	UpdateArea(ctx context.Context, id string, set AreaUpdate) error
+	AreaUnreferenced(ctx context.Context, id, labelID string) (bool, error)
 	DeleteArea(ctx context.Context, id string) error
 	CreateLabel(ctx context.Context, name string) (HALabel, error)
 	SetDeviceArea(ctx context.Context, deviceID, areaID string) error
@@ -457,6 +465,29 @@ func (c *Client) UpdateArea(ctx context.Context, id string, u AreaUpdate) error 
 		p["labels"] = labels
 	}
 	return c.Call(ctx, "config/area_registry/update", p, nil)
+}
+
+// AreaUnreferenced checks Home Assistant's related-items index on demand.
+// An empty response can also mean the area no longer exists. Require its
+// known label, and keep it on errors or any relationship beyond its
+// labels and parent floor, including scripts and automations.
+func (c *Client) AreaUnreferenced(ctx context.Context, id, labelID string) (bool, error) {
+	var related map[string][]string
+	if err := c.Call(ctx, "search/related", map[string]any{
+		"item_type": "area", "item_id": id,
+	}, &related); err != nil {
+		var refused *commandRefusal
+		if errors.As(err, &refused) || errors.Is(err, errInvalidResult) {
+			return false, nil
+		}
+		return false, err
+	}
+	for kind, items := range related {
+		if items == nil || (kind != "floor" && kind != "label" && len(items) != 0) {
+			return false, nil
+		}
+	}
+	return labelID != "" && slices.Contains(related["label"], labelID), nil
 }
 
 // DeleteArea removes an area.

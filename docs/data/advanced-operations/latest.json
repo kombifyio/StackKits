@@ -1936,6 +1936,9 @@
           "placeholder": "homeGraphFile",
           "schemaVersion": "stackkit.home-graph-sync-request/v2",
           "schema": "schemas/stackkit-home-graph-sync-request-v2.schema.json",
+          "features": [
+            "area-removal-refs"
+          ],
           "description": "The kombify.home_graph.v1 document plus the drift items the owner chose to restore; at most 512 KiB."
         }
       ],

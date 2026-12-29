@@ -903,7 +903,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.53 (2026-12-29)
+
+### Fixed
+
+* **security-baseline:** preserve existing Ubuntu update settings and verify the active apt policy
+
+## 0.72.52 (2026-12-29)
+
+### Fixed
+
+* **homegraph:** require fresh consent for the exact unused Home Assistant area
+
+## 0.72.51 (2026-12-29)
+
+### Fixed
+
+* **stackkits:** align the bundled Home Assistant integration with public 0.1.11
+
+## 0.72.50 (2026-12-29)
+
+### Fixed
+
+* **homelab:** check a retained Home Assistant copy when its source is gone
+
 ## 0.72.49 (2026-12-29)
+
+### Highlights
+
+- If your server already runs Home Assistant, you can now confirm that you can still sign in without kombify before the first firewall setup. Open a separate SSH session with your own key and run `sudo stackkit host security confirm-access --approval <digest>` with the value shown for this setup. The command leaves your accounts, keys and firewall unchanged.
+- When you read older service logs, entries from multiple containers now appear in time order across pages.
+
+During `stackkit upgrade`, each application pauses for about 1 to 5 minutes.
 
 ### Fixed
 

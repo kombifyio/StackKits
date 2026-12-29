@@ -603,6 +603,7 @@ func applyOp(ctx context.Context, c Registry, m *Mapping, op Op, snap HASnapshot
 		m.Areas[op.KombifyID] = a.AreaID
 		areas[a.AreaID] = true
 		m.Created["area:"+a.AreaID] = true
+		m.CreatedAreaAt[a.AreaID] = a.CreatedAt
 		m.Synced["area:"+op.KombifyID+":name"] = op.Name
 		m.Synced["area:"+op.KombifyID+":floor"] = floorTargetValue(floorID)
 	case OpUpdateArea:

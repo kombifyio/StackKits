@@ -172,7 +172,8 @@ type Requirements struct {
 type Input struct {
 	Placeholder string `json:"placeholder"`
 	ContractRef
-	Description string `json:"description"`
+	Features    []string `json:"features,omitempty"`
+	Description string   `json:"description"`
 }
 
 // Outcome is the data payload of one command-result status.

@@ -288,10 +288,27 @@ Each drift item says in `restorable` whether a restore writes it. It is false fo
 value kombify only made up or shortened at import, for a room without a floor in
 kombify when both sides never agreed on one, and for a parent that is missing in
 Home Assistant.
-The only thing ever deleted in Home Assistant is an area named in the optional
-`removeAreas` list (at most 256 area ids), and only when kombify created it (node
-mapping and `kombify` label), no room uses it and no device or entity is in it.
-With `reportUnusedAreas: true` the result lists those areas in `unusedAreas`.
+With `reportAreaRemovalRefs: true` the node can offer up to 256 empty areas
+in `unusedAreas`. The owner selects areas by name from the current report.
+Cloud forwards only their node-issued references in `removeAreaRefs`.
+The next report replaces the choices, normally at the 15-minute drift
+check. Each reference expires after at most 45 minutes
+and belongs to one installation, space, graph revision and native area.
+Homelab checks the age of both the observation and its database receipt
+when offering the choices, accepting a selection and preparing the job.
+Keep the clocks on the node and Homelab synchronized.
+The node needs both the original creation timestamp from the create response
+and the `kombify` label. Older mappings without that receipt leave the area
+in Home Assistant. The owner can inspect it there.
+
+The node keeps changed areas, areas used by a room, device or entity, and
+areas whose related items it cannot verify. It asks Home Assistant for related
+items only on a removal request. This catches indexed automation and script
+references. Home Assistant cannot expose every dashboard or dynamic template reference
+or make the final read and delete atomic. Avoid editing areas or moving
+devices during removal. The result reports `areaRemoval.removed` and
+`areaRemoval.unconfirmed` for that run. After an interrupted operation,
+refresh the report and inspect Home Assistant before acting again.
 With `leading_system:
 home_assistant` the command forwards changed kombify fields only when HA still
 holds their last mirrored values, then returns the HA graph in `graph`. Concurrent
@@ -433,6 +450,17 @@ Old external device ids alone cannot transfer assignments. Until confirmation
 the projection pauses and the previous voice snapshot expires after 45 minutes.
 Keep the backup when replacing a mapping. The previous CLI refuses a bound
 mapping, and an older Homelab cannot read the new request fields.
+
+For area removal update Homelab and Guard before installing the new CLI.
+Guard advertises `stackkit.home-graph-area-removal.v1` when its executor and
+the signed CLI catalog support `area-removal-refs` on the graph input.
+Homelab checks its pinned catalog as well. Without both proofs it sends
+ordinary projections only. The updated Guard also verifies the installed
+catalog immediately before preparing the command. Previously queued area
+ids never become deletion references. Drain any already dispatched commands
+before enabling the new flow. A previous
+Homelab and Guard pair can still send the obsolete fields to a new CLI.
+That combination refuses the request and needs the updated pair.
 
 ### Adopting an existing Home Assistant and changing the leading system
 

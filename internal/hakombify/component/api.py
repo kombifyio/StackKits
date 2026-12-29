@@ -1,5 +1,6 @@
 """Calls to kombify on behalf of the signed-in person."""
 
+import asyncio
 import base64
 from collections import OrderedDict
 from collections.abc import AsyncIterable, AsyncIterator
@@ -23,6 +24,8 @@ _MAX_AUDIO_BYTES = 16 * 1024 * 1024
 _REMEMBERED_CONVERSATIONS = 64
 # New conversations the Companion gets ready for before one of them has to become a question to it.
 _AHEAD_WITHOUT_QUESTION = 3
+# The person already ended the connection this home proved to be its own.
+_DISCONNECTED = "home_assistant_connection_disconnected"
 
 
 class KombifyClient:
@@ -80,13 +83,15 @@ class KombifyClient:
             answer = {}
         return response.status, answer if isinstance(answer, dict) else {}
 
-    async def async_connect_home(self, resource_id: str, name: str, connection_id: str | None) -> dict[str, Any]:
+    async def async_connect_home(
+        self, resource_id: str, name: str, connection_id: str | None, setup_secret: str
+    ) -> dict[str, Any]:
         """Connect this home, or renew its connection. Answers the identity and the runtime credential.
 
         With `connection_id` kombify only renews that connection: a home the person removed does not come back by itself.
-        Without it kombify only makes a new connection and never hands out one it already holds for this installation.
+        Without it kombify makes a new connection, or answers again with the one it made for the same `setup_secret`.
         """
-        request = {"resourceId": resource_id, "displayName": name[:80]}
+        request = {"resourceId": resource_id, "displayName": name[:80], "setupSecret": setup_secret}
         if connection_id:
             request["connectorInstanceId"] = connection_id
         status, body = await self.async_json("POST", "/v1/connectors/home-assistant/instances", request)
@@ -94,25 +99,71 @@ class KombifyClient:
             raise _refusal(status, body)
         return body
 
-    async def async_disconnect_home(self, connector_instance_id: str) -> None:
-        """Remove this home from the person's kombify."""
+    async def async_disconnect_home(self, connector_instance_id: str, setup_secret: str) -> None:
+        """Remove this home from the person's kombify. Returns only when kombify confirmed that this home's connection ended.
+
+        A copy of the home can have the same id. kombify checks `setup_secret` first and changes nothing if it is another one.
+        It confirms the same way that the person already disconnected this home in Companion Studio. A disconnect that was
+        interrupted, there or here, is taken up again with the key kombify names for it.
+        """
+        proof = {"setupSecret": setup_secret}
+        confirmation: dict[str, Any] | None = None
+        ended = False
+        for delay in (1, 3, None):
+            try:
+                if confirmation is None:
+                    impact = await self._async_disconnect_impact(connector_instance_id, setup_secret)
+                    # Only a disconnect that already ended the connection is offered again.
+                    ended = ended or impact.get("resume") is True
+                    confirmation = {
+                        "previewId": impact.get("previewId"),
+                        "impactDigest": impact.get("impactDigest"),
+                        "idempotencyKey": impact.get("idempotencyKey") or str(uuid.uuid4()),
+                        **proof,
+                    }
+                status, body = await self.async_json(
+                    "DELETE", f"/v1/connectors/home-assistant/instances/{connector_instance_id}", confirmation
+                )
+                if status == 200:
+                    return
+                refusal = _refusal(status, body)
+            except KombifyError as err:
+                refusal = err
+            if refusal.code == _DISCONNECTED:
+                if confirmation is None:
+                    return
+                # The person was faster. Ask again whether anything of that disconnect is left to finish.
+                confirmation, ended = None, True
+            elif refusal.code == "disconnect_propagation_pending":
+                ended = True
+            elif not isinstance(refusal, KombifyUnavailable):
+                break
+            if delay is not None:
+                await asyncio.sleep(delay)
+        if not ended:
+            raise refusal
+        _LOGGER.warning(
+            "kombify ended this home's connection but is not done with what belongs to it (%s)", refusal.code
+        )
+
+    async def async_home_disconnected(self, connector_instance_id: str, setup_secret: str) -> bool:
+        """Answer whether the person already disconnected this home. Changes nothing for a connected one."""
+        try:
+            impact = await self._async_disconnect_impact(connector_instance_id, setup_secret)
+        except KombifyError as err:
+            if err.code == _DISCONNECTED:
+                return True
+            raise
+        return impact.get("resume") is True
+
+    async def _async_disconnect_impact(self, connector_instance_id: str, setup_secret: str) -> dict[str, Any]:
         target = {"kind": "home-assistant-instance", "connectorInstanceId": connector_instance_id}
-        status, impact = await self.async_json("POST", "/v1/connectors/disconnect-impact", {"target": target})
-        if status == 404:
-            return
+        status, impact = await self.async_json(
+            "POST", "/v1/connectors/disconnect-impact", {"target": target, "setupSecret": setup_secret}
+        )
         if status != 200:
             raise _refusal(status, impact)
-        status, body = await self.async_json(
-            "DELETE",
-            f"/v1/connectors/home-assistant/instances/{connector_instance_id}",
-            {
-                "previewId": impact.get("previewId"),
-                "impactDigest": impact.get("impactDigest"),
-                "idempotencyKey": str(uuid.uuid4()),
-            },
-        )
-        if status >= 400 and status != 404:
-            raise _refusal(status, body)
+        return impact
 
     async def async_transcribe(self, wav: bytes, language: str) -> str:
         """Turn one spoken request into text."""
