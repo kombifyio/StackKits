@@ -226,6 +226,22 @@ func (o *osStandaloneComposeWorkloadOperations) PrepareWorkloadCompose(
 			return NativeWorkloadCompose{}, err
 		}
 		o.ownFirewallReceipt = &receipt
+	} else if project.bundle.OwnApplication {
+		// Create stopped here too: Docker names the bridge, and no image code
+		// runs before the host is closed to it.
+		if _, err = o.runner.Run(ctx, standaloneComposeArgs(project, "create"), project.directory); err != nil {
+			return NativeWorkloadCompose{}, err
+		}
+		n, err := o.inspectOwnNetwork(ctx, ownApplicationNetworkName(project.bundle.WorkloadRef, project.bundle.NodeRef))
+		if err != nil {
+			return NativeWorkloadCompose{}, err
+		}
+		if !n.Internal {
+			return NativeWorkloadCompose{}, errors.New("own application network is not internal")
+		}
+		if err = protectHostFrom(ctx, n); err != nil {
+			return NativeWorkloadCompose{}, err
+		}
 	}
 	return preparedWorkloadCompose(project), nil
 }

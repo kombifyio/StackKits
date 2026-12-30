@@ -44,6 +44,9 @@ type Principal struct {
 	// CustodyFrom is when the device may first open a page that decides who
 	// belongs to the homelab or holds its secrets; zero for now.
 	CustodyFrom time.Time
+	// UserVerifiedAt is when the person last confirmed with a passkey on this
+	// device.
+	UserVerifiedAt time.Time
 }
 
 // DeviceProof is the per-request proof a kombify client carries, as the
@@ -427,6 +430,9 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 					refused.Reopen = serviceWorkerNavigation(request.Header, method)
 					return refused
 				}
+				if !g.recentlyVerified(route, path, session) {
+					return g.sendToHubForPasskey(request, host, method)
+				}
 				principal, reason = session, ""
 			}
 		}
@@ -548,6 +554,9 @@ func (g *Gate) admit(route Route, path string, principal Principal, headers http
 	if !authMethodAllowed(route, path, principal) {
 		return deny(http.StatusForbidden, ReasonAuthMethodRefused)
 	}
+	if !g.recentlyVerified(route, path, principal) {
+		return deny(http.StatusUnauthorized, ReasonPasskeyRequired)
+	}
 	if route.CustodyPage(path) && g.now().Before(principal.CustodyFrom) {
 		return deny(http.StatusForbidden, ReasonDeviceWaits)
 	}
@@ -567,6 +576,20 @@ func (g *Gate) admit(route Route, path string, principal Principal, headers http
 		headers.Set(HeaderDevice, principal.Device)
 	}
 	return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
+}
+
+// privilegedVerificationAge is identity.HomePrivilegedVerificationAge.
+const privilegedVerificationAge = 24 * time.Hour
+
+// recentlyVerified reports whether the person confirmed with a passkey within a
+// day before a route that administers the homelab or holds its secrets. The
+// household's own applications, the personal vault among them, open for as long
+// as the device is connected; the vault's own administration does not.
+func (g *Gate) recentlyVerified(route Route, path string, principal Principal) bool {
+	if route.Privilege == PrivilegeUser || route.Privilege == PrivilegeVault && !accessgatetable.IsVaultAdminPath(path) || principal.AuthMethod != AuthMethodDeviceProof && principal.AuthMethod != AuthMethodHomelabPasskey {
+		return true
+	}
+	return g.now().Sub(principal.UserVerifiedAt) < privilegedVerificationAge
 }
 
 // authMethodAllowed is the fail-closed allowlist of authentication methods for

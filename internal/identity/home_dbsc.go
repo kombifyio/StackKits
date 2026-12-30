@@ -70,6 +70,8 @@ type homeDBSCRecord struct {
 	Key       jose.JSONWebKey `json:"key"`
 	IssuedAt  time.Time       `json:"issuedAt"`
 	ExpiresAt time.Time       `json:"expiresAt"`
+	// UserVerified as in homeBrowserSessionClaims.
+	UserVerified int64 `json:"userVerified,omitempty"`
 	// Challenge is the one refresh challenge outstanding; it is single use.
 	Challenge   string    `json:"challenge,omitempty"`
 	ChallengeAt time.Time `json:"challengeAt,omitempty"`
@@ -407,7 +409,7 @@ func homeDBSCRegister(root string, w http.ResponseWriter, r *http.Request) {
 	}
 	record := homeDBSCRecord{
 		ID: sid, Host: host, Account: session.Account, Device: session.Device, Home: session.Home, Key: proof.Key,
-		IssuedAt: session.IssuedAt, ExpiresAt: session.ExpiresAt, Challenge: next, ChallengeAt: now,
+		IssuedAt: session.IssuedAt, ExpiresAt: session.ExpiresAt, UserVerified: session.UserVerifiedAt.Unix(), Challenge: next, ChallengeAt: now,
 	}
 	refused := false
 	err = updateHomeDBSC(root, now, func(state *homeDBSCState) error {
@@ -420,6 +422,14 @@ func homeDBSCRegister(root string, w http.ResponseWriter, r *http.Request) {
 		if len(state.Sessions) >= homeDBSCSessionLimit {
 			refused = true
 			return nil
+		}
+		// The browser keeps renewing its earlier sessions of this device, and
+		// the last answer sets the cookie: they carry the later passkey too.
+		for index := range state.Sessions {
+			earlier := &state.Sessions[index]
+			if earlier.Account == record.Account && earlier.Device == record.Device && earlier.UserVerified < record.UserVerified {
+				earlier.UserVerified = record.UserVerified
+			}
 		}
 		state.Sessions = append(state.Sessions, record)
 		return nil
@@ -515,7 +525,7 @@ func homeDBSCIssue(root string, w http.ResponseWriter, record homeDBSCRecord, no
 		expires = record.ExpiresAt
 	}
 	claims := homeBrowserSessionClaims{Version: 1, ID: record.ID, Host: record.Host, Account: record.Account, Device: record.Device,
-		Home: record.Home, IssuedAt: record.IssuedAt.Unix(), Expires: expires.Unix(), DBSC: true}
+		Home: record.Home, IssuedAt: record.IssuedAt.Unix(), Expires: expires.Unix(), DBSC: true, UserVerified: record.UserVerified}
 	value, err := signHomeBrowserSession(root, claims)
 	if err != nil {
 		return

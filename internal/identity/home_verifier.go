@@ -186,6 +186,12 @@ type HomeAuthentication struct {
 	UserVerifiedAt time.Time `json:"userVerifiedAt"`
 }
 
+// RecentlyVerified reports a passkey within HomePrivilegedVerificationAge: what
+// changes other devices or opens the home network asks for one.
+func (a HomeAuthentication) RecentlyVerified(now time.Time) bool {
+	return now.Sub(a.UserVerifiedAt) < HomePrivilegedVerificationAge
+}
+
 // HomeRenewalRequest is one credential renewal at the Authority. Proof is a
 // DPoP proof (htm POST, htu https://<host>HomeDeviceRenewalPath) signed by the
 // enrolled device key. UserVerification is optional until the last user
@@ -266,6 +272,13 @@ func (s *homeDeviceSnapshot) joinedActive(id, account string) bool {
 	return id != "" && account != "" && !s.revokedDevices[id] && !s.revokedAccounts[account]
 }
 
+// joinedAdmits is joinedActive for a device credential or an open session: only
+// while the state is at most homeJoinedMaxStateAge old, so a device revoked
+// while the Authority cannot be reached is refused within that time.
+func (s *homeDeviceSnapshot) joinedAdmits(id, account string, now time.Time) bool {
+	return s.joinedAge(now) <= homeJoinedMaxStateAge && s.joinedActive(id, account)
+}
+
 var homeVerifiers sync.Map
 
 // HomeVerifierFor returns the process-wide verifier of a workspace.
@@ -331,8 +344,8 @@ func (v *HomeVerifier) Authenticate(request HomeDeviceRequest) (HomeAuthenticati
 	}, nil
 }
 
-// RenewDeviceCredential signs a new one-hour credential for an active
-// registry entry whose key signed the proof. After 24 hours without user
+// RenewDeviceCredential signs a new one-day credential for an active
+// registry entry whose key signed the proof. After 30 days without user
 // verification it returns ErrHomeUserVerificationRequired unless the request
 // carries a valid passkey assertion; every other refusal is
 // ErrHomeAccessDenied. It runs only on the Authority (the holder of the device
@@ -417,7 +430,7 @@ func (v *HomeVerifier) RenewDeviceCredential(request HomeRenewalRequest) (HomeDe
 // returns its active registry entry. It refreshes the snapshot when it is due
 // or, rate limited, when a correctly signed credential names an unseen device.
 func (v *HomeVerifier) credentialLocked(raw string, now time.Time) (homeDeviceCredentialClaims, HomeDevice, error) {
-	refreshed := v.refreshLocked(now, now.Sub(v.attempted) >= homeRevocationRefresh)
+	refreshed := v.refreshLocked(now, now.Sub(v.attempted).Abs() >= homeRevocationRefresh)
 	for {
 		if v.snapshot == nil {
 			return homeDeviceCredentialClaims{}, HomeDevice{}, ErrHomeAccessDenied
@@ -428,8 +441,8 @@ func (v *HomeVerifier) credentialLocked(raw string, now time.Time) (homeDeviceCr
 		}
 		if v.snapshot.joined {
 			// Partition rule: the last verified state of the Authority stands
-			// while no newer one can be read.
-			if !v.snapshot.joinedActive(claims.Subject, claims.Account) {
+			// while no newer one can be read, for homeJoinedMaxStateAge.
+			if !v.snapshot.joinedAdmits(claims.Subject, claims.Account, now) {
 				return claims, HomeDevice{}, ErrHomeAccessDenied
 			}
 			return claims, HomeDevice{ID: claims.Subject, AccountSubject: claims.Account}, nil
@@ -440,7 +453,7 @@ func (v *HomeVerifier) credentialLocked(raw string, now time.Time) (homeDeviceCr
 			}
 			return claims, device, nil
 		}
-		if refreshed || now.Sub(v.attempted) < homeRevocationMissRefresh {
+		if refreshed || now.Sub(v.attempted).Abs() < homeRevocationMissRefresh {
 			return claims, HomeDevice{}, ErrHomeAccessDenied
 		}
 		refreshed = v.refreshLocked(now, true)
@@ -455,7 +468,7 @@ func (v *HomeVerifier) refreshLocked(now time.Time, force bool) bool {
 	if !force && v.snapshot != nil {
 		return false
 	}
-	if v.snapshot == nil && !force && now.Sub(v.attempted) < homeRevocationMissRefresh {
+	if v.snapshot == nil && !force && now.Sub(v.attempted).Abs() < homeRevocationMissRefresh {
 		return false
 	}
 	v.attempted = now

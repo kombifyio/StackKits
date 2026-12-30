@@ -85,6 +85,10 @@ const Owner = "stackkit.own-egress/v1"
 type Policy struct {
 	Network     string `json:"network"`
 	IngressOnly bool   `json:"ingressOnly,omitempty"`
+	// InternalBridge is the bridge of an application on an internal network,
+	// which only closes the host (InternalPolicy). It is empty for a firewalled
+	// application.
+	InternalBridge string `json:"internalBridge,omitempty"`
 	// Members are the services of a firewalled project, sorted; empty for the
 	// one container of a v2 or v4 application (WithMembers).
 	Members         []string      `json:"members,omitempty"`
@@ -274,6 +278,9 @@ func IngressPolicyWithAllowlist(network string, targets []AllowTarget) (Policy, 
 }
 
 func (p Policy) Script() string {
+	if p.InternalBridge != "" {
+		return p.internalScript()
+	}
 	if len(p.Members) != 0 {
 		return p.projectScript()
 	}

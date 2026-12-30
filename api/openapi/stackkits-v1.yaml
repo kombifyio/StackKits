@@ -6226,7 +6226,7 @@ components:
           required: [registryEntryUnusedSeconds, deviceLifetimeSeconds, dpopProofSeconds, userVerificationSeconds]
           properties:
             registryEntryUnusedSeconds: {type: integer, const: 15552000}
-            deviceLifetimeSeconds: {type: integer, const: 3600}
+            deviceLifetimeSeconds: {type: integer, enum: [3600, 86400]}
             dpopProofSeconds: {type: integer, const: 30}
             userVerificationSeconds: {type: integer, const: 86400}
     ArchitectureV2ModulePlanData:

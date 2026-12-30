@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +30,7 @@ func ownApplicationNetworkName(workload, node string) string {
 }
 
 type ownNetwork struct {
+	ID           string `json:"Id"`
 	Name, Driver string
 	Internal     bool
 	EnableIPv6   bool
@@ -49,6 +52,9 @@ func validOwnNetworkQuery(a []string) bool {
 
 	if len(a) == 9 && a[0] == "ps" && a[1] == "--all" && a[2] == "--filter" && a[3] == "label=com.docker.compose.project=stackkit-basement-core" && a[4] == "--filter" && (a[5] == "label=com.docker.compose.service=router" || a[5] == "label=com.docker.compose.service=router-remote") && a[6] == "--format" && a[7] == "{{.ID}}" && a[8] == "--no-trunc" {
 		return true
+	}
+	if len(a) == 7 && a[0] == "ps" && a[1] == "--all" && a[2] == "--filter" {
+		return validOwnNetworkQuery(slices.Delete(slices.Clone(a), 1, 2))
 	}
 	if len(a) == 6 && a[0] == "ps" && a[1] == "--filter" && strings.HasPrefix(a[2], "label=com.docker.compose.project=") && ownNetworkName.MatchString(strings.TrimPrefix(a[2], "label=com.docker.compose.project=")+"_private") && a[3] == "--format" && a[4] == "{{.ID}}" && a[5] == "--no-trunc" {
 		return true
@@ -74,6 +80,28 @@ func (o *osStandaloneComposeWorkloadOperations) inspectOwnNetwork(ctx context.Co
 	}
 	return n, nil
 }
+
+// bridge is the interface Docker makes for a network without a name for it.
+func (n ownNetwork) bridge() string { return "br-" + n.ID[:min(len(n.ID), 12)] }
+
+// protectHostFrom closes the host to an application on an internal network. A
+// firewalled one has rules of its own (internal/ownappfirewall).
+func protectHostFrom(ctx context.Context, n ownNetwork) error {
+	if !n.Internal {
+		return nil
+	}
+	return ownappfirewall.ProtectInternal(ctx, n.Name, n.bridge())
+}
+
+// AdmitHostProtection refuses to start an application on an internal network
+// when this host could not keep its ports closed to it. It changes nothing.
+func AdmitHostProtection(ctx context.Context, a ownapplication.Application) error {
+	if a.Firewalled() {
+		return nil
+	}
+	return ownappfirewall.AdmitInternal(ctx)
+}
+
 func (o *osStandaloneComposeWorkloadOperations) ownRouter(ctx context.Context, service string) (string, error) {
 	raw, e := o.runner.Run(ctx, []string{"ps", "--all", "--filter", "label=com.docker.compose.project=stackkit-basement-core", "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.ID}}", "--no-trunc"}, o.workspaceRoot)
 	if e != nil {
@@ -251,6 +279,15 @@ func reconnectOwnApplicationNetworks(ctx context.Context, workspace string) erro
 		}
 		if !admitted {
 			return errors.New("exact own application container required")
+		}
+		n, err := runtime.ops.inspectOwnNetwork(ctx, name)
+		if err != nil {
+			return err
+		}
+		// An application an earlier release started gets its protection here,
+		// without a restart. One that cannot get it keeps running as it did.
+		if err = protectHostFrom(ctx, n); err != nil {
+			fmt.Fprintf(os.Stderr, "kombify own applications: %s: %v\n", project, err)
 		}
 		if e = runtime.ops.connectOwnRouter(ctx, name); e != nil {
 			return e

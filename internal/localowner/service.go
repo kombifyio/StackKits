@@ -69,7 +69,7 @@ type pocketIDOwnerClient interface {
 	EnableUser(context.Context, string) (*pocketid.User, error)
 	UpdateUserGroups(context.Context, string, []string) (*pocketid.User, error)
 	ConfigureEmailVerificationSMTP(context.Context, pocketid.SMTPConfiguration) error
-	DisableOwnAccountEdit(context.Context) error
+	ApplyHouseholdPolicy(context.Context) error
 	CreateOneTimeAccessToken(context.Context, string, time.Duration) (string, error)
 	RetireOneTimeAccessToken(context.Context, string) error
 	ListUserWebAuthnCredentials(context.Context, string) ([]pocketid.WebAuthnCredential, error)

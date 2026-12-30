@@ -1155,6 +1155,15 @@ instead of reporting drift for the other workloads. Components the
 application admits as degraded are not drift. Invalid Plan, artifact,
 Apply, Owner or signature evidence also stops detection.
 
+`ownApplications` names every own application of this node with its `status`:
+`in-sync`, `drifted` with a `code` and a `detail`, or `unknown` when its state
+could not be read or its last operation did not finish. Own applications are no
+part of the applied plan and no reconcile repairs them, so `hasDrift` and
+`status` speak of the plan alone; read `ownApplications` too. The text output
+says `Drift: detected in own applications` and lists them, and the Owner is
+notified as for other drift. See
+[When a container was changed by hand](OWN_APPLICATIONS.md#when-a-container-was-changed-by-hand).
+
 Under the `terramate` generation
 target the report also carries one `stacks` entry per stack of the local host
 project from a read-only detailed-exitcode `tofu plan` run through Terramate,

@@ -1967,6 +1967,9 @@ drift detection. `stackkit drift detect` combines both in one
   target, and `hasDrift` still means native drift only. Under `compose` and
   `opentofu` the report is byte-identical to the report before this section
   existed.
+- Own applications, every target: `ownApplications` lists those of this node
+  with their own `status`; neither `hasDrift` nor `status` counts them, because
+  a reconcile repairs the applied plan and leaves them alone.
 - Per-stack part, `terramate` target only: the command renders the verified
   plan, derives the local host layout through `internal/terramatehost` (Owner
   custody Site and node) and hands it to `internal/advanceddrift`. When every

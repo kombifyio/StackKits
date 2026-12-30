@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/ownernotify"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -52,6 +53,9 @@ type driftReport struct {
 	OwnerBindingHash string         `json:"ownerBindingHash"`
 	Runtime          driftRuntime   `json:"runtime"`
 	Subjects         []driftSubject `json:"subjects"`
+	// OwnApplications are no part of the applied plan, and no reconcile repairs
+	// them: HasDrift, Status and the drift of a reconcile leave them out.
+	OwnApplications []ownapplication.Drift `json:"ownApplications,omitempty"`
 	// The per-stack section exists only under the terramate generation
 	// target; the fields above stay the native drift result unchanged.
 	StackID    string                `json:"stackId,omitempty"`
@@ -148,8 +152,10 @@ owner-signed Apply evidence, local Owner binding, and live Basement Compose
 runtime without refreshing runtime state. Under the terramate generation
 target it also runs a read-only detailed-exitcode OpenTofu plan through
 Terramate in every stack of the local host project and adds one stacks entry
-per stack; it never applies. The content-addressed report is retained as local
-Owner evidence for every selected Application Kit.`,
+per stack; it never applies. It also compares every own application of this
+node with its signed record and names each one that differs. The
+content-addressed report is retained as local Owner evidence for every selected
+Application Kit.`,
 	Example: `  # Compare the live deployment with the applied plan
   stackkit drift detect
 
@@ -231,6 +237,9 @@ func runDriftDetect(cmd *cobra.Command, _ []string) (retErr error) {
 			if attachErr := attachAdvancedStackDrift(ctx, workspace, observation, &report); attachErr != nil {
 				return attachErr
 			}
+			if attachErr := attachOwnApplicationDrift(ctx, workspace, &report); attachErr != nil {
+				return attachErr
+			}
 			startedAt := time.Now().UTC()
 			scoped, scopeErr := architectureV2LocalPlan(workspace, observation.Plan)
 			if scopeErr != nil {
@@ -263,7 +272,7 @@ func runDriftDetect(cmd *cobra.Command, _ []string) (retErr error) {
 	} else if err := attachAdvancedStackDrift(ctx, workspace, observation, &report); err != nil {
 		return err
 	}
-	if report.HasDrift {
+	if report.HasDrift || len(report.driftedOwnApplications()) != 0 {
 		emitOwnerLifecycleEvent(ctx, workspace, driftDetectedEventInput(report))
 	}
 	if driftDetectJSON {
@@ -271,6 +280,27 @@ func runDriftDetect(cmd *cobra.Command, _ []string) (retErr error) {
 		return writeCommandResult(cmd, cmd.CommandPath(), report)
 	}
 	return printDriftReport(cmd.OutOrStdout(), report)
+}
+
+// attachOwnApplicationDrift lists the own applications of this node. It runs
+// under the lifecycle lock, so no backup or owner stop is read as drift.
+func attachOwnApplicationDrift(ctx context.Context, workspace string, report *driftReport) error {
+	observed, err := ownapplication.ObserveDrift(ctx, workspace)
+	if err != nil {
+		return fmt.Errorf("compare own applications with their signed record: %w", err)
+	}
+	report.OwnApplications = observed
+	return nil
+}
+
+func (report driftReport) driftedOwnApplications() []ownapplication.Drift {
+	var drifted []ownapplication.Drift
+	for _, application := range report.OwnApplications {
+		if application.Status == ownapplication.DriftDrifted {
+			drifted = append(drifted, application)
+		}
+	}
+	return drifted
 }
 
 func observeCurrentArchitectureV2Drift(
@@ -440,27 +470,52 @@ func newDriftReport(observed architectureV2DriftObservation) (driftReport, error
 }
 
 func printDriftReport(output io.Writer, report driftReport) error {
+	drift := "none"
+	switch {
+	case report.HasDrift:
+		drift = "detected"
+	case len(report.driftedOwnApplications()) != 0:
+		drift = "detected in own applications"
+	}
 	_, err := fmt.Fprintf(
 		output,
 		"Drift: %s\nPlan: %s\nRuntime: %s (%d services, %d probes)\n",
-		map[bool]string{false: "none", true: "detected"}[report.HasDrift],
+		drift,
 		report.PlanHash,
 		report.Runtime.ProjectRef,
 		report.Runtime.ServiceCount,
 		report.Runtime.ProbeCount,
 	)
-	if err != nil || len(report.Stacks) == 0 {
+	if err != nil {
 		return err
 	}
-	if _, err = fmt.Fprintf(output, "Stacks: %s\n", report.Status); err != nil {
-		return err
+	if len(report.Stacks) != 0 {
+		if _, err = fmt.Fprintf(output, "Stacks: %s\n", report.Status); err != nil {
+			return err
+		}
 	}
 	for _, stack := range report.Stacks {
 		if _, err = fmt.Fprintf(output, "  %s %s (%s): %s\n", stack.StackID, stack.ModuleRef, stack.Role, stack.Status); err != nil {
 			return err
 		}
 	}
-	return nil
+	return printOwnApplicationDrift(output, report.OwnApplications)
+}
+
+func printOwnApplicationDrift(output io.Writer, applications []ownapplication.Drift) error {
+	if len(applications) == 0 {
+		return nil
+	}
+	lines := "Own applications:\n"
+	for _, application := range applications {
+		lines += "  " + application.Name + ": " + application.Status
+		if application.Code != "" {
+			lines += " (" + application.Code + "): " + application.Detail
+		}
+		lines += "\n"
+	}
+	_, err := io.WriteString(output, lines)
+	return err
 }
 
 func runDriftReconcile(cmd *cobra.Command, _ []string) error {
@@ -814,8 +869,16 @@ func driftDetectedEventInput(report driftReport) ownernotify.LifecycleInput {
 			input.Facts = append(input.Facts, subject.Subject+": "+subject.Status)
 		}
 	}
-	if len(input.Facts) == 0 {
+	drifted := report.driftedOwnApplications()
+	if len(input.Facts) == 0 && (report.HasDrift || len(drifted) == 0) {
 		input.Facts = []string{"The runtime differs from the applied plan."}
+	}
+	for _, application := range drifted {
+		input.Facts = append(input.Facts, "own application "+application.Name+": "+application.Detail)
+	}
+	if !report.HasDrift && len(drifted) != 0 {
+		// A reconcile leaves own applications alone.
+		input.Remedy = "stackkit app own --action status --name " + drifted[0].Name
 	}
 	return input
 }

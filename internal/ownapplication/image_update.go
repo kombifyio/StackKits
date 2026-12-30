@@ -452,6 +452,9 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 			if errors.Is(e, errCheckpointSpace) {
 				reason = ReasonCheckpointSpace
 			}
+			if code := refusalCode(e); code != "" {
+				reason = code
+			}
 			return refuse(reason, e.Error()+"; nothing changed")
 		}
 		if e = importUpdateImage(ctx, workspace, running.imported(current.Bundle, next, req.ResolvedImage), checkpointFree(bytes)); e != nil {

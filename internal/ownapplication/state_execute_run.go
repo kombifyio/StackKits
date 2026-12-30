@@ -180,6 +180,11 @@ func (x *execution) run(ctx context.Context) error {
 	if x.req.ReviewDigest != x.out.ReviewDigest {
 		return errors.New("review digest is stale or differs from the exact action, document, installation or current revision")
 	}
+	if x.replacesImage() || x.req.Action == "start" || x.req.Action == "restart" {
+		if err := nativehost.AdmitHostProtection(ctx, x.bundle.Application); err != nil {
+			return err
+		}
+	}
 	if err := x.admitRuntimeImage(ctx); err != nil {
 		return err
 	}

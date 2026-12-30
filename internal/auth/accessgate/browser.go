@@ -149,6 +149,13 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 	if err != nil || session == "" || lifetime <= 0 {
 		return deny(http.StatusUnauthorized, ReasonLaunchRefused)
 	}
+	if g.launchNeedsPasskey(ctx, request, host, values["target"], session) {
+		// No session starts that the page would refuse at once.
+		target, _ := url.Parse(values["target"])
+		again := request
+		again.URI = target.RequestURI()
+		return g.sendToHubForPasskey(again, host, http.MethodGet)
+	}
 	decision := Decision{Status: http.StatusFound, Reason: ReasonBrowserSessionStarted, Redirect: values["target"], Cookies: []*http.Cookie{
 		hostCookie(SessionCookie, session, lifetime),
 		hostCookie(LaunchStateCookie, "", -1),
@@ -159,6 +166,31 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 		}
 	}
 	return decision
+}
+
+// launchNeedsPasskey reports that the session just made carries a passkey too
+// old for the page it was made for.
+func (g *Gate) launchNeedsPasskey(ctx context.Context, request Request, host, target, session string) bool {
+	parsed, err := url.Parse(target)
+	if err != nil || request.HTTP == nil {
+		return false
+	}
+	path, ok := canonicalPath(parsed.RequestURI())
+	if !ok {
+		return false
+	}
+	route, found := g.table.Lookup(host, path)
+	if administration, ok := route.IdentityAdministrationRoute(); ok && isPocketIDAdministration(http.MethodGet, path) {
+		route = administration
+	}
+	if !found || route.Privilege == PrivilegeUser || route.Privilege == PrivilegeSignIn {
+		return false
+	}
+	made := request
+	made.Method = http.MethodGet
+	made.HTTP = &http.Request{Method: http.MethodGet, URL: request.HTTP.URL, Header: http.Header{"Cookie": {SessionCookie + "=" + session}}}
+	principal, ok := g.browserSession(ctx, host, made)
+	return ok && !g.recentlyVerified(route, path, principal)
 }
 
 // completeKombifyLaunch exchanges a device-less kombify-account launch code on
@@ -305,6 +337,17 @@ func (g *Gate) sendToHub(request Request, host, method string, reason Reason) De
 		Cookies: []*http.Cookie{hostCookie(LaunchStateCookie, state, launchStateLifetime)}}
 }
 
+// sendToHubForPasskey is sendToHub for a session whose last passkey is too long
+// ago for this route: the Hub asks for one before it launches again.
+func (g *Gate) sendToHubForPasskey(request Request, host, method string) Decision {
+	decision := g.sendToHub(request, host, method, ReasonPasskeyRequired)
+	if decision.Redirect == "" {
+		return deny(http.StatusUnauthorized, ReasonPasskeyRequired)
+	}
+	decision.Redirect += "&passkey=1"
+	return decision
+}
+
 // pocketIDVersionPath is what Pocket ID's page reads when a page change inside
 // it fails: an answer other than its own version makes it load the page
 // through the browser instead.
@@ -321,7 +364,8 @@ func (g *Gate) reopenAdministration(ctx context.Context, request Request, route 
 		path != pocketIDVersionPath || method != http.MethodGet || hasCookie(request.Header, reopenCookie) {
 		return Decision{}, false
 	}
-	if _, ok := g.browserSession(ctx, host, request); ok {
+	administration, _ := route.IdentityAdministrationRoute()
+	if session, ok := g.browserSession(ctx, host, request); ok && g.recentlyVerified(administration, path, session) {
 		return Decision{}, false
 	}
 	return Decision{Status: http.StatusFound, Reason: ReasonPageReopened, Redirect: "https://" + route.Host + "/.well-known/openid-configuration",

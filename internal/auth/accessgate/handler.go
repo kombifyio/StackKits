@@ -195,6 +195,8 @@ func guidance(reason Reason) string {
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
 	case ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite:
 		return "Your browser session for this service is no longer valid; open the service again from the Homelab Hub on an enrolled device."
+	case ReasonPasskeyRequired:
+		return "Confirm with your passkey: open this service again from the Homelab Hub."
 	case ReasonDeviceWaits:
 		return "This device was added with a passkey alone and may administer the homelab 24 hours later. Use a device you had before."
 	case ReasonGroupMembershipUnverified:

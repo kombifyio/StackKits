@@ -186,7 +186,7 @@ func (v identityDeviceVerifier) VerifyDeviceProof(_ context.Context, proof acces
 	}
 	return withHouseholdGroups(v.root, accessgate.Principal{
 		Subject: result.Subject, Device: result.Device, AuthMethod: accessgate.AuthMethodDeviceProof, ExpiresAt: result.ExpiresAt,
-		CustodyFrom: verifier.CustodyFrom(result.Device),
+		CustodyFrom: verifier.CustodyFrom(result.Device), UserVerifiedAt: result.UserVerifiedAt,
 	}), nil
 }
 
@@ -215,7 +215,7 @@ func (s identityBrowserSessions) VerifyBrowserSession(_ context.Context, host st
 	}
 	return withHouseholdGroups(s.root, accessgate.Principal{
 		Subject: session.Account, Device: session.Device, AuthMethod: accessgate.AuthMethodHomelabPasskey, ExpiresAt: session.ExpiresAt,
-		CustodyFrom: verifier.CustodyFrom(session.Device),
+		CustodyFrom: verifier.CustodyFrom(session.Device), UserVerifiedAt: session.UserVerifiedAt,
 	}), nil
 }
 

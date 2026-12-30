@@ -34,8 +34,8 @@ import (
 // account; each joined server reads it every homeJoinedStateRefresh (target
 // 60 s) with a request signed by the state-read key the Owner approved at
 // join. Partition: a joined server that cannot reach the Authority keeps the
-// last state it verified, so issued credentials and sessions stay valid to
-// their lifetime against it; a browser session is opened only while the
+// last state it verified, so issued credentials and sessions stay valid
+// against it for homeJoinedMaxStateAge; a browser session is opened only while the
 // state is at most homeJoinedStateFresh old, so new sign-ins fail closed.
 const (
 	homeJoinedStateFile    = ".stackkit/custody/home-verifier/joined-state.jws"
@@ -45,9 +45,13 @@ const (
 	homeJoinedStateRefresh = 15 * time.Second
 	homeJoinedStateFresh   = HomeRevocationTarget + 30*time.Second
 	homeJoinedStateIdle    = 10 * time.Minute
-	homeJoinedStateMax     = 256 << 10
-	homeJoinProofWindow    = 30 * time.Second
-	homeJoinProofRefused   = "join_proof_refused"
+	// homeJoinedMaxStateAge is how old the last verified state may be for a
+	// device credential, which itself lives a day, and for an open session: a
+	// server that lost its Authority does not learn of a revocation.
+	homeJoinedMaxStateAge = time.Hour
+	homeJoinedStateMax    = 256 << 10
+	homeJoinProofWindow   = 30 * time.Second
+	homeJoinProofRefused  = "join_proof_refused"
 
 	// How a Cloud member's server ended its last read of the state, for Verify
 	// only: it grants nothing.
@@ -663,7 +667,7 @@ func KeepHomeJoinedStateCurrent(ctx context.Context, root, relay string, table [
 		cancel()
 		switch {
 		case err != nil && !failing:
-			slog.Warn("the Authority's verification state was not read; issued credentials stay valid to their lifetime, new browser sessions fail closed, personal app addresses end within the hour", "error", err)
+			slog.Warn("the Authority's verification state was not read; new browser sessions fail closed; issued credentials, open sessions and personal app addresses end within the hour", "error", err)
 			failing = true
 		case err == nil && failing:
 			slog.Info("the Authority's verification state is current again")

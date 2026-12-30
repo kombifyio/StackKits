@@ -255,8 +255,19 @@ func (g *Guard) owned(ctx context.Context, family string) (bool, error) {
 			if json.Unmarshal(v, &t) != nil {
 				return false, errors.New("own firewall table malformed")
 			}
-			if t.Family == family && t.Name == Table(g.Policy.Network) && t.Comment == Owner+":"+g.Policy.Network {
-				return true, nil
+			if t.Family == family && t.Name == Table(g.Policy.Network) {
+				if t.Comment == "" { // nft 1.0.6 (Debian 12) leaves the comment out of its JSON
+					text, err := g.command(ctx, []string{"list", "table", family, t.Name}, nil)
+					if err != nil {
+						return false, err
+					}
+					if lines := strings.SplitN(string(text), "\n", 3); len(lines) == 3 && strings.TrimSpace(lines[1]) == fmt.Sprintf("comment %q", Owner+":"+g.Policy.Network) {
+						return true, nil
+					}
+				}
+				if t.Comment == Owner+":"+g.Policy.Network {
+					return true, nil
+				}
 			}
 		}
 	}
@@ -329,7 +340,11 @@ func (g *Guard) Apply(ctx context.Context) (Receipt, error) {
 	if len(g.Policy.Members) != 0 {
 		complete = rules == g.Policy.projectRules() && (sets == 0) == g.Policy.IngressOnly
 	}
-	if !complete || chains != 5 || tables != 2 {
+	expectedChains := 5
+	if g.Policy.InternalBridge != "" {
+		complete, expectedChains = rules == internalRules && sets == 0, 2
+	}
+	if !complete || chains != expectedChains || tables != len(g.Policy.families()) {
 		return Receipt{}, errors.New("own application firewall: incomplete kernel apply acknowledgement")
 	}
 	if err = g.Verify(ctx); err != nil {
@@ -349,7 +364,7 @@ func (g *Guard) Verify(ctx context.Context) error {
 		return errors.New("own application firewall: no verified apply")
 	}
 	var observed []any
-	for _, family := range []string{"inet", "bridge"} {
+	for _, family := range g.Policy.families() {
 		raw, err := g.command(ctx, []string{"-j", "list", "table", family, Table(g.Policy.Network)}, nil)
 		if err != nil {
 			return err

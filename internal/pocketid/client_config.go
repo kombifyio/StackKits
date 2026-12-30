@@ -127,14 +127,24 @@ func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPCo
 	return verifyEmailConfigurationMap(readback, expected)
 }
 
-// DisableOwnAccountEdit sets Pocket ID's allowOwnAccountEdit policy to false
-// while preserving every other pinned application configuration field and
-// stored secret. It is a read-only no-op when the policy is already disabled
-// (for example via ALLOW_OWN_ACCOUNT_EDIT=false in the container environment
-// or an earlier apply). Admins and StackKits API calls remain unaffected;
+// Pocket ID's default sign-in lasts a day; a household's lasts 30, so a device
+// that signed in once opens every application without asking again
+// (D-2026-12-10-03). Pocket ID itself asks for the passkey before every
+// administrative action (sudo mode), and a removed or disabled person has no
+// session. A duration somebody chose stays.
+const (
+	defaultSessionMinutes   = "1440"
+	householdSessionMinutes = "43200"
+)
+
+// ApplyHouseholdPolicy sets Pocket ID's allowOwnAccountEdit policy to false
+// and its session duration to the household's, while preserving every other
+// pinned application configuration field and stored secret. It is a read-only
+// no-op when both already hold (for example via the container environment or an
+// earlier apply). Admins and StackKits API calls remain unaffected;
 // ordinary members can no longer change their own email address to match an
 // unlinked relying-party account (such as Immich).
-func (c *Client) DisableOwnAccountEdit(ctx context.Context) error {
+func (c *Client) ApplyHouseholdPolicy(ctx context.Context) error {
 	unlock, err := c.lockConfiguration(ctx)
 	if err != nil {
 		return err
@@ -145,26 +155,29 @@ func (c *Client) DisableOwnAccountEdit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if current["allowOwnAccountEdit"] == "false" {
+	if current["allowOwnAccountEdit"] == "false" && current["sessionDuration"] != defaultSessionMinutes {
 		return nil
 	}
 	if err := refuseUnexpectedMask(current); err != nil {
-		return fmt.Errorf("disable own account edit: %w", err)
+		return fmt.Errorf("apply household policy: %w", err)
 	}
 	current["allowOwnAccountEdit"] = "false"
+	if current["sessionDuration"] == defaultSessionMinutes {
+		current["sessionDuration"] = householdSessionMinutes
+	}
 
 	var saved []appConfigVariable
 	if err := c.do(ctx, http.MethodPut, "/api/admin/application-configuration", current, &saved); err != nil {
-		return fmt.Errorf("disable own account edit: %w", err)
+		return fmt.Errorf("apply household policy: %w", err)
 	}
-	if err := verifyApplicationConfigurationVariables("disable own account edit", saved, current); err != nil {
+	if err := verifyApplicationConfigurationVariables("apply household policy", saved, current); err != nil {
 		return err
 	}
 	readback, err := c.readApplicationConfiguration(ctx)
 	if err != nil {
 		return err
 	}
-	return verifyApplicationConfigurationMap("disable own account edit", readback, current)
+	return verifyApplicationConfigurationMap("apply household policy", readback, current)
 }
 
 func verifyApplicationConfigurationVariables(op string, variables []appConfigVariable, expected map[string]string) error {

@@ -68,7 +68,7 @@ func denialPageKind(reason Reason) string {
 	case ReasonGroupMembershipUnverified, ReasonAnonymousRateLimited, ReasonDeviceVerifierUnavailable, ReasonAppRateLimited, ReasonAppTokenUnchecked:
 		return "wait"
 	case ReasonRemoteProofRequired, ReasonDeviceProofRequired, ReasonDeviceProofUnverified, ReasonBrowserSessionsUnavailable,
-		ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite, ReasonLaunchMalformed, ReasonLaunchStateMismatch, ReasonLaunchRefused,
+		ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite, ReasonPasskeyRequired, ReasonLaunchMalformed, ReasonLaunchStateMismatch, ReasonLaunchRefused,
 		ReasonPrincipalInvalid, ReasonPrincipalExpired, ReasonAppPassRefused, ReasonAppOIDCSessionRefused:
 		return "connect"
 	case ReasonAppSignInClosed:

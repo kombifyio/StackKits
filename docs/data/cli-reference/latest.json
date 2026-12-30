@@ -6181,7 +6181,7 @@
       "group": "care",
       "usage": "stackkit drift detect [flags]",
       "short": "Read the authoritative local state and report drift",
-      "description": "Read and verify the canonical ResolvedPlan, generated artifacts,\nowner-signed Apply evidence, local Owner binding, and live Basement Compose\nruntime without refreshing runtime state. Under the terramate generation\ntarget it also runs a read-only detailed-exitcode OpenTofu plan through\nTerramate in every stack of the local host project and adds one stacks entry\nper stack; it never applies. The content-addressed report is retained as local\nOwner evidence for every selected Application Kit.",
+      "description": "Read and verify the canonical ResolvedPlan, generated artifacts,\nowner-signed Apply evidence, local Owner binding, and live Basement Compose\nruntime without refreshing runtime state. Under the terramate generation\ntarget it also runs a read-only detailed-exitcode OpenTofu plan through\nTerramate in every stack of the local host project and adds one stacks entry\nper stack; it never applies. It also compares every own application of this\nnode with its signed record and names each one that differs. The\ncontent-addressed report is retained as local Owner evidence for every selected\nApplication Kit.",
       "runnable": true,
       "examples": [
         {

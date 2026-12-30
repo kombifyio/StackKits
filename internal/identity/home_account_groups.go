@@ -107,10 +107,15 @@ func RefreshHomeAccountGroups(ctx context.Context, root string, now time.Time) e
 
 // keepHomeAccountGroupsCurrent refreshes the projection every minute, and
 // within seconds of a person's first enrolled device: that person opens an app
-// next, and an account the projection does not know yet is refused.
+// next, and an account the projection does not know yet is refused. The same
+// pass ends the Pocket ID sessions a removed device may hold.
 func keepHomeAccountGroupsCurrent(ctx context.Context, root string) {
 	for {
 		refresh, cancel := context.WithTimeout(ctx, 30*time.Second)
+		ended := endLostHomeSignIns(refresh, root)
+		if ended != nil {
+			slog.Warn("Pocket ID sessions of the people whose device was removed were not ended; retrying", "error", ended)
+		}
 		if err := RefreshHomeAccountGroups(refresh, root, time.Now()); err != nil {
 			slog.Warn("household groups were not refreshed; grouped routes away fail closed once the projection is an hour old", "error", err)
 		}
@@ -121,7 +126,7 @@ func keepHomeAccountGroupsCurrent(ctx context.Context, root string) {
 				return
 			case <-time.After(homeAccountGroupsNewCheck):
 			}
-			if homeAccountGroupsMissing(root) {
+			if homeAccountGroupsMissing(root) || ended == nil && homeSignInsToEnd(root) {
 				break
 			}
 		}

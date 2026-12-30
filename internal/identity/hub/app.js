@@ -129,14 +129,25 @@ async function deviceRequest(method, path, body, signal, expected) {
   if (expected) checkServiceDevice(await stored('credential'), expected);
   return result;
 }
+// A credential lives a day and is renewed once half of it is over.
+const renewBefore = 12 * 60 * 60 * 1000;
+
 async function currentCredential() {
   const credential = await stored('credential');
   if (!credential) throw new Error(copy.notConnected);
-  if (Date.parse(credential.expiresAt) - homeNow() < 5 * 60 * 1000) return renew();
-  return credential;
+  const left = Date.parse(credential.expiresAt) - homeNow();
+  if (left >= renewBefore) return credential;
+  // With hours left the old one still opens everything while the server cannot
+  // be asked; a refusal of the server itself counts.
+  try {
+    return await renew();
+  } catch (error) {
+    if (left > 5 * 60 * 1000 && (error instanceof TypeError || error.status >= 500)) return credential;
+    throw error;
+  }
 }
 
-// renew asks for a new one-hour credential with a DPoP proof; after 24 hours
+// renew asks for a new one-day credential with a DPoP proof; after 30 days
 // without a passkey sign-in the server asks for one first.
 async function renew(userVerification, jti) {
   const url = config.hubOrigin + paths.renew;
@@ -196,6 +207,8 @@ async function finishSignIn() {
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
     if (flow.then && flow.then.phoneApp) return requestPhoneApp(flow.then.phoneApp);
     if (flow.then && flow.then.vaultAdminLogin) return requestVaultAdminLogin();
+    if (flow.then && flow.then.revoke) return revokeDevice(flow.then.revoke);
+    if (flow.then && flow.then.undo) return undoNotice(flow.then.undo.id, flow.then.undo.deviceId);
     return status(copy.passkeyConfirmed);
   }
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
@@ -403,7 +416,7 @@ async function openWaitingService() {
 // the Gate exchanges it for a session of this browser on that host.
 // The browser carries the part behind # through the Gate's redirects, never the
 // Gate itself, so the Hub hands it on: it names the page inside the service.
-async function launchInto(target, state, page = '') {
+async function launchInto(target, state, page = '', passkey = false) {
   if (!/^#\/[^\s]*$/.test(page)) page = '';
   const url = new URL(target);
   if (url.protocol !== 'https:' || url.port !== '') {
@@ -429,6 +442,8 @@ async function launchInto(target, state, page = '') {
     return;
   }
   afterVerification = { launch: { target, state, page } };
+  // The vault and the administration want a passkey of the last day.
+  if (passkey) return verifyUser();
   const credential = await currentCredential();
   const launchURL = 'https://' + url.host + '/.well-known/stackkit/launch';
   const pair = await deviceKey();
@@ -686,8 +701,24 @@ async function revokeDevice(id) {
   try {
     await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(id) + '/revoke', {});
   } catch (error) {
+    if (error.reason === 'user_verification_required') {
+      afterVerification = { revoke: id };
+      return verifyUser();
+    }
     if (!error.stepUp) throw error;
     await stepUpFor('revoke', id, error.stepUp);
+  }
+}
+async function undoNotice(id, deviceId) {
+  try {
+    await deviceRequest('POST', paths.notices + '/' + encodeURIComponent(id) + '/undo', {});
+  } catch (error) {
+    if (error.reason === 'user_verification_required') {
+      afterVerification = { undo: { id, deviceId } };
+      return verifyUser();
+    }
+    if (error.reason !== 'step_up_required') throw error;
+    await revokeDevice(deviceId);
   }
 }
 // An Owner approval: a console action that changes identity custody waits
@@ -2230,8 +2261,7 @@ async function render() {
   for (const entry of news) { entry.dir = 'auto'; entry.lang = messages[language] ? language : 'en'; }
   $('#notices').replaceChildren(...news, ...(notices ?? []).filter((n) => n.state === 'open' && !(n.kind === 'enrolled-by-passkey' && n.deviceId === self)).map((notice) => item(
     [({ 'enrollment-pending': copy.noticePending, 'enrolled-by-passkey': copy.noticePasskey }[notice.kind] || copy.noticeHome) + ' ', own(notice.deviceName)],
-    [[copy.undo, () => deviceRequest('POST', paths.notices + '/' + encodeURIComponent(notice.id) + '/undo', {})
-      .catch((error) => { if (error.reason !== 'step_up_required') throw error; return revokeDevice(notice.deviceId); })]]
+    [[copy.undo, () => undoNotice(notice.id, notice.deviceId)]]
       .concat(notice.kind === 'enrollment-pending' && notice.deviceId !== self ? [[copy.confirm, () => confirmNotice(notice)]] : []),
   )));
   const passList = await deviceRequest('GET', paths.appPasses);
@@ -2322,7 +2352,7 @@ async function start() {
   if (location.hash === '#connect') return connectNow();
   if (location.pathname === '/device/launch') {
     const params = new URLSearchParams(location.search);
-    return launchInto(params.get('target') || '', params.get('state') || '', location.hash);
+    return launchInto(params.get('target') || '', params.get('state') || '', location.hash, params.get('passkey') === '1');
   }
   await render();
 }

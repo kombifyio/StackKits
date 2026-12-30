@@ -903,6 +903,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.65 (2026-12-30)
+
+### Added
+
+* **identity:** the device credential lives a day and renews by itself
+* **own-app:** no support notice, closed host ports and drift for own applications; Debian 12 fix
+* **identity:** a connected device opens the home for 30 days without another sign-in
+
+### Fixed
+
+* **homelab:** end the old system through systemd and keep address and sudo after a clean start
+
 ## 0.72.64 (2026-12-30)
 
 ### Added

@@ -130,24 +130,42 @@ func (err *StandaloneComposeDriftError) DriftCode() string {
 
 func (err *StandaloneComposeDriftError) DriftProjectRef() string { return err.projectRef }
 
+// DriftDetail names what differs, for a report that lists the workload itself.
+func (err *StandaloneComposeDriftError) DriftDetail() string {
+	if err.detail != "" {
+		return err.detail
+	}
+	return "its project files were changed"
+}
+
 // verifyPersisted requires the installed project files to be exactly the
 // authorized ones. The exact file an earlier release wrote for an own
 // application is replaced: it states the same workload, and the current file is
 // what makes it run.
 func (o *osStandaloneComposeWorkloadOperations) verifyPersisted(project standaloneComposeProject) error {
+	earlier, err := matchPersistedFiles(project)
+	if err != nil || !earlier {
+		return err
+	}
+	return o.persistFiles(project, map[string][]byte{"compose.yaml": project.compose})
+}
+
+// matchPersistedFiles compares the installed project files with the authorized
+// ones and changes nothing. earlier reports the file of an earlier release.
+func matchPersistedFiles(project standaloneComposeProject) (earlier bool, _ error) {
 	files := standaloneComposeProjectFiles(project)
 	err := verifyPersistedFiles(project, files)
 	var drift *StandaloneComposeDriftError
 	if project.earlierCompose == nil || !errors.As(err, &drift) {
-		return err
+		return false, err
 	}
-	for _, earlier := range project.earlierCompose {
-		files["compose.yaml"] = earlier
+	for _, compose := range project.earlierCompose {
+		files["compose.yaml"] = compose
 		if verifyPersistedFiles(project, files) == nil {
-			return o.persistFiles(project, map[string][]byte{"compose.yaml": project.compose})
+			return true, nil
 		}
 	}
-	return err
+	return false, err
 }
 
 func verifyPersistedFiles(project standaloneComposeProject, files map[string][]byte) error {

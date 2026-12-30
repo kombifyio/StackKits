@@ -67,6 +67,8 @@ type HomeBrowserSession struct {
 	Home      bool
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// UserVerifiedAt is when the person last confirmed with a passkey.
+	UserVerifiedAt time.Time
 }
 
 type homeBrowserSessionClaims struct {
@@ -78,6 +80,9 @@ type homeBrowserSessionClaims struct {
 	Home     bool   `json:"home"`
 	IssuedAt int64  `json:"iat"`
 	Expires  int64  `json:"exp"`
+	// UserVerified is the last passkey the launch knew of. A session of an
+	// earlier release carries none; its launch had one of the day before.
+	UserVerified int64 `json:"uv,omitempty"`
 	// DBSC marks the short-lived cookie of a device-bound session, which the
 	// browser renews with its own key (home_dbsc.go).
 	DBSC bool `json:"dbsc,omitempty"`
@@ -138,12 +143,13 @@ func IssueHomeBrowserSession(root string, caller HomeAuthentication, host string
 		lifetime = HomeBrowserSessionHome
 	}
 	claims := homeBrowserSessionClaims{Version: 1, ID: id, Host: host, Account: caller.Subject, Device: caller.Device, Home: home,
-		IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix()}
+		IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix(), UserVerified: caller.UserVerifiedAt.Unix()}
 	value, err := signHomeBrowserSession(root, claims)
 	if err != nil {
 		return "", HomeBrowserSession{}, err
 	}
-	return value, HomeBrowserSession{ID: id, Account: caller.Subject, Device: caller.Device, Host: host, Home: home, IssuedAt: now, ExpiresAt: now.Add(lifetime)}, nil
+	return value, HomeBrowserSession{ID: id, Account: caller.Subject, Device: caller.Device, Host: host, Home: home, IssuedAt: now,
+		ExpiresAt: now.Add(lifetime), UserVerifiedAt: caller.UserVerifiedAt}, nil
 }
 
 // VerifyHomeBrowserSession admits a session value only for the host it was
@@ -168,7 +174,16 @@ func (v *HomeVerifier) VerifyHomeBrowserSession(value, host string, remote bool)
 	if !v.activeDevice(claims.Device, claims.Account, now) || !checkHomeDBSCSession(v.root, claims, now) {
 		return deny()
 	}
-	return HomeBrowserSession{ID: claims.ID, Account: claims.Account, Device: claims.Device, Host: claims.Host, Home: claims.Home, IssuedAt: issued, ExpiresAt: expires}, nil
+	verified := issued
+	if claims.UserVerified != 0 {
+		verified = time.Unix(claims.UserVerified, 0).UTC()
+	}
+	// A passkey shown since then, for another page, counts for this one too.
+	if later := v.userVerifiedAt(claims.Device); later.After(verified) {
+		verified = later
+	}
+	return HomeBrowserSession{ID: claims.ID, Account: claims.Account, Device: claims.Device, Host: claims.Host, Home: claims.Home,
+		IssuedAt: issued, ExpiresAt: expires, UserVerifiedAt: verified}, nil
 }
 
 // parseHomeBrowserSessionClaims checks the session MAC and shape of a cookie
@@ -213,12 +228,12 @@ func signHomeBrowserSession(root string, claims homeBrowserSessionClaims) (strin
 func (v *HomeVerifier) activeDevice(id, account string, now time.Time) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.refreshLocked(now, now.Sub(v.attempted) >= homeRevocationRefresh)
+	v.refreshLocked(now, now.Sub(v.attempted).Abs() >= homeRevocationRefresh)
 	if v.snapshot == nil {
 		return false
 	}
 	if v.snapshot.joined {
-		return v.snapshot.joinedActive(id, account)
+		return v.snapshot.joinedAdmits(id, account, now)
 	}
 	device, ok := v.snapshot.devices[id]
 	return ok && device.Active(now) && device.AccountSubject == account

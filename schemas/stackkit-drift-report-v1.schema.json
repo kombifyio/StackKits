@@ -44,6 +44,29 @@
         }
       }
     },
+    "ownApplications": {
+      "description": "Own applications of this node compared with their signed record, by name; absent without one and in the report of a reconcile. They are no part of the applied plan and no reconcile repairs them, so hasDrift and status leave them out.",
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "status": {
+            "description": "unknown: the state could not be read (runtime-status-unavailable) or the last operation did not finish (operation-pending).",
+            "enum": ["in-sync", "drifted", "unknown"]
+          },
+          "code": {
+            "description": "What differs: a standalone-compose-* code as for a catalogue application, own-application-network-changed, own-application-host-protection-missing, or own-application-running for one that runs although it was stopped.",
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "stackId": {
       "description": "StackKit stack ID of the plan (terramate target only).",
       "type": "string",

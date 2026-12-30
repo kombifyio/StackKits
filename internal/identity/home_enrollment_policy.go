@@ -171,7 +171,7 @@ func cloudHomeEnrollmentContract(authoritySiteRef string) homeDeviceEnrollmentCo
 	c.Lifetimes.RegistryEntryUnusedSeconds = int(HomeDeviceRegistryEntryUnused / time.Second)
 	c.Lifetimes.DeviceLifetimeSeconds = int(HomeDeviceCredentialLifetime / time.Second)
 	c.Lifetimes.DPoPProofSeconds = int(HomeDeviceProofWindow / time.Second)
-	c.Lifetimes.UserVerificationSeconds = int(HomeDeviceUserVerificationInterval / time.Second)
+	c.Lifetimes.UserVerificationSeconds = int(HomePrivilegedVerificationAge / time.Second)
 	return c
 }
 
@@ -232,7 +232,8 @@ func admissibleHomeEnrollmentContract(c homeDeviceEnrollmentContract) bool {
 		return false
 	}
 	return c.Lifetimes.RegistryEntryUnusedSeconds == int(HomeDeviceRegistryEntryUnused/time.Second) &&
-		c.Lifetimes.DeviceLifetimeSeconds == int(HomeDeviceCredentialLifetime/time.Second) &&
+		(c.Lifetimes.DeviceLifetimeSeconds == int(HomeDeviceCredentialLifetime/time.Second) ||
+			c.Lifetimes.DeviceLifetimeSeconds == int(homeDeviceCredentialEarlierLifetime/time.Second)) &&
 		c.Lifetimes.DPoPProofSeconds == int(HomeDeviceProofWindow/time.Second) &&
-		c.Lifetimes.UserVerificationSeconds == int(HomeDeviceUserVerificationInterval/time.Second)
+		c.Lifetimes.UserVerificationSeconds == int(HomePrivilegedVerificationAge/time.Second)
 }

@@ -256,6 +256,17 @@ func (v *HomeVerifier) CustodyFrom(id string) time.Time {
 	return v.snapshot.devices[id].custodyFrom(v.now().UTC())
 }
 
+// userVerifiedAt is when the person last confirmed with a passkey on this
+// device, as far as this server knows; zero on a joined one.
+func (v *HomeVerifier) userVerifiedAt(id string) time.Time {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.snapshot == nil || v.snapshot.joined {
+		return time.Time{}
+	}
+	return v.snapshot.devices[id].LastUserVerifiedAt.UTC()
+}
+
 // homeApprovableFrom returns when the acting device may approve, zero for now.
 func homeApprovableFrom(root string, actor HomeActor, now time.Time) (time.Time, error) {
 	registry, err := loadHomeDeviceRegistry(root)

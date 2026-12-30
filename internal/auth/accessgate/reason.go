@@ -61,6 +61,7 @@ const (
 	ReasonAuthMethodRefused          Reason = "auth_method_refused"
 	ReasonGroupDenied                Reason = "group_denied"
 	ReasonDeviceWaits                Reason = "device_in_undo_window"
+	ReasonPasskeyRequired            Reason = "passkey_required"
 	ReasonGroupMembershipUnverified  Reason = "group_membership_unverified"
 	ReasonBrowserSessionsUnavailable Reason = "browser_sessions_unavailable"
 	ReasonLaunchMalformed            Reason = "launch_malformed"
@@ -124,6 +125,7 @@ var (
 		ReasonAuthMethodRefused,
 		ReasonGroupDenied,
 		ReasonDeviceWaits,
+		ReasonPasskeyRequired,
 		ReasonGroupMembershipUnverified,
 		ReasonBrowserSessionsUnavailable,
 		ReasonLaunchMalformed,

@@ -24,7 +24,9 @@ var (
 	uptimePath          = "/proc/uptime"
 	trustedOwner uint32 = 0
 	trustRoot           = "/"
-	runSystem    Runner = Run
+	// systemdRunning exists on a host that systemd booted.
+	systemdRunning        = "/run/systemd/system"
+	runSystem      Runner = Run
 )
 
 // RestoreTimeout bounds one restore attempt. It leaves margin over the

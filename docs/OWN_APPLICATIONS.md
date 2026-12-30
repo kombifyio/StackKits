@@ -18,6 +18,14 @@ An existing single container that StackKits did not install can be rebuilt into
 this lifecycle as `homelab.own-application/v4` ("Stack it"); see
 [Stack an existing container (v4)](#stack-an-existing-container-v4).
 
+**No support and no guarantee.** An own application, created or taken over with
+Stack it, is not part of what kombify offers. kombify sets it up as described
+here, but gives no support for the application itself and does not promise that
+it runs, stays compatible with a later version or is free of defects. Help comes
+from the project that makes it. Applications from the use case catalog are not
+affected. Homelab says so before the creation, before Stack it and on the page
+of the application.
+
 The desired document belongs to Homelab. The versioned contract is
 [`homelab.own-application/v1`](../schemas/homelab-own-application-v1.schema.json).
 StackKits admits it into the same application descriptor, Compose renderer and
@@ -139,7 +147,7 @@ value a person signs in with. The owner reads it on the node with
 
 [`homelab.own-application/v2`](../schemas/homelab-own-application-v2.schema.json)
 adds the field `"outboundInternet": true`. Omitted or `false` keeps the
-v1 internal bridge and makes no host firewall changes, unless the document names
+v1 internal bridge, whose only host rules close the host to it, unless the document names
 an `egressAllowlist` or a [`localBuild`](#images-built-on-the-node-v2). V1 refuses this field,
 including `false` and `null`; an older StackKits reader refuses the v2 version.
 There is no screen or separate CLI flag. Use the v2 desired document with the
@@ -1017,8 +1025,41 @@ a stable `reasonCode` (`invalid_request`, `decision_receipt_refused`,
 `backup_coverage_missing`, `image_import_failed` (the image could not be
 fetched or loaded), `image_unsupported` (it keeps data the document does not
 name, carries router labels, declares a configuration above 4 MiB or no size of
-a layer), `disk_insufficient` (it does not fit on the disk), `operation_pending`, `action_refused` or an
+a layer), `disk_insufficient` (it does not fit on the disk),
+`host_protection_unavailable` (the ports of the host cannot be closed to the
+application, for example without nftables), `operation_pending`, `action_refused` or an
 `advanced_capability_*` denial) and the message in `reason`.
+
+### When a container was changed by hand
+
+`stackkit drift detect` compares every own application with its signed record
+and names the ones that differ:
+
+```text
+Drift: detected in own applications
+Own applications:
+  hello: drifted (standalone-compose-health-changed): components app are stopped, failed or unhealthy
+  notes: in-sync
+```
+
+| Code | What differs |
+| --- | --- |
+| `standalone-compose-health-changed` | a container is stopped, paused or unhealthy |
+| `standalone-compose-service-set-changed` | a container is gone, or one was added to the project |
+| `standalone-compose-image-changed` | a container runs another image |
+| `standalone-compose-route-changed` | the router labels of its web address, its sign-in included |
+| `standalone-compose-runtime-changed` | the files StackKits wrote for it |
+| `own-application-network-changed` | a container is on another network too, or the private network was made anew with other settings |
+| `own-application-host-protection-missing` | the rules that close the ports of this server to it |
+| `own-application-running` | it runs although it was stopped |
+
+An application whose state cannot be read, or whose last operation did not
+finish, is `unknown`. Detection changes nothing, and `stackkit drift reconcile`
+does not touch own applications. `--action restart` brings a stopped or removed
+container back; remove a container that was changed by hand first, and the
+restart makes it anew. Missing host rules come back with the next `stackkit
+apply` or a restart. What a running program changes inside its container or its
+data is not compared.
 
 ### Tag update
 
@@ -1143,7 +1184,8 @@ The result (`stackkit.own-application-update/v1`) carries `outcome`
 `stop_failed`, `data_restore_failed`, `image_rollback_failed`,
 `rollback_verify_failed`, `checkpoint_unrestored`,
 `checkpoint_space_insufficient`, `disk_insufficient`,
-`image_import_failed`, `image_unsupported`, or a reason code of the call's admission),
+`image_import_failed`, `image_unsupported`, `host_protection_unavailable`, or a
+reason code of the call's admission),
 `allowMajor`, the prior and target image and version, `checkpoint`
 (`operationId`, `volumes`, `state`, `retainedBytes`, `restoreCommand`,
 `discardCommand`) and the inner update and rollback results; a discard answers
@@ -1202,6 +1244,28 @@ filesystems are allowed for mainstream images, with no v1 knob for this policy.
 Each v1 or outbound-disabled application without published ports joins one internal bridge. Only the existing LAN/remote ingress routers join it in
 addition; the application never joins the shared core/catalog network, another
 own application's network or an egress bridge. It cannot reach core services, catalog applications or other own applications **directly**. It can reach the router on its web ports like an anonymous client on the home network: applications published there without sign-in protection are reachable through the router. Protected routes still require their normal sign-in/device proof. V1 provides no outbound Internet access. Router administrative diagnostics are handled by the separate core-hardening change; network isolation alone does not hide a router endpoint. Stop detaches both routers; removal also deletes the empty application network. Core recreation restores attachments only for running applications. Stop/remove verify the private on-disk recipe against its authorized rendering (or the exact scrubbed recipe from an interrupted remove) before touching containers.
+
+The host has an address on that internal bridge, and the general host firewall
+trusts container bridges. StackKits therefore closes the host to every such
+application: one owned nftables table (`stackkit_own_<16 hex identity>`) drops
+each new connection from its bridge to any address of the host, so that ssh, a
+database or any other program listening there stays out of reach. The containers
+of the application, their name resolution, the routers and the readiness check
+are not affected. The rules are in place before the first container starts. A
+start, a restart, an update or a create on a host without a working nftables is
+refused with `host_protection_unavailable` before anything changes.
+`stackkit-own-restore-<16 hex identity>.service` loads the same rules before
+every start of Docker and after a start of `nftables.service`; removal deletes
+table and unit. Reloading or stopping `nftables.service` clears every rule of the
+host; an addition to that service (`nftables.service.d/<table>.conf`) loads the
+ones of the application again. The rules of Docker are gone as well then: restart
+Docker afterwards. After any other `nft flush ruleset`, `stackkit drift detect`
+names the application until Docker starts again or `stackkit apply` runs. An application installed by an earlier release gets the rules
+with the next `stackkit apply` of the homelab, without a restart; if they cannot
+be set there, the application keeps running and the command names it. An
+application cannot be allowed to reach a program on the host itself; an
+`egressAllowlist` names other machines of the home.
+
 Named volumes and writable image layers have **no disk quota**: a created
 application can fill the node's disk with what it writes. Only a trial is watched and stopped. Logs have their existing rotation bounds. Use trusted
 images and monitor free disk space; volume backup is not a disk bound.

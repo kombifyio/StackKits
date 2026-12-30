@@ -745,7 +745,9 @@ func (s *homeDeviceSnapshot) takeAge(prior *homeDeviceSnapshot, now time.Time) b
 		s.aged = s.note.age()
 	}
 	if prior != nil && prior.joined && prior.issuer.keyID == s.issuer.keyID {
-		if s.stateAt.Before(prior.stateAt) {
+		// A held state from the future was signed before the clocks were set
+		// back; it is no measure for a newer one (acceptHomeJoinedState).
+		if s.stateAt.Before(prior.stateAt) && !prior.stateAt.After(now.Add(HomeClockLeeway)) {
 			prior.takeNote(s.note)
 			return false
 		}

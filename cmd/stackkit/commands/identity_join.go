@@ -470,8 +470,8 @@ func newIdentityJoinRemoveCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove <server-ref>",
 		Short: "At the Authority: end a joined server's trust and its sign-in clients",
-		Long: "Refuse the server's verification-state reads at once: it opens no new browser session, and every " +
-			"credential it still accepts expires within the one hour credential lifetime. The sign-in clients of the " +
+		Long: "Refuse the server's verification-state reads at once: it opens no new browser session, and " +
+			"one hour after the last state it verified it accepts no device credential any more. The sign-in clients of the " +
 			"server and of its applications are deleted in the Authority's Pocket ID, so nobody signs in there again. " +
 			"If Pocket ID does not confirm that, the command fails and the server stays removed; run it again to finish.",
 		SilenceUsage: true, SilenceErrors: true, Args: cobra.ExactArgs(1),

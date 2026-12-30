@@ -75,7 +75,7 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"devices": visible})
 	}))
-	mux.Handle("POST "+HomeDevicesPath+"/{id}"+homeDeviceRevokeSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
+	mux.Handle("POST "+HomeDevicesPath+"/{id}"+homeDeviceRevokeSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, caller HomeAuthentication, actor HomeActor) {
 		var body struct {
 			Challenge string `json:"challenge"`
 			StepUp    string `json:"stepUp"`
@@ -95,6 +95,11 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 				return
 			}
 			actor.SteppedUp = true
+		}
+		// A device signs itself out at any time; another one needs a passkey of the last day.
+		if device != actor.Device && !actor.SteppedUp && !caller.RecentlyVerified(now) {
+			denyHomeIdentity(w, http.StatusUnauthorized, "user_verification_required", false)
+			return
 		}
 		revocation, err := RevokeHomeDevice(root, device, actor, now)
 		if action, actionErr := homeRevocationStepUp(device); errors.Is(err, ErrHomeStepUpDenied) && actionErr == nil {
@@ -118,9 +123,13 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
-	mux.Handle("POST "+HomeNoticesPath+"/{id}"+homeNoticeUndoSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
+	mux.Handle("POST "+HomeNoticesPath+"/{id}"+homeNoticeUndoSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, caller HomeAuthentication, actor HomeActor) {
 		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &struct{}{}, true) {
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
+			return
+		}
+		if !caller.RecentlyVerified(time.Now()) {
+			denyHomeIdentity(w, http.StatusUnauthorized, "user_verification_required", false)
 			return
 		}
 		revocation, err := UndoHomeEnrollment(root, r.PathValue("id"), actor, time.Now())

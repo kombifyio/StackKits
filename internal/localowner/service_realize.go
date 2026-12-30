@@ -95,8 +95,8 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 		}
 		binding, err := s.Verify(ctx)
 		if err == nil {
-			if err := client.DisableOwnAccountEdit(ctx); err != nil {
-				return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
+			if err := client.ApplyHouseholdPolicy(ctx); err != nil {
+				return Result{}, errors.New("localowner: PocketID household policy update failed")
 			}
 			s.recordConfirmedOwnerEmail(ctx, client, owner, binding.PocketIDSubject)
 		}
@@ -211,8 +211,8 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := client.DisableOwnAccountEdit(ctx); err != nil {
-		return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
+	if err := client.ApplyHouseholdPolicy(ctx); err != nil {
+		return Result{}, errors.New("localowner: PocketID household policy update failed")
 	}
 	if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 		return Result{}, err
@@ -247,8 +247,8 @@ func (s *Service) realizeBoundOwner(
 	if err := seedHouseholdOpenGroupForExistingMembers(ctx, client); err != nil {
 		return Result{}, err
 	}
-	if err := client.DisableOwnAccountEdit(ctx); err != nil {
-		return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
+	if err := client.ApplyHouseholdPolicy(ctx); err != nil {
+		return Result{}, errors.New("localowner: PocketID household policy update failed")
 	}
 	if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 		return Result{}, err

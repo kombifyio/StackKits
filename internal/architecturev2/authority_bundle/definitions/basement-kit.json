@@ -123,7 +123,7 @@
         ],
         "homeAttestation": "authority-lan-listener",
         "lifetimes": {
-          "deviceLifetimeSeconds": 3600,
+          "deviceLifetimeSeconds": 86400,
           "dpopProofSeconds": 30,
           "registryEntryUnusedSeconds": 15552000,
           "userVerificationSeconds": 86400

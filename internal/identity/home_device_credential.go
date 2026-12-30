@@ -22,7 +22,9 @@ import (
 
 // The device credential of the homelab identity target (§6.1, §12): the
 // client generates the device key, the Authority signs a key-bound credential
-// that lives one hour, and the client renews it with a DPoP proof (RFC 9449).
+// that lives one day, and the client renews it silently with a DPoP proof (RFC
+// 9449) once half of it is over. A revocation does not wait for its end: every
+// request is checked against the revoked devices and accounts.
 // Every request carries the credential and a fresh proof; the server running
 // the service verifies both. There is no X.509 device certificate.
 const (
@@ -32,11 +34,20 @@ const (
 	HomeDeviceProofType = "dpop+jwt"
 
 	// The lifetimes of #HomelabIdentityLifetimesV1; none is a caller choice.
-	HomeDeviceCredentialLifetime       = time.Hour
-	HomeDeviceProofWindow              = 30 * time.Second
-	HomeDeviceUserVerificationInterval = 24 * time.Hour
-	HomeDeviceRegistryEntryUnused      = 180 * 24 * time.Hour
-	HomeRevocationTarget               = 60 * time.Second
+	HomeDeviceCredentialLifetime = 24 * time.Hour
+	// homeDeviceCredentialEarlierLifetime is the lifetime earlier releases signed;
+	// such a credential stays good to its own, shorter end.
+	homeDeviceCredentialEarlierLifetime = time.Hour
+	HomeDeviceProofWindow               = 30 * time.Second
+	// HomeDeviceUserVerificationInterval is how long an enrolled device opens
+	// the household's applications without asking for the passkey again
+	// (D-2026-12-10-03).
+	HomeDeviceUserVerificationInterval = 30 * 24 * time.Hour
+	// HomePrivilegedVerificationAge is how old the last passkey may be for what
+	// administers the homelab or holds its secrets, on every device.
+	HomePrivilegedVerificationAge = 24 * time.Hour
+	HomeDeviceRegistryEntryUnused = 180 * 24 * time.Hour
+	HomeRevocationTarget          = 60 * time.Second
 	// HomeUserVerificationFreshness bounds the age of the passkey assertion a
 	// renewal presents, as for an Owner step-up.
 	HomeUserVerificationFreshness = 60 * time.Second
@@ -54,7 +65,7 @@ var (
 	// proof, renewal or enrollment, so a refusal reveals no reason.
 	ErrHomeAccessDenied = errors.New("identity: a current device credential and request-bound proof are required")
 	// ErrHomeUserVerificationRequired means the renewal was otherwise valid
-	// but the last user verification is older than 24 hours: the client signs
+	// but the last user verification is older than 30 days: the client signs
 	// the person in with a passkey through HomeDeviceClientID and renews again
 	// with the ID token and a new proof.
 	ErrHomeUserVerificationRequired = errors.New("identity: renewal needs a passkey user verification")
@@ -183,7 +194,7 @@ func loadHomeDeviceIssuer(root string) (homeDeviceIssuer, error) {
 	}, nil
 }
 
-// mint signs a one-hour credential for an active registry entry. The device
+// mint signs a one-day credential for an active registry entry. The device
 // ID is the key thumbprint, so subject and confirmation are the same value.
 func (i homeDeviceIssuer) mint(device HomeDevice, now time.Time) (HomeDeviceCredential, error) {
 	now = now.UTC().Truncate(time.Second)
@@ -214,7 +225,7 @@ func (i homeDeviceIssuer) mint(device HomeDevice, now time.Time) (HomeDeviceCred
 
 // verify checks one device credential against this issuer: EdDSA only, the
 // issuer's key ID, the credential type, issuer, audience, the key binding and
-// the one-hour lifetime with clock leeway. It does not consult revocation.
+// the one-day lifetime with clock leeway. It does not consult revocation.
 func (i homeDeviceIssuerPublic) verify(raw string, now time.Time) (homeDeviceCredentialClaims, error) {
 	var claims homeDeviceCredentialClaims
 	if len(raw) == 0 || len(raw) > homeDeviceMaxTokenBytes || strings.Count(raw, ".") != 2 || len(i.key) != ed25519.PublicKeySize {
@@ -241,7 +252,7 @@ func (i homeDeviceIssuerPublic) verify(raw string, now time.Time) (homeDeviceCre
 	}
 	issued, expires := claims.IssuedAt.Time(), claims.Expiry.Time()
 	if !claims.NotBefore.Time().Equal(issued) || issued.After(now.Add(HomeClockLeeway)) || !now.Before(expires.Add(HomeClockLeeway)) ||
-		expires.Sub(issued) != HomeDeviceCredentialLifetime {
+		expires.Sub(issued) != HomeDeviceCredentialLifetime && expires.Sub(issued) != homeDeviceCredentialEarlierLifetime {
 		return claims, ErrHomeAccessDenied
 	}
 	return claims, nil

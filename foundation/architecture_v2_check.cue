@@ -82,7 +82,7 @@ _assertDevicePossession:      true & _deviceEnrollmentCheck.requirePossessionPro
 _assertDeviceHomeAttestation: "authority-lan-listener" & _deviceEnrollmentCheck.homeAttestation
 _assertDeviceAtHomeUndo:      86400 & _deviceEnrollmentCheck.atHome.undoWindowSeconds
 _assertDeviceAwayConfirmers: ["own-enrolled-device", "owner"] & _deviceEnrollmentCheck.away.confirmers
-_assertDeviceLifetime: 3600 & _deviceEnrollmentCheck.lifetimes.deviceLifetimeSeconds
+_assertDeviceLifetime: 86400 & _deviceEnrollmentCheck.lifetimes.deviceLifetimeSeconds
 
 _identityOriginKombifyMeCheck: #IdentityOriginV1 & {name: "smith.kombify.me"}
 _assertIdentityOriginKombifyMe: {host: "id.smith.kombify.me", source: "kombify-me", certificates: "publicly-trusted"} & {

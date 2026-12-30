@@ -518,10 +518,16 @@ import (
 	// A device registry entry expires after 180 days without use.
 	registryEntryUnusedSeconds: 15552000
 	// The key-bound device credential (stackkit-device-credential+jwt).
-	deviceLifetimeSeconds: 3600
+	// It lives one day and the device renews it silently; a revocation ends it
+	// at once. 3600 is what earlier releases recorded.
+	deviceLifetimeSeconds: *86400 | 3600
 	dpopProofSeconds:      30
-	// After 24 h without user verification, renewal needs a passkey assertion.
+	// What administers the homelab or holds its secrets needs a passkey
+	// assertion at most 24 h old.
 	userVerificationSeconds:   86400
+	// Everything else of the household opens for 30 days without asking again;
+	// then renewal needs a passkey assertion.
+	quietDeviceSeconds:        2592000
 	browserSessionAwaySeconds: 3600
 	browserSessionHomeSeconds: 14400
 	launchProofSeconds:        60
@@ -593,7 +599,8 @@ import (
 // #PartitionPolicy also states what a server does while it cannot reach the
 // Authority (homelab identity target §4): credentials and sessions already
 // issued stay valid to their lifetime against the last-known revocation
-// state; new sign-ins, enrollments and renewals fail closed.
+// state, on a joined server for at most one hour after that state; new
+// sign-ins, enrollments and renewals fail closed.
 #PartitionPolicy: {
 	onCloudLoss:                     "local-continues" | "fail-closed" | "not-applicable"
 	onLinkLoss:                      "local-continues" | "cloud-continues" | "fail-closed" | "not-applicable"

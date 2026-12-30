@@ -244,8 +244,9 @@ curl -fsSL "<KOMBI_SERVER>/install.sh" | KOMBI_SERVER="<KOMBI_SERVER>" KOMBI_TOK
    too little memory to hold the image it downloads each block again to write it
    and checks it again.
 5. The machine restarts with the same host name, time zone, network settings and
-   administrator logins with their SSH keys and passwords. Its SSH host key is new.
-   A router that assigns the address recognises the network card by its MAC.
+   administrator logins with their SSH keys, passwords and passwordless sudo. Its
+   SSH host key is new. If a router assigns the address, the new system asks for
+   the one the machine had; the router can still give it another.
 
 Everything else on that disk is lost. From the start of the erase to the restart
 the machine must keep its power and network; an interruption there leaves it

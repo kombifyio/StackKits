@@ -86,7 +86,9 @@ func validHomelabDeviceEnrollment(policy homelabDeviceEnrollment) bool {
 		!slices.Equal(policy.Revocation.Ends, []string{"sessions", "app-passes", "app-oidc-sessions", "vpn-peers"}) {
 		return false
 	}
-	return policy.Lifetimes.RegistryEntryUnusedSeconds == 15552000 && policy.Lifetimes.DeviceLifetimeSeconds == 3600 &&
+	// 3600 is recorded by earlier releases.
+	return policy.Lifetimes.RegistryEntryUnusedSeconds == 15552000 &&
+		(policy.Lifetimes.DeviceLifetimeSeconds == 86400 || policy.Lifetimes.DeviceLifetimeSeconds == 3600) &&
 		policy.Lifetimes.DPoPProofSeconds == 30 && policy.Lifetimes.UserVerificationSeconds == 86400
 }
 

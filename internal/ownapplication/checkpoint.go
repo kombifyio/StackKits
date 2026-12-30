@@ -343,6 +343,10 @@ func checkpointFree(bytes int64) int64 { return bytes + bytes/10 + 64<<20 }
 // preflightCheckpoint measures every volume of the running application and
 // the free space of the Docker volume filesystem before anything stops.
 func preflightCheckpoint(ctx context.Context, b contract.Bundle, helperImage string) (int64, error) {
+	// Neither the update nor its way back could start the application again.
+	if err := nativehost.AdmitHostProtection(ctx, b.Application); err != nil {
+		return 0, err
+	}
 	var total, free int64
 	for _, live := range applicationVolumes(b) {
 		_, bytes, available, err := measureVolume(ctx, helperImage, "checkpoint-"+b.Application.Name, nativehost.OwnAdoptionMount{Type: "volume", Source: live})

@@ -63,6 +63,39 @@ func classifyStandaloneComposeStatus(
 	statuses map[string]standaloneComposePS,
 	originServed bool,
 ) error {
+	if err := classifyStandaloneComposeComponents(project, statuses); err != nil {
+		return err
+	}
+	route := project.bundle.Route
+	entry := statuses[project.bundle.EntryComponent]
+	if route.ID != "" {
+		// An unsupported core owner is a plan fault, not runtime drift.
+		if _, err := standaloneComposeCoreNetwork(route.CoreModuleRef); err != nil {
+			return err
+		}
+		// Every Compose container carries labels and a network. A readback
+		// without them did not report the route, so it cannot prove a change.
+		// An unrouted workload needs no route evidence.
+		if strings.TrimSpace(entry.Labels) == "" || strings.TrimSpace(entry.Networks) == "" {
+			return errStandaloneComposeStatusUnavailable
+		}
+	}
+	if err := validateStandaloneComposeRouteReadback(entry, route, originServed); err != nil {
+		return standaloneComposeDrift(project, "standalone-compose-route-changed", fmt.Sprintf("entry component %q route readback differs", project.bundle.EntryComponent))
+	}
+	return nil
+}
+
+func standaloneComposeDrift(project standaloneComposeProject, code, detail string) error {
+	return &StandaloneComposeDriftError{
+		projectRef: project.name, code: code,
+		detail: boundedBasementCoreProcessDiagnostic([]byte(detail)),
+	}
+}
+
+// classifyStandaloneComposeComponents compares the containers of a workload
+// with its authorized components: their set, images and health.
+func classifyStandaloneComposeComponents(project standaloneComposeProject, statuses map[string]standaloneComposePS) error {
 	// Validate the full observation before comparing it. Rows without an
 	// image or state cannot prove a change.
 	for _, status := range statuses {
@@ -70,18 +103,12 @@ func classifyStandaloneComposeStatus(
 			return errStandaloneComposeStatusUnavailable
 		}
 	}
-	drift := func(code, detail string) error {
-		return &StandaloneComposeDriftError{
-			projectRef: project.name, code: code,
-			detail: boundedBasementCoreProcessDiagnostic([]byte(detail)),
-		}
-	}
 	components := project.bundle.Components
 	if missing := standaloneComposeMissingComponents(components, statuses); missing != "" {
-		return drift("standalone-compose-service-set-changed", "components "+missing+" have no container")
+		return standaloneComposeDrift(project, "standalone-compose-service-set-changed", "components "+missing+" have no container")
 	}
 	if len(statuses) != len(components) {
-		return drift("standalone-compose-service-set-changed", "the project runs services outside the authorized component graph")
+		return standaloneComposeDrift(project, "standalone-compose-service-set-changed", "the project runs services outside the authorized component graph")
 	}
 	var changedImages, changedHealth []string
 	unavailable := false
@@ -102,30 +129,13 @@ func classifyStandaloneComposeStatus(
 		}
 	}
 	if len(changedImages) != 0 {
-		return drift("standalone-compose-image-changed", "components "+strings.Join(changedImages, ", ")+" differ from their pinned images")
+		return standaloneComposeDrift(project, "standalone-compose-image-changed", "components "+strings.Join(changedImages, ", ")+" differ from their pinned images")
 	}
 	if len(changedHealth) != 0 {
-		return drift("standalone-compose-health-changed", "components "+strings.Join(changedHealth, ", ")+" are stopped, failed or unhealthy")
+		return standaloneComposeDrift(project, "standalone-compose-health-changed", "components "+strings.Join(changedHealth, ", ")+" are stopped, failed or unhealthy")
 	}
 	if unavailable {
 		return errStandaloneComposeStatusUnavailable
-	}
-	route := project.bundle.Route
-	entry := statuses[project.bundle.EntryComponent]
-	if route.ID != "" {
-		// An unsupported core owner is a plan fault, not runtime drift.
-		if _, err := standaloneComposeCoreNetwork(route.CoreModuleRef); err != nil {
-			return err
-		}
-		// Every Compose container carries labels and a network. A readback
-		// without them did not report the route, so it cannot prove a change.
-		// An unrouted workload needs no route evidence.
-		if strings.TrimSpace(entry.Labels) == "" || strings.TrimSpace(entry.Networks) == "" {
-			return errStandaloneComposeStatusUnavailable
-		}
-	}
-	if err := validateStandaloneComposeRouteReadback(entry, route, originServed); err != nil {
-		return drift("standalone-compose-route-changed", fmt.Sprintf("entry component %q route readback differs", project.bundle.EntryComponent))
 	}
 	return nil
 }

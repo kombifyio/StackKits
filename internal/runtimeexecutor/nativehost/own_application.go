@@ -632,6 +632,8 @@ func (r *OwnApplicationRuntime) Control(ctx context.Context, b ownapplication.Bu
 			if err = ownappfirewall.Remove(ctx, ownApplicationNetworkName(p.bundle.WorkloadRef, p.bundle.NodeRef)); err != nil {
 				return err
 			}
+		} else if err = ownappfirewall.ReleaseInternal(ctx, ownApplicationNetworkName(p.bundle.WorkloadRef, p.bundle.NodeRef)); err != nil {
+			return err
 		}
 		// Erase material from the owner-only runtime recipe as well as custody.
 		return r.ops.persist(p)

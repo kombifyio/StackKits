@@ -115,6 +115,11 @@ func (s *vpnPeerService) servePeer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	// A peer reaches the home network, so an old sign-in gives none.
+	if !auth.RecentlyVerified(now) {
+		writeVPNError(w, http.StatusUnauthorized, "user_verification_required", "Confirm with your passkey on this device, renew its credential and ask again.")
+		return
+	}
 	if !s.allow("issue", auth.Device, vpnIssueInterval, now) {
 		writeVPNError(w, http.StatusTooManyRequests, "rate_limited", "This device asked for a peer a moment ago; use the one it received.")
 		return
