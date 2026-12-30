@@ -7,22 +7,22 @@ import "github.com/kombifyio/stackkits/internal/advancedcapability"
 const OperationApplicationReleaseAutomatic = "application-release.update.automatic"
 
 func applicationReleaseUpdateEntry(operation string) Operation {
-	approval := "--owner-approve"
+	approval := []string{"--owner-approve"}
 	modes := Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability}
 	policy := "--accept-untested is required when the capability names an untested release."
 	automatic := operation == OperationApplicationReleaseAutomatic
 	if automatic {
-		approval = "--automatic"
+		approval = []string{"--automatic", "--accept-untested"}
 		modes = capabilityModes
-		policy = "Automatic dispatch requires a tested release in the installed track and a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action."
+		policy = "Automatic dispatch carries the choice the Owner made in Homelab: a stable release in the installed track, named by its exact digest under the untested release kind, with a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action."
 	}
 	return Operation{
 		Operation: operation, Status: StatusAvailable, SinceRelease: SincePending,
 		Summary: "Move the one application a catalog use case selects to a newer release of its entry image: stop it, retain and read back its data, record the release override in the desired intent, then generate, apply and live verify, rolling back to the prior release and data on failure. " +
 			"The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. " + policy,
 		Command: "stackkit use-cases upgrade",
-		Argv: []string{"use-cases", "upgrade", "{useCase}", "--to", "{releaseTag}", "--digest", "{imageDigest}",
-			"--capability", "{capabilityFile}", "--apply", approval, "--json"},
+		Argv: append(append([]string{"use-cases", "upgrade", "{useCase}", "--to", "{releaseTag}", "--digest", "{imageDigest}",
+			"--capability", "{capabilityFile}", "--apply"}, approval...), "--json"),
 		OptionalArgs: []OptionalArgs{},
 		Mutates:      true,
 		Requires: Requirements{

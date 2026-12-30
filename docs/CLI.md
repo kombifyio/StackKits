@@ -485,8 +485,7 @@ additional restrictions for Immich, Jellyfin and companion databases still
 apply. A successful upgrade keeps the new data. Returning to an earlier
 major afterwards requires the matching backup and release.
 
-- `--to <release>` names a release the catalog admits. Automatic updates
-  in Homelab additionally require a matching signed update qualification.
+- `--to <release>` names a release the catalog admits.
 - `--to <release> --digest sha256:<manifest digest> --accept-untested` names an
   untested stable upstream release of the same image inside the module's
   release track: the same major, and for a `patch` track the same minor. A
@@ -536,8 +535,11 @@ major afterwards requires the matching backup and release.
   standalone node refuses `--capability`. A multi-node intent changes through
   Advanced change sets.
 - Homelab can select `application-release.update.automatic` for a new,
-  tested release within the installed track. This entry supplies
-  `--automatic --apply`, the exact target digest and a capability file.
+  stable release within the installed track, once the Owner switched
+  automatic updates on there. This entry supplies
+  `--automatic --accept-untested --apply`, the exact target digest and a
+  capability file. The signed release kind is always `untested`: no kombify
+  check of the release is claimed or required.
   The signed scope must include both the UTC deadline and the expected
   installed platform manifest digest. The selected service must have explicit
   signed running intent. A plan default or a stopped dependency prevents
@@ -626,8 +628,7 @@ major afterwards requires the matching backup and release.
   intent. Only the owner can authorize a new start for the current plan.
   Never start a stopped service to clear an automatic update hold.
 
-  This mode rejects `--owner-approve`, `--accept-untested`, test faults,
-  checkpoint resumes and manual rollback or finalization. A manual update
+  This mode rejects `--owner-approve`, test faults, checkpoint resumes and manual rollback or finalization. A manual update
   requires its own approval and a capability without automatic policy fields.
   The catalog entry alone does not schedule an update or opt anyone in.
 - A StackKits release whose default release is at or above an override

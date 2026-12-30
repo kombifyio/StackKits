@@ -134,8 +134,8 @@ standalone node takes no capability.`,
 			case o.component != "" && o.automatic:
 				return errors.New("--component moves a database or cache and is never automatic")
 			case o.automatic && (o.to == "" || !o.apply || o.digest == "" || strings.TrimSpace(o.capability) == "" ||
-				o.ownerApprove || o.acceptUntested || o.operationID != ""):
-				return errors.New("--automatic requires a new tested --to update with --apply, --digest and --capability, without --owner-approve or --accept-untested")
+				!o.acceptUntested || o.ownerApprove || o.operationID != ""):
+				return errors.New("--automatic requires a new --to update with --apply, --digest, --accept-untested and --capability, without --owner-approve or --operation-id")
 			case o.component != "" && o.to == "":
 				return errors.New("--component belongs to <slug> --to")
 			case o.to == "" && (o.digest != "" || o.acceptUntested || o.capability != ""):
@@ -191,7 +191,7 @@ standalone node takes no capability.`,
 	cmd.Flags().StringVar(&o.expectedHash, "expected-spec-hash", "", "Require the current canonical spec hash")
 	cmd.Flags().StringVar(&o.capability, "capability", "", "Homelab application-release.update capability file; required on a Homelab-managed node")
 	cmd.Flags().BoolVar(&o.ownerApprove, "owner-approve", false, "Approve stopping the application while its data is copied")
-	cmd.Flags().BoolVar(&o.automatic, "automatic", false, "Apply a new tested in-track update with a signed Homelab deadline and installed manifest digest. Requires --apply, --digest and --capability. Excludes --owner-approve, --accept-untested and --operation-id")
+	cmd.Flags().BoolVar(&o.automatic, "automatic", false, "Apply a new in-track update the Owner switched on in Homelab, with a signed deadline and installed manifest digest. Requires --apply, --digest, --accept-untested and --capability. Excludes --owner-approve and --operation-id")
 	cmd.Flags().BoolVar(&o.json, "json", false, "Emit the release operation result as JSON")
 	return cmd
 }

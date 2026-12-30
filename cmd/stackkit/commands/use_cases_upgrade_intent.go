@@ -177,8 +177,10 @@ func admitApplicationReleaseIntent(workspace string, canonical []byte, plan gene
 	if err := json.Unmarshal(plan.Canonical(), &local); err != nil {
 		return nil, refuse(err)
 	}
+	// The kind names what Homelab signed, not what this catalog lists: a
+	// release accepted as untested stays one when a later catalog admits it.
 	kind := "tested"
-	if !target.Tested {
+	if o.acceptUntested || !target.Tested {
 		kind = "untested"
 	}
 	trust := trusted.TrustBundle()

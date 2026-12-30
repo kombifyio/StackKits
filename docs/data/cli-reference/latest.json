@@ -9675,7 +9675,7 @@
       "group": "reference",
       "usage": "stackkit identity join remove <server-ref> [flags]",
       "short": "At the Authority: end a joined server's trust and its sign-in clients",
-      "description": "Refuse the server's verification-state reads at once: it opens no new browser session, and every credential it still accepts expires within the one hour credential lifetime. The sign-in clients of the server and of its applications are deleted in the Authority's Pocket ID, so nobody signs in there again. If Pocket ID does not confirm that, the command fails and the server stays removed; run it again to finish.",
+      "description": "Refuse the server's verification-state reads at once: it opens no new browser session, and one hour after the last state it verified it accepts no device credential any more. The sign-in clients of the server and of its applications are deleted in the Authority's Pocket ID, so nobody signs in there again. If Pocket ID does not confirm that, the command fails and the server stays removed; run it again to finish.",
       "runnable": true,
       "examples": [],
       "flags": [],
@@ -15227,7 +15227,7 @@
         {
           "name": "automatic",
           "type": "bool",
-          "description": "Apply a new tested in-track update with a signed Homelab deadline and installed manifest digest. Requires --apply, --digest and --capability. Excludes --owner-approve, --accept-untested and --operation-id",
+          "description": "Apply a new in-track update the Owner switched on in Homelab, with a signed deadline and installed manifest digest. Requires --apply, --digest, --accept-untested and --capability. Excludes --owner-approve and --operation-id",
           "required": false
         },
         {

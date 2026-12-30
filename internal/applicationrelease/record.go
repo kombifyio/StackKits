@@ -272,7 +272,7 @@ func (record Record) validate() error {
 		return errors.New("applicationrelease: record is incomplete")
 	}
 	if record.PriorImage.PlatformManifestDigest != "" || record.TargetImage.PlatformManifestDigest != "" {
-		if record.Managed == nil || record.Managed.TestFault != "" || record.TargetUntested ||
+		if record.Managed == nil || record.Managed.TestFault != "" ||
 			!platformManifestPattern.MatchString(record.PriorImage.PlatformManifestDigest) ||
 			!platformManifestPattern.MatchString(record.TargetImage.PlatformManifestDigest) {
 			return errors.New("applicationrelease: invalid automatic platform manifests")

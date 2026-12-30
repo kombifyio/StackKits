@@ -795,7 +795,7 @@
       "operation": "application-release.update.automatic",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Move the one application a catalog use case selects to a newer release of its entry image: stop it, retain and read back its data, record the release override in the desired intent, then generate, apply and live verify, rolling back to the prior release and data on failure. The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. Automatic dispatch requires a tested release in the installed track and a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action.",
+      "summary": "Move the one application a catalog use case selects to a newer release of its entry image: stop it, retain and read back its data, record the release override in the desired intent, then generate, apply and live verify, rolling back to the prior release and data on failure. The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. Automatic dispatch carries the choice the Owner made in Homelab: a stable release in the installed track, named by its exact digest under the untested release kind, with a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action.",
       "command": "stackkit use-cases upgrade",
       "argv": [
         "use-cases",
@@ -809,6 +809,7 @@
         "{capabilityFile}",
         "--apply",
         "--automatic",
+        "--accept-untested",
         "--json"
       ],
       "optionalArgs": [],

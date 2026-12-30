@@ -344,8 +344,8 @@ func verifyApplicationReleaseFence(scope wire.ApplicationRelease, request Reques
 	if scope.ComponentRef != "" {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease.componentRef", "a companion database or cache never moves automatically")
 	}
-	if scope.ReleaseKind != "tested" || scope.TestFault != nil || scope.ExecuteBefore == "" || scope.ExpectedOldPlatformManifestDigest == "" {
-		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an automatic update requires a tested release, no test fault, a deadline and the installed platform manifest digest")
+	if scope.ReleaseKind != "untested" || scope.TestFault != nil || scope.ExecuteBefore == "" || scope.ExpectedOldPlatformManifestDigest == "" {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an automatic update requires the untested release kind, no test fault, a deadline and the installed platform manifest digest")
 	}
 	executeBefore, err := time.Parse(time.RFC3339, scope.ExecuteBefore)
 	if err != nil {

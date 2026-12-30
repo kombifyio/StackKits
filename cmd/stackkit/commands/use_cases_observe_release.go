@@ -100,9 +100,6 @@ func observeApplicationRelease(ctx context.Context, wd, slug, digest string) rel
 		record.NodeRef != applied.Owner.Binding.NodeRef || record.Managed == nil || record.Managed.TestFault != "" {
 		return unresolved("release_binding_unconfirmed")
 	}
-	if record.TargetUntested {
-		return unresolved("untested_release")
-	}
 	result.CapabilityID = record.Managed.CapabilityID
 	result.OperationID, result.State = record.OperationID, record.State
 	result.UseCase, result.NodeRef, result.WorkloadRef = slug, record.NodeRef, record.WorkloadRef

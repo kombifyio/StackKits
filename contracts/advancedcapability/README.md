@@ -68,7 +68,8 @@ rollback of the same operation.
 The catalog dispatch ID `application-release.update.automatic` uses that same
 signed operation. Only the issuer may supply `executeBefore` and
 `expectedOldPlatformManifestDigest`. The automatic command requires both,
-an exact tested target and no `testFault`. The node refuses the change at
+the release kind `untested` with an exact digest, and no `testFault`: the
+Owner chose automatic updates, no kombify check is claimed for the release. The node refuses the change at
 or after the earlier of the signed deadline and capability expiry, or if the
 installed platform manifest is unknown or differs. A manual command requires
 both policy fields to be absent. A partial pair authorizes neither mode.

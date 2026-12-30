@@ -345,3 +345,12 @@ import chain `cmd/stackkit` -> `cmd/stackkit/commands` ->
 `internal/architecturev2renderer` reaches it (static import check on
 2026-12-04, build tags not evaluated). The complete MPL-2.0 text is in
 [LICENSE-MPL-2.0](LICENSE-MPL-2.0).
+
+## Optional Ente operator container
+
+The node operator supplies the [official Ente CLI](https://github.com/ente-io/ente)
+when building the optional operator container. The repository includes no
+CLI executable. The upstream project publishes its source under the
+[GNU Affero General Public License v3](https://github.com/ente-io/ente/blob/main/LICENSE).
+Keep the license, notices and corresponding source of the chosen release
+with any distributed image. The adapter uses the existing Go MCP SDK.
