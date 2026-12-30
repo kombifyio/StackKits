@@ -359,6 +359,29 @@ Package: foundation.#UseCasePackage & {
 			command: "stackkit agent mcp-config"
 			purpose: "Print the stackkit lifecycle MCP client connection."
 		}]
+		nodeAccess: {
+			nextcloud: {
+				auth: kind: "basic"
+				credential: "app-password"
+				permissions: []
+				limit:     "Nextcloud cannot narrow an app password: it reads and changes everything the account may. It cannot confirm an administrator action."
+				household: false
+			}
+			"paperless-ngx": {
+				auth: {kind: "header", headerName: "Authorization", prefix: "Token"}
+				credential: "restricted-account"
+				permissions: ["view_correspondent", "view_customfield", "view_document", "view_documenttype", "view_note", "view_storagepath", "view_tag"]
+				limit:     "The separate account reads documents without an owner and those of the server's owners. It sees no document of another household member and not the names of tags or correspondents that belong to a person."
+				household: false
+			}
+			papra: {
+				auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
+				credential: "scoped-key"
+				permissions: ["documents:read", "organizations:read", "tags:read"]
+				limit:     "Papra cannot narrow a key to one organization: it reads the documents and tags of every organization the owner belongs to, including ones shared with household members. It changes nothing and cannot manage members, keys or the administration."
+				household: false
+			}
+		}
 		configBaseline: {
 			status: "omitted"
 			reason: "StackKits configures the selected file service and archive through their respective workload bundles."

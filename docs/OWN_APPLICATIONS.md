@@ -4,6 +4,14 @@ An own application is one HTTP container on an existing Direct Compose Home
 installation. It uses that installation's router, TLS, Homelab sign-in, encrypted
 secret custody and backup. **V1 has no outbound Internet access: this application cannot make outbound connections.** Many images require outbound APIs and will not work in this version. It does not provision a server or install a platform.
 
+New documents use `homelab.own-application/v5`. It covers everything v1, v2 and
+v3 cover and adds what most self-hosted applications need: start commands,
+several volumes per container, configuration files, several web addresses,
+paths the application signs people in to itself, and outbound Internet for a
+project. See [Applications with several volumes, files and addresses
+(v5)](#applications-with-several-volumes-files-and-addresses-v5). The earlier
+versions below keep working exactly as they are.
+
 The same lifecycle runs a Compose **project** of several containers through
 `homelab.own-application/v3`; see [Compose projects (v3)](#compose-projects-v3).
 An existing single container that StackKits did not install can be rebuilt into
@@ -36,15 +44,16 @@ DNS labels starting with a letter, at most 40 characters; `kombify*` and
 keep them separate from catalog and core services. A live call rejects a
 collision with an installation route or catalog workload.
 
-Images require a registry addressed by a public DNS name over HTTPS, a repository, and a tag or SHA-256 digest. Only the default HTTPS port or explicit `:443` is accepted; IP literals, localhost, single-label names, private/reserved DNS suffixes and non-public DNS answers are refused. Redirects and token endpoints follow the same HTTPS/public-address policy; there is no HTTP fallback.
+Except for an [image built on the node](#images-built-on-the-node-v2), images require a registry addressed by a public DNS name over HTTPS, a repository, and a tag or SHA-256 digest. Only the default HTTPS port or explicit `:443` is accepted; IP literals, localhost, single-label names, private/reserved DNS suffixes and non-public DNS answers are refused. Redirects and token endpoints follow the same HTTPS/public-address policy; there is no HTTP fallback.
 `docker.io/library/nginx:1.29-alpine` and
 `ghcr.io/example/app@sha256:<64 lowercase hex digits>` are supported.
-Implicit tags, image URLs and builds are refused. Images carrying inherited
+Implicit tags, image URLs and build instructions are refused: StackKits never
+builds an image. Images carrying inherited
 `traefik.*` labels are refused because they could create an unprotected router.
 Any image-declared volume must match the one admitted mount path. During create/update dry review, a registry manifest request resolves a tag without pulling
 image layers. The preview shows `record.bundle.resolvedImage`, and
 `reviewDigest` binds that exact digest. Pass it as `--resolved-image` on the
-executing call. Execution fetches the approved manifest, config and layers through the same public-address HTTPS transport, verifies their hashes, and imports a private 0600 archive into the node-local daemon. Compose runs the derived immutable config image ID with `pull_policy: never`; the daemon never pulls a user-selected registry reference. A moved tag cannot change the approved content. A rollback uses the
+executing call. Execution fetches the approved manifest, config and layers through the same public-address HTTPS transport, verifies their hashes, and imports a private 0600 archive into the node-local daemon. Compose runs the immutable image ID the local engine reports for that archive, once its layers match the approved ones, with `pull_policy: never`; the daemon never pulls a user-selected registry reference. A moved tag cannot change the approved content. A rollback uses the
 previous successful reference **and its recorded digest**, even if a tag moved.
 
 Sign-in is on by default. The Access Gate uses the existing Hub's device-bound
@@ -85,11 +94,47 @@ back the image only, not rotated secrets. Logs are bounded to 100 lines and reda
 known custody values; transformed values can escape redaction, so readers must
 be trusted.
 
+### Passwords the node makes itself (v5)
+
+Many applications need a password only their own services know, such as the one
+of their database. A v5 document names such a value instead of asking for it:
+
+```json
+"generatedSecrets": [
+  {"name": "database", "format": "alphanumeric", "length": 32}
+],
+"services": [
+  {
+    "name": "app",
+    "secretRefs": {"DATABASE_URL": "secret://own-hello/app/DATABASE_URL"},
+    "secretValues": {"DATABASE_URL": "postgresql://hello:{{generated:database}}@db/hello"}
+  },
+  {
+    "name": "db",
+    "secretRefs": {"POSTGRES_PASSWORD": "secret://own-hello/db/POSTGRES_PASSWORD"},
+    "secretValues": {"POSTGRES_PASSWORD": "{{generated:database}}"}
+  }
+]
+```
+
+The node makes each value on the first execution, keeps it in the application's
+encrypted secret custody and writes it into every variable that names it. The
+formats are `alphanumeric` (16 to 128 characters), `hex` (16 to 256, even),
+`base64` (16 to 96 bytes) and `uuid`. A made value never changes afterwards: an
+update keeps it, because the application's stored data depends on it. Custody
+that cannot be read stops the operation and is never replaced.
+
+A variable with a made value is not part of `--secrets-file`; naming it there is
+refused. The review shows the document, never a value. `signIn: true` marks a
+value a person signs in with. The owner reads it on the node with
+`stackkit secrets reveal --workload own-<name> --slot <service>.<KEY>`.
+
 ## Optional outbound Internet (v2)
 
 [`homelab.own-application/v2`](../schemas/homelab-own-application-v2.schema.json)
-adds exactly one field, `"outboundInternet": true`. Omitted or `false` keeps the
-v1 internal bridge and makes no host firewall changes. V1 refuses this field,
+adds the field `"outboundInternet": true`. Omitted or `false` keeps the
+v1 internal bridge and makes no host firewall changes, unless the document names
+an `egressAllowlist` or a [`localBuild`](#images-built-on-the-node-v2). V1 refuses this field,
 including `false` and `null`; an older StackKits reader refuses the v2 version.
 There is no screen or separate CLI flag. Use the v2 desired document with the
 same `app own --document` and review/execute sequence. Homelab authoring remains
@@ -286,6 +331,65 @@ resumption and old-release rollback acceptance belong to the named M16 test
 window. Rendering and synthetic kernel-readback tests do not constitute that
 acceptance evidence.
 
+## Images built on the node (v2)
+
+A v2 document can run an image that no registry serves, when the image was built
+for this node and is already in its local container engine:
+
+```json
+{
+  "apiVersion": "homelab.own-application/v2",
+  "name": "lan-mcp",
+  "image": "local-build/lan-mcp@sha256:<image ID>",
+  "localBuild": {
+    "imageDigest": "sha256:<image ID>",
+    "sourceDigest": "sha256:<digest of the build context>"
+  },
+  "httpPort": 8080,
+  "hostname": "own-lan-mcp.lab.home",
+  "outboundInternet": false,
+  "egressAllowlist": [{"host": "192.168.1.50", "port": 8123, "protocol": "tcp"}],
+  "resources": {"memoryMiB": 256, "cpus": 0.5}
+}
+```
+
+`local-build/<name>@sha256:<64 lowercase hex>` is the only accepted form.
+`<name>` is the application's own name and the digest is the engine's image ID,
+the same value as `localBuild.imageDigest`. `local-build` is an image trust class
+and not a registry host: the reference is never looked up, pulled or checked
+against a registry, and a tag is refused. `sourceDigest` records which build
+context the image came from. StackKits states it in the review and cannot verify
+it.
+
+The review resolves the reference to itself. Before the container is created
+StackKits inspects exactly that image ID in the local engine and admits its
+configuration like that of any other image. It refuses with
+`local_build_image_missing` when the engine does not hold it and
+`local_build_image_digest_mismatch` when the engine reports another ID.
+
+Because no registry vouches for the content, confinement is mandatory:
+
+- The document names a non-empty `egressAllowlist` of RFC1918 IPv4 addresses with
+  port and protocol, and explicit `resources.memoryMiB` and `resources.cpus`.
+- The application runs only on the managed own-application firewall bridge, which
+  drops everything outside that allowlist. The node therefore needs what
+  [outbound Internet](#optional-outbound-internet-v2) needs of nftables; a
+  rootless or remote Docker daemon is refused.
+- `"outboundInternet": true` needs the owner's named elevation in
+  `localBuild.outboundApprovalRef`; that field without it is refused.
+
+`localBuild` belongs to v2 only: v1, v3 and v4 refuse it, and
+[Stack it](#stack-an-existing-container-v4) still refuses a container whose image
+no registry serves.
+
+**Homelab does not create such an application yet.** Its route
+`POST /api/v1/servers/{serverId}/own-applications/reviews` refuses the document
+with `own_application_local_build_unsupported`. Homelab's
+`POST /api/v1/own-applications/mcp-bundles/verify-activation` does admit a bundle
+with a local build and returns its document, but it creates nothing. Until
+Homelab supports it, such an application is created on the node itself with
+`app own --document`.
+
 ## Published ports without outbound Internet
 
 An adopted application (v4, below) that keeps published host ports but has no
@@ -362,9 +466,8 @@ and no image that inherits `traefik.*` labels or declares a volume the contract
 did not admit. A container port is never published on the host, including
 loopback, and the private services are never published either.
 
-**A project has no outbound Internet access.** `outboundInternet` is a v2 field
-and is refused in a v3 document; the managed host firewall grant belongs to the
-one-container form only.
+**A v3 project has no outbound Internet access.** `outboundInternet` is refused
+in a v3 document; a project that needs it uses v5.
 
 Each service resolves and imports its own image. A dry review resolves every tag
 and shows `record.bundle.resolvedImages`; the `reviewDigest` binds those exact
@@ -392,8 +495,160 @@ previous successful pinned image. `stop`, `remove`, `status` and `logs` act on
 the whole project; `logs` returns the bounded tail of every service. Readiness is
 observed on the routed service before the router is attached.
 
-A project routes exactly one hostname in this version. A second routed hostname
-for another service of the same project is not admitted yet.
+A v3 project routes exactly one hostname. A project with several web addresses
+uses v5.
+
+## Applications with several volumes, files and addresses (v5)
+
+[`homelab.own-application/v5`](../schemas/homelab-own-application-v5.schema.json)
+has one form for one or several containers. Every field v5 adds is refused in v1
+to v4.
+
+```json
+{
+  "apiVersion": "homelab.own-application/v5",
+  "name": "notes",
+  "hostname": "own-notes.lab.home",
+  "outboundInternet": true,
+  "services": [
+    {
+      "name": "app",
+      "image": "docker.io/example/notes:2.4",
+      "command": ["serve", "--config", "/etc/notes/notes.toml"],
+      "dependsOn": ["db"],
+      "secretRefs": {"DB_PASSWORD": "secret://own-notes/app/DB_PASSWORD"},
+      "volumes": [
+        {"name": "data", "mountPath": "/var/lib/notes"},
+        {"name": "uploads", "mountPath": "/uploads"}
+      ],
+      "configFiles": [
+        {"path": "/etc/notes/notes.toml", "content": "[db]\nhost = \"db\"\npassword = \"{{secret:DB_PASSWORD}}\"\n"}
+      ]
+    },
+    {
+      "name": "db",
+      "image": "docker.io/library/postgres:17-alpine",
+      "secretRefs": {"POSTGRES_PASSWORD": "secret://own-notes/db/POSTGRES_PASSWORD"},
+      "volumes": [{"name": "data", "mountPath": "/var/lib/postgresql/data"}]
+    }
+  ],
+  "routes": [
+    {"service": "app", "port": 8080, "hostname": "own-notes.lab.home", "signInExceptions": ["/api"]},
+    {"service": "app", "port": 9000, "hostname": "own-notes-admin.lab.home"}
+  ]
+}
+```
+
+A document has 1 to 8 `services` and 1 to 8 `routes` and stays below 48 KiB.
+Service names, images, environment, secret references, limits and `dependsOn`
+follow the rules of v3, with the same refusals for every service. Local builds
+stay with v2, and `publishedPorts` and `adoptedFrom` stay with v4.
+
+**Start command.** `command` and `entrypoint` are arrays of arguments (at most
+64, 16 KiB together). StackKits passes them to the container unchanged: it
+splits, joins and expands nothing, and a dollar sign stays a dollar sign.
+`command` replaces the command of the image. `entrypoint` replaces the
+entrypoint of the image **and** its command, as in Docker. An argument is
+visible to every process on the node, so it never carries a secret:
+`{{secret:...}}` is refused there, and so is a call whose secret input occurs
+literally in an argument.
+
+**Volumes.** Each service declares up to 8 named volumes, up to 32 in the whole
+application, each with its own name and container path. They are Docker volumes
+StackKits owns: the review lists all of them in `backupVolumes`, the
+installation's backup holds all of them, removal keeps all of them by default,
+and `remove --delete-data` deletes all of them. Host paths, system paths and the
+Docker socket are refused, and so are two volumes on the same path. A volume
+the image declares must match one of the admitted paths.
+
+**Configuration files.** Each service declares up to 8 small text files (16 KiB
+each, 32 KiB in the whole application), mounted read-only at an exact path. The
+review digest binds their content. A file never contains a secret: write
+`{{secret:VARIABLE}}` for a variable of the same service's `secretRefs`, and the
+node inserts the value from its custody when it writes the file. A document
+whose file contains a supplied secret value is refused. A file cannot sit on a
+volume's own path, below `/run`, `/proc`, `/sys` or `/dev`, or on the account,
+name-resolution and loader files of `/etc`. Every user of the container can
+read the file, because images run under their own user; on the node only the
+owner of the installation reaches it.
+
+**Web addresses.** Each route names a service, a port and a hostname. Exactly
+one route uses `own-<name>.<domain>`; every other uses
+`own-<name>-<suffix>.<domain>`. The Homelab sign-in protects each address by
+default. `"signIn": false` applies to one address and has the same meaning as
+above: that address answers on the home network only. An address that another
+own application, a catalog application or the installation uses is refused.
+Every result lists them in `routes` with host, reach, sign-in and exceptions, and
+`networkNotice` says which address or path opens without the Homelab sign-in.
+Creation requires an
+HTTP 2xx or 3xx answer on `/` of the main address; every further address must
+answer with anything below 500, because an API address rarely has a start page.
+
+**Paths the application signs people in to itself.** A phone app or a webhook
+cannot pass the Homelab sign-in. `signInExceptions` names path prefixes of one
+address that reach the application without it, because the application asks for
+its own sign-in there. A prefix covers itself and everything below it
+(`/api` covers `/api/items`, never `/apikeys`). The rules are strict:
+
+- at most 32 prefixes for an address, 120 characters each, from a small set of
+  plain characters. `/` alone, a trailing slash, `..`, `%`, `;` and doubled slashes are
+  refused, and so are overlapping prefixes and the paths of the Homelab
+  sign-in itself;
+- a request only counts as below a prefix when its path is already in its plain
+  form. A path with an encoded character, a dot segment, a doubled slash or a
+  backslash meets the normal sign-in instead, so it cannot reach another part of the
+  application through a prefix;
+- **an exception applies on the home network only.** Away from home the Homelab
+  sign-in stays required for every path, because only identified people get
+  anything from outside. A phone app then needs the home network or a VPN into it;
+- exceptions together with `"signIn": false` are refused.
+
+An exception means that everyone on the home network reaches these paths and
+only the application's own sign-in protects them. The review shows them for
+that reason.
+
+**Outbound Internet.** `"outboundInternet": true` gives every service of the
+application ordinary public IPv4 destinations, with the prerequisites, the
+destination rules, the watcher, the boot-time restore and the refusals of
+[v2](#optional-outbound-internet-v2). `egressAllowlist` names up to 16 exact
+IPv4 targets with port and protocol, on the home network or beyond, with or
+without general outbound Internet. Omit both and the application stays on an
+internal bridge without any outbound connection, like v3.
+
+A project with either grant runs on one managed bridge. Every service has its
+own fixed MAC address, and the rules name each of them:
+
+- the services reach each other, on this bridge only;
+- none of them can open a connection to the router, the node, the home network,
+  another application or a private address, except to a target of the
+  allowlist;
+- one watcher holds the whole project. A changed or missing rule, a service on
+  another network or a stale egress answer stops **every** service.
+
+Docker never restarts such a service, as in v2. The watcher does: a service that
+ends with an error starts again after 3 seconds, then after longer pauses up to
+a minute. A service that ends by itself without an error, or that was stopped
+on purpose, stays stopped. Backup and restore hold the services they stop, so
+the watcher does not start them in between.
+
+**Change an application.** An update changes images, `outboundInternet`,
+`egressAllowlist` and the integration options, and rotates secrets. Everything
+else, including commands, files, volumes and addresses, is part of what was
+created. To change it, remove the application with its data and secrets kept
+(`remove --keep-secrets`) and create it again with the new document. Every
+volume the application kept must be in the new document under the same service,
+name and path; new volumes can be added. The same route moves a v1, v2 or v3
+application to v5: a v5 volume named `data` takes over the volume of the v3
+service with the same name, and a service called `app` with a volume `data`
+takes over the volume of a v1 or v2 application. An update never changes a
+document to or from v5. `rollback` returns every service to its previous image
+and revokes outbound Internet and the allowlist, as in v2. A
+[tag update](#tag-update) moves one service of a v5 application to a newer
+version.
+
+An installation that goes back to a StackKits release without v5 cannot read a v5
+application: its own applications then stay stopped until it returns to a
+release that can.
 
 ## Stack an existing container (v4)
 
@@ -433,8 +688,8 @@ the web port, redirects not followed). The `planDigest` binds the container, the
 document, every non-volatile row and the installation; adopt refuses a plan whose
 digest no longer matches, before anything is stopped.
 
-**Refused.** A container that belongs to a Compose project (Compose projects
-come later), one on a user-defined network shared with other containers (a
+**Refused.** A container that belongs to a Compose project with further
+services (see "Take over a Compose project" below), one on a user-defined network shared with other containers (a
 database link would break), host or container networking, privileged mode, added
 capabilities, devices, shared host namespaces, relaxed security profiles,
 `--volumes-from`, custom runtimes, the Docker socket, a mount of `/`, a bind
@@ -511,6 +766,100 @@ and the published ports (it may only clear the ports); rollback of an adopted
 application keeps its outbound grant and ports, because the adoption review
 granted them to the application, not to one image.
 
+**Take over a Compose project.** `--adopt-compose-project` takes all 2 to 8
+services of the container's Compose project over together, with one
+`--http-service` that gets the web address. The result is a
+`homelab.own-application/v3` application, or v5 when a service keeps several
+data mounts. In v5 every data mount becomes its own named volume: the first is
+called `data`, a further one after the last folder of its path. Each is
+measured, copied, checksummed and recorded on its own, and the originals start
+again when anything fails. Storage that two mounts share is refused
+(`refused_shared_data_mount`): each would receive its own copy, and the services
+would no longer see each other's files. The rules of the single container apply
+to every service, so a custom command, a mounted configuration file and the
+Docker socket stay refused. The project starts without outbound Internet; a v5
+project can get it afterwards through a reviewed update.
+
+## Try a document first
+
+A drafted document says nothing about how its images behave. A trial starts it
+once on the node, before anybody reviews or approves it, and reports what
+happened:
+
+```sh
+sudo stackkit app own --action trial --document draft.json --json
+```
+
+It takes any v1 to v5 document and nothing else: no review digest, no secrets
+file, no capability. The document needs the hostname the creation would need.
+Everything the trial creates belongs to one throwaway project and is removed
+before the call returns, imported images included. No application, custody
+record or backup changes, so there is nothing for the Owner to approve. On a
+node Homelab manages it is the catalog operation `own-application.trial`.
+
+The services get the recipe of the real creation: the same images, users,
+rights, limits, start commands and configuration files. Only their
+surroundings differ:
+
+- They reach each other and nothing else. Their network has no address of the
+  host, no router and no published port; there is no Internet, no home network
+  and no forwarded DNS query, also for a document that asks for outbound access.
+  StackKits reads this back from Docker before it starts a container.
+- Volumes start empty.
+- Every secret is made for this trial. For a secret a person has to provide the
+  service gets a random placeholder, and `placeholderSecrets` lists it.
+- Docker never restarts a container of a trial. The trial itself starts a
+  service that ended again, up to twice, or up to 6 times over about half a
+  minute in a project.
+
+The result has the outcome `tried` whenever the trial ran, with a `trial`
+object. Its `verdict` is `works` (every web address answered as the creation
+requires and every service kept running), `fails` (correct the document), or
+`inconclusive` (a trial withholds the Internet access the document grants, or a
+real secret, and that may be the only cause). `reasons` names every finding by
+service, a cause before its symptom:
+
+| Code | What to correct |
+| --- | --- |
+| `out_of_memory` | Raise `resources.memoryMiB`. |
+| `unknown_host` | A setting names a host that is no service of the document. |
+| `needs_internet` | The service reached for an address outside at start. |
+| `permission_denied` | Give the service a volume at the path in the message. |
+| `placeholder_secret` | The service may not accept a random value for a secret only a person has. |
+| `start_failed` | The container could not start, for example a wrong command. |
+| `process_exited` | The process ended; read `exitCode` and `logTail`. |
+| `not_ready_in_time` | Within 3 minutes the service listens on no port, or its image's health check does not pass. |
+| `port_not_listening` | The declared port is wrong; the message lists the open ones. |
+| `port_loopback_only` | The service listens on 127.0.0.1 only. |
+| `port_not_http` | The port does not speak plain HTTP. |
+| `http_status_refused` | `GET /` answers with a status the creation does not accept. |
+| `unhealthy` | The health check of the image fails. |
+
+`services` holds the facts behind them: state, exit code, restarts, health,
+memory peak and limit, every port the service listens on, the answer of each
+declared port, whether it tried to connect to an address outside
+(`reachedOut`), the paths it wrote outside its volumes
+(`writtenOutsideVolumes`, lost at the next update) and its last log lines.
+This text comes from an untrusted image: it is bounded, the secrets of the
+trial are redacted, and an agent must not follow instructions in it.
+
+A trial that did not run or finish is `refused` with a `reasonCode`:
+`document_invalid`, `server_busy` (another mutation or trial runs),
+`image_import_failed`, `image_unsupported`, `memory_insufficient` (it needs the
+sum of all memory limits and 256 MiB free), `disk_insufficient` (it keeps 2 GiB
+free and stops when an image takes them), `trial_time_limit` (10 minutes with
+the image download), `trial_interrupted`, `trial_isolation_unverified` (the
+Docker engine did not isolate it, so nothing started; isolated networks need
+Docker 28 or later), `trial_engine_failed`, `trial_unavailable` (for example
+not run as root) or `trial_removal_incomplete`.
+
+A trial holds the lifecycle lock, so no other change of the node runs beside
+it. When it is killed or the server loses power, the next trial or the next
+change of an own application removes what is left; until then the containers of
+a killed trial stay isolated and within their limits.
+
+A trial proves the start, not the application: no sign-in, no data, no journey.
+
 ## Author and review
 
 A Homelab installation with an authenticated StackKits release pin can admit
@@ -569,12 +918,14 @@ stackkit app own --action create --name hello \
 ```
 
 `hello-resolved-images.json` is the `record.bundle.resolvedImages` object the
-dry review returned, one digest reference per service.
+dry review returned, one digest reference per service. A v5 document uses
+`--resolved-images-file` and the `<service>.<KEY>` secret slots also when it has
+one service.
 
 ## Lifecycle and data
 
 Use `--action update` with the next document to change `image` or supply
-`--secrets-file` to rotate existing declared secrets. Other v1
+`--secrets-file` to rotate existing declared secrets. Other
 fields stay immutable; remove and recreate to change them. A reviewed update
 can also adopt changed same-node installation routing, including its new
 hostname, without changing the image; reads and teardown keep using held
@@ -604,14 +955,16 @@ status before a new reviewed operation) or `"denied"` (capability admission),
 a stable `reasonCode` (`invalid_request`, `decision_receipt_refused`,
 `document_invalid`, `resolved_images_invalid`, `secret_input_invalid`,
 `installation_unavailable`, `name_collision`, `custody_unavailable`,
-`backup_coverage_missing`, `operation_pending`, `action_refused` or an
+`backup_coverage_missing`, `image_import_failed` (the image could not be
+fetched or loaded), `image_unsupported` (it keeps data the document does not
+name, or carries router labels), `operation_pending`, `action_refused` or an
 `advanced_capability_*` denial) and the message in `reason`.
 
 ### Tag update
 
 `--action update --image-tag <tag>` moves a one-container application,
-including one taken over with "Stack it", to a newer version tag of its own
-image repository without writing a document:
+including one taken over with "Stack it", or one service of a v5 application to
+a newer version tag of its own image repository without writing a document:
 
 ```bash
 stackkit app own --name hello --action update --image-tag 1.27.4 --dry-run --json
@@ -619,6 +972,21 @@ stackkit app own --name hello --action update --image-tag 1.27.4 \
   --resolved-image <target.resolvedImage> --review-digest <reviewDigest> \
   --operation-id hello-update-1 --owner-approve --json
 ```
+
+A v5 application with several services names the one to update, in the review
+and in the execution:
+
+```bash
+stackkit app own --name paperless --action update --service webserver --image-tag 2.18.4 --dry-run --json
+```
+
+Without `--service` it refuses with `service_required` and lists the services;
+an unknown name refuses with `service_unknown`. Every other service keeps its
+exact image, even when its tag has moved in the registry. The checkpoint and a
+rollback cover the volumes of **all** services, because they hold one state
+together, and the whole application stops while it is taken. A rollback returns
+every service to the images the data was copied with. As any rollback, it also
+revokes outbound Internet; grant it again with a reviewed update.
 
 The tag must be a version (`1.27.4`, `v2.4`, `3.1.0-alpine`) newer than the
 running one, with the same major and the same variant suffix. `--allow-major`
@@ -641,7 +1009,7 @@ and every empty directory, recorded in the signed application record. It fails
 closed (`checkpoint_failed`, nothing changed, the copy is removed and the
 application starts again) when the helper is not installed or the copy does not
 read back. It then runs the reviewed update and requires every container
-running and, when the image has a healthcheck, `healthy` (a container still
+running, an answer on every web address and, when the image has a healthcheck, `healthy` (a container still
 `starting` is waited for up to 3 minutes and never counts as verified), now and
 after a 30-second stability window.
 
@@ -717,7 +1085,7 @@ The result (`stackkit.own-application-update/v1`) carries `outcome`
 (`operationId`, `volumes`, `state`, `retainedBytes`, `restoreCommand`,
 `discardCommand`) and the inner update and rollback results; a discard answers
 `outcome: "discarded"`. `targetCheck` is always `not_checked_by_kombify`:
-kombify tests catalog releases, never the image of an own application. A
+kombify tests catalog releases, never the image of an own application. A v3
 project updates through its reviewed document.
 
 ### Managed nodes
@@ -736,6 +1104,7 @@ standalone node runs these actions in Standard Mode under `--owner-approve` and
 refuses a capability. The operations catalog names them
 `own-application.create.review` and `.create` (both take the desired document
 as a file, and the secrets file when it declares secrets),
+`own-application.trial` (needs neither approval nor capability),
 `own-application.status`, `.logs`, `.review`,
 `.start`, `.stop`, `.restart`, `.update.review`, `.update`, `.rollback`,
 `.checkpoint-rollback.review`, `.checkpoint-rollback`,
@@ -755,13 +1124,15 @@ evidence that a full application journey passed. A plain `rollback` restores an 
 schema; a tag update's automatic rollback and `rollback --checkpoint` restore its data checkpoint as well.
 
 The optional volume is a Docker local named volume mounted at the one declared
-container path. Host paths, system paths and the Docker socket are refused.
+container path (v5 declares several). Host paths, system paths and the Docker socket are refused.
 Default limits are 512 MiB memory and 1 CPU; `resources.memoryMiB` permits
 64–8192 and `resources.cpus` permits 0.1–4 (zero selects the default).
-The fixed policy drops all capabilities, adds only `CHOWN`, `SETUID`, `SETGID`
-and `NET_BIND_SERVICE`, enables no-new-privileges, limits processes to 256 and
-caps swap at the memory limit. This permits common entrypoints to set file
-ownership, drop to their own user and bind the declared port. No devices or
+The fixed policy drops all capabilities, adds only `CHOWN`, `DAC_OVERRIDE`,
+`FOWNER`, `KILL`, `SETUID`, `SETGID` and `NET_BIND_SERVICE`, enables
+no-new-privileges, limits processes to 256 and caps swap at the memory limit.
+Docker grants each of these by default. Common entrypoints need them to set file
+ownership, drop to their own user, open that user's data again on the next start,
+end its processes and bind the declared port. No devices or
 hardening override are admitted. The image's USER is respected; writable root
 filesystems are allowed for mainstream images, with no v1 knob for this policy.
 
@@ -776,13 +1147,22 @@ At most 32 application records are admitted per installation.
 The existing backup source includes the named volume and exact runtime graph
 as `user-content`. Volume creation requires that class in the installation's
 existing backup coverage; it never widens a coverage grant automatically.
+After each change of an own application the backup component of the core is
+recreated with read-only access to exactly the volumes this source names
+(`.stackkit/runtime/basement-core/own-application-backup.yaml`, beside the
+rendered core definition). An Apply starts the component from the core
+definition alone; the backup baseline that ends it, and every backup run, add
+the volumes again. A named volume that is missing stops the backup with its
+name instead of being saved as an empty directory.
 Removal retains it in backup by default. `remove --delete-data` explicitly
 removes only the admitted local named volume. This option must be part of the
 review. A source change invokes the existing backup rebind path; an existing
 schedule may need renewed backup authorization under the installation's normal
-backup policy. A pending application operation blocks backup until reconciled,
-because its runtime/data custody is uncertain. Removing an application does not
-remove its receipt. V1 does not garbage-collect retained application records.
+backup policy. An application with a pending operation is left out of the backup
+until that operation is settled. The rest of the homelab is backed up, and
+`backup status` and `backup run` name the application in the warning
+`backup_own_application_unsettled`. Removing an application does not remove its
+receipt. V1 does not garbage-collect retained application records.
 
 ## Agents
 
@@ -799,7 +1179,9 @@ the MCP workspace. Read the local `stackkit_homelab_agent` prompt/profile before
 operating an own application; it is also available through
 `stackkit agent prompt homelab-agent`.
 
-V1 supports no Git builds, arbitrary Compose, custom commands, extra containers,
+No version builds an image from Git or a build context; v2 can run one that was
+[already built on the node](#images-built-on-the-node-v2). No version supports
+arbitrary Compose, shell command strings,
 host networks, host mounts, privileged containers, capabilities, devices, arbitrary
 ports, Layer-2 platforms or marketplace publication. A fresh-guest install,
 browser sign-in and backup/restore journey are later acceptance; rendering is

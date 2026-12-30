@@ -188,6 +188,17 @@ Package: foundation.#UseCasePackage & {
 			command: "stackkit agent mcp-config"
 			purpose: "Connect to the existing StackKits lifecycle MCP."
 		}]
+		nodeAccess: {
+			for forge in ["gitea", "forgejo"] {
+				(forge): {
+					auth: {kind: "header", headerName: "Authorization", prefix: "Token"}
+					credential: "scoped-key"
+					permissions: ["read:issue", "read:notification", "read:organization", "read:repository", "read:user"]
+					limit:     "The token belongs to the owner account, so it reads every repository that account may read."
+					household: false
+				}
+			}
+		}
 		configBaseline: {
 			status: "omitted"
 			reason: "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."

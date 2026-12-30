@@ -1,12 +1,19 @@
 package ownapplication
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
 
+// egressVersion reports the versions that carry outboundInternet and
+// egressAllowlist.
+func egressVersion(version string) bool {
+	return version == APIVersionV2 || version == APIVersionV4 || version == APIVersionV5
+}
+
 func (a Application) OutboundEnabled() bool {
-	return (a.APIVersion == APIVersionV2 || a.APIVersion == APIVersionV4) && a.OutboundInternet != nil && *a.OutboundInternet
+	return egressVersion(a.APIVersion) && a.OutboundInternet != nil && *a.OutboundInternet
 }
 
 // Firewalled reports whether the application runs on its managed host
@@ -21,8 +28,16 @@ func (a Application) Firewalled() bool {
 
 // IsAdopted reports whether StackKits rebuilt the application from an
 // observed container it did not install.
-func (a Application) IsAdopted() bool     { return a.APIVersion == APIVersionV4 }
-func (a Application) Protected() bool     { return a.SignIn == nil || *a.SignIn }
+func (a Application) IsAdopted() bool { return a.APIVersion == APIVersionV4 }
+
+// Protected reports whether the Homelab sign-in protects any address of the
+// application. Every version before v5 has exactly one.
+func (a Application) Protected() bool {
+	if a.APIVersion == APIVersionV5 {
+		return slices.ContainsFunc(a.Routes, Route.Protected)
+	}
+	return a.SignIn == nil || *a.SignIn
+}
 func (a Application) WorkloadRef() string { return "own-" + a.Name }
 func (a Application) Limits() Resources {
 	r := a.Resources
@@ -44,7 +59,9 @@ func ValidServiceName(name string) bool {
 
 // IsProject reports whether the application declares a Compose project rather
 // than a single container.
-func (a Application) IsProject() bool { return a.APIVersion == APIVersionV3 }
+func (a Application) IsProject() bool {
+	return a.APIVersion == APIVersionV3 || a.APIVersion == APIVersionV5
+}
 
 // Service returns the declared project service with the given name.
 func (a Application) Service(name string) (Service, bool) {
@@ -56,9 +73,14 @@ func (a Application) Service(name string) (Service, bool) {
 	return Service{}, false
 }
 
-// RoutedService returns the single project service that serves the routed
-// host. A project always declares exactly one.
+// RoutedService returns the project service that serves the application's own
+// hostname. A project always declares exactly one.
 func (a Application) RoutedService() (Service, bool) {
+	for _, r := range a.Routes {
+		if r.Hostname == a.Hostname {
+			return a.Service(r.Service)
+		}
+	}
 	for _, s := range a.Services {
 		if s.HTTPPort != 0 {
 			return s, true
@@ -73,7 +95,7 @@ func (a Application) HasVolume() bool {
 		return true
 	}
 	for _, s := range a.Services {
-		if s.Volume != nil {
+		if len(s.VolumeList()) != 0 {
 			return true
 		}
 	}
@@ -104,7 +126,7 @@ func (a Application) SecretSlots() map[string]string {
 }
 
 // SecretRefList returns every custody reference of the application in a
-// stable order.
+// stable order: its secret variables, then the generated values behind them.
 func (a Application) SecretRefList() []string {
 	slots := a.SecretSlots()
 	keys := make([]string, 0, len(slots))
@@ -121,6 +143,9 @@ func (a Application) SecretRefList() []string {
 		}
 		seen[ref] = true
 		refs = append(refs, ref)
+	}
+	for _, g := range a.GeneratedSecrets {
+		refs = append(refs, a.GeneratedSecretRef(g.Name))
 	}
 	return refs
 }

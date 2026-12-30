@@ -115,20 +115,23 @@ func inspectHomeBackupAuthority(ctx context.Context, workspace, requestedSpec st
 	return nativeV2BackupAuthority{}, &retainedBackupUnavailableError{current: currentErr, retained: err}
 }
 
-// warning is what a backup made from the retained Apply does not settle: an
-// Apply that did not finish, or the owner decision the stored description still
-// waits for. The backup continues; its status says so.
+// warning is what this backup does not settle: applications it does not hold,
+// because an Apply or their own last change did not finish, or the owner
+// decision the stored description still waits for. The backup continues; its
+// status says so.
 func (a nativeV2BackupAuthority) warning() *retainedBackupWarning {
-	if a.Retained == nil {
-		return nil
-	}
-	if a.Retained.unfinishedApply {
+	if a.Retained != nil && a.Retained.unfinishedApply {
 		return &retainedBackupWarning{ReasonCode: "backup_apply_unfinished",
 			Message: "The last Apply on this server did not finish. The backup holds the homelab as of " +
 				a.Retained.apply.AppliedAt.Format(time.RFC3339) + "; applications that Apply added are not in it. Run `stackkit apply` again."}
 	}
+	if len(a.Unsettled) != 0 {
+		return &retainedBackupWarning{ReasonCode: "backup_own_application_unsettled",
+			Message: "The last change of these own applications did not finish, so the backup does not hold their current data: " +
+				strings.Join(a.Unsettled, ", ") + ". Everything else is backed up. Read what failed with `stackkit app own --action status --name <name>`, then restart, update or remove the application."}
+	}
 	var decision *resolvedplan.PrivilegedRouteOwnerDecision
-	if !errors.As(a.Retained.refusal, &decision) {
+	if a.Retained == nil || !errors.As(a.Retained.refusal, &decision) {
 		return nil
 	}
 	detail := decision.ActionableError()
@@ -181,7 +184,7 @@ func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nati
 	if err := retained.requireBackupDelivery(workspace, policy); err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
-	policy, policyArtifact, policyDigest, err := extendedBackupPolicy(workspace, policy)
+	policy, policyArtifact, policyDigest, unsettled, err := extendedBackupPolicy(workspace, policy)
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
@@ -193,7 +196,7 @@ func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nati
 			ApplyResultHash: apply.ResultHash, ApplyReceiptHash: receiptHash,
 			OwnerBindingDigest: localevidence.OwnerRuntimeBindingDigest(binding), PocketIDSubject: binding.PocketIDSubject,
 		},
-		PolicyDigest: policyDigest, PolicyArtifact: policyArtifact, Policy: policy, Retained: retained,
+		PolicyDigest: policyDigest, PolicyArtifact: policyArtifact, Policy: policy, Retained: retained, Unsettled: unsettled,
 	}, nil
 }
 
@@ -535,18 +538,22 @@ func (r *nativeV2RetainedApply) marketplaceRequest(ctx context.Context, workspac
 
 // extendedBackupPolicy adds the owner's own applications to the source policy
 // of the kit and encodes the result as this release writes it.
-func extendedBackupPolicy(workspace string, policy localbackuppolicy.Policy) (localbackuppolicy.Policy, []byte, string, error) {
+func extendedBackupPolicy(workspace string, policy localbackuppolicy.Policy) (localbackuppolicy.Policy, []byte, string, []string, error) {
 	policy, err := ownapplication.ExtendBackupPolicy(workspace, policy)
 	if err != nil {
-		return localbackuppolicy.Policy{}, nil, "", fmt.Errorf("%w: %w", errOwnApplicationBackup, err)
+		return localbackuppolicy.Policy{}, nil, "", nil, fmt.Errorf("%w: %w", errOwnApplicationBackup, err)
+	}
+	unsettled, err := ownapplication.UnsettledBackupApplications(workspace)
+	if err != nil {
+		return localbackuppolicy.Policy{}, nil, "", nil, fmt.Errorf("%w: %w", errOwnApplicationBackup, err)
 	}
 	artifact, err := localbackuppolicy.ArtifactBytes(policy)
 	if err != nil {
-		return localbackuppolicy.Policy{}, nil, "", err
+		return localbackuppolicy.Policy{}, nil, "", nil, err
 	}
 	digest, err := localbackuppolicy.Digest(artifact)
 	if err != nil {
-		return localbackuppolicy.Policy{}, nil, "", err
+		return localbackuppolicy.Policy{}, nil, "", nil, err
 	}
-	return policy, artifact, digest, nil
+	return policy, artifact, digest, unsettled, nil
 }

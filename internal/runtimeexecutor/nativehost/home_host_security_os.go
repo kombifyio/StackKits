@@ -60,8 +60,9 @@ func (o *osHomeHostSecurityOperations) Enforce(ctx context.Context) (HomeHostSec
 			Mode: o.mode, SiteKind: hostsecurity.SiteHome,
 			ExceptionsPath: hostsecurity.DefaultExceptionsPath, WorkspaceRoot: o.workspaceRoot,
 		},
-		Controls: hostsecurity.EnforcedControls(),
-		Apply:    true,
+		BaselineApply: true,
+		Controls:      hostsecurity.EnforcedControls(),
+		Apply:         true,
 	})
 	if report.Outcome == hostsecurity.OutcomeFailed || (report.Outcome == hostsecurity.OutcomeBlocked && !onlyOwnLoginBlocked(report)) {
 		return HomeHostSecurityObservation{}, errors.New(homeHostSecurityRefusal(report))

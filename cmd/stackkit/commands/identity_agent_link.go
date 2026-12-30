@@ -85,7 +85,14 @@ func init() {
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE:        runIdentityPhotoFacts,
 	}
-	group.AddCommand(install, remove, status, albums, facts)
+	access := &cobra.Command{
+		Use:   "app-access",
+		Short: "Give the paired host the address of one installed application and its own limited credential",
+		Args:  cobra.NoArgs, Hidden: true, SilenceUsage: true, SilenceErrors: true,
+		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+		RunE:        runIdentityAppAccess,
+	}
+	group.AddCommand(install, remove, status, albums, facts, access)
 	identityCmd.AddCommand(group)
 }
 

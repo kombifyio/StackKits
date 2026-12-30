@@ -36,6 +36,9 @@ const PublicTLSIssuerRef = "stackkits-public-acme"
 // trusts its certificates only explicitly.
 const InternalPKIIssuerRef = "stackkits-internal-ca"
 
+// InternalPKIProfileRef is the TLS profile every address of that authority has.
+const InternalPKIProfileRef = "stackkits-internal-pki-profile"
+
 const publicTLSExecutorContractTemplate = `{"apiVersion":"stackkit.public-tls-executor-contract/v1","kind":"PublicTLSExecutorContract","module":{"id":"stackkits-public-tls-contract","version":"1.0.0"},"contract":{"certificateIssuance":"external-operations","credentials":"external-owner","execution":"typed-local-operations","generation":"supported","operations":["materialize-public-tls","renew-public-tls","verify-public-tls"],"providerLifecycle":"not-owned","runtimeEnforcement":"adapter-verified","scope":"cloud-edge-node","serverProviderAuthority":"not-owned"},"planInputs":@@PLAN_INPUTS@@}
 `
 

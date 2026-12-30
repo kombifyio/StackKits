@@ -104,6 +104,9 @@ func (o *osStandaloneComposeWorkloadOperations) waitForBlockingComponents(
 	project standaloneComposeProject,
 ) error {
 	return o.waitForComponentReadiness(ctx, project, func(statuses map[string]standaloneComposePS) (bool, error) {
+		if project.firewall != nil && project.bundle.OwnApplicationProject {
+			statuses = ownRestartingStatuses(statuses)
+		}
 		return blockingStandaloneComposeReadiness(project.bundle.Components, statuses)
 	})
 }

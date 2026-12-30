@@ -7,7 +7,10 @@ StackKits takes over an existing application in one of two ways:
 | `stackkit application` (this page) | kept in place, same container ID | First-Class in-place lifecycle profiles (`home-assistant-container-in-place/v1`, `vaultwarden-container-in-place/v1`, `cloudreve-container-in-place/v1`) | power control and source verification only |
 | `stackkit app own --from-container` ("Stack it") | **recreated** as a new container (new ID, bounded downtime); the original is stopped and retained | `homelab.own-application/v4`, profile `own-application-adopted/v1` | the full own-application lifecycle: update (also to a newer tag), rollback, start, stop, restart, backup, logs, status |
 
-"Stack it" works for any single container that fits its rules and is described
+"Stack it" works for any single container that fits its rules, and with
+`--adopt-compose-project` for a Compose project of 2 to 8 services (then
+`homelab.own-application/v3`, or v5 when a service keeps several data mounts). It
+is described
 in [Run your own container](OWN_APPLICATIONS.md#stack-an-existing-container-v4).
 It keeps the container's published host ports with their original bind
 addresses, also when outbound Internet is off (`--no-outbound`): the ports then
@@ -30,13 +33,13 @@ reason text may change between releases, the codes do not.
 | --- | --- | --- |
 | `compose_single_service_adopted` | kept | `project`, `service` |
 | `compose_project_adopted` | kept | `project`, `services`, `count` |
-| `image_pinned_by_digest` | kept | `image`, `pinned` (plus `service` for v3 projects) |
-| `volume_copied_checksummed` | kept | `source`, `mountPath`, `madeWritable` (plus `service` for v3 projects) |
+| `image_pinned_by_digest` | kept | `image`, `pinned` (plus `service` for projects) |
+| `volume_copied_checksummed` | kept | `source`, `mountPath`, `madeWritable` (plus `service` for projects) |
 | `data_size_measured` / `data_size_not_measured` | kept | `bytes`, `files`, `freeBytes` / `source` |
 | `environment_empty_kept` | kept | `names` |
 | `environment_values_to_custody` | changed | `names` |
 | `secrets_classified` | kept | `names` |
-| `http_port_routed` | kept | `port`, `candidates` (plus `service` for v3 projects) |
+| `http_port_routed` | kept | `port`, `candidates` (plus `service` for projects) |
 | `port_kept` | kept | `hostIP`, `hostPort`, `containerPort`, `protocol` |
 | `port_random_dropped`, `port_ipv6_only_dropped`, `port_dropped_v3_project` | changed | `binding` |
 | `port_router_owned_dropped` | changed | `binding`, `hostPort` |
@@ -70,7 +73,8 @@ Refusals (status `refused`): `refused_already_managed` (`container`),
 (`runtime`), `refused_legacy_links` (`count`), `refused_host_user_namespace`,
 `refused_docker_socket` (`mountPath`), `refused_bind_outside_data_roots`
 (`mountPath`, `source`, `dataRoots`), `refused_mount_type` (`mountPath`,
-`type`), `refused_multiple_data_mounts` (`count`), `refused_image_volume`
+`type`), `refused_multiple_data_mounts` (`count`),
+`refused_shared_data_mount` (`source`, `mountPath`, `service`), `refused_image_volume`
 (`mountPath`), `refused_environment_entry`, `refused_multiline_environment`
 (`name`), `refused_environment_value_size` (`name`, `limitBytes`),
 `refused_environment_count` (`variables`, `secrets`, `limit`),

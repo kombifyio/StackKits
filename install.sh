@@ -676,11 +676,23 @@ print_cli_chain() {
   [ "$kit" != all ] || kit=basement-kit
   echo "  CLI path (you drive every step; fully parameterizable/automatable):"
   echo "    mkdir my-homelab && cd my-homelab"
+  # Basement Kit without a domain registers a kombify.me address and waits for
+  # the email link, which --non-interactive refuses on a fresh workspace.
+  init_hint=""
   case "$kit" in
-    cloud-kit|modern-homelab) domain_arg=" --domain <your-domain>" ;;
-    *) domain_arg="" ;;
+    cloud-kit|modern-homelab) init_args=" --non-interactive --domain <your-domain>" ;;
+    *)
+      case "$(printf '%s' "${STACKKIT_LOCAL_ONLY:-}" | tr '[:upper:]' '[:lower:]')" in
+        1|true|yes) init_args=" --non-interactive --local-only" ;;
+        *)
+          init_args=""
+          init_hint="      # waits for one email confirmation; home network only (also in scripts): add --non-interactive --local-only"
+          ;;
+      esac
+      ;;
   esac
-  echo "    stackkit init $kit --catalog-defaults --non-interactive --owner-source=local --owner-email you@example.com$domain_arg"
+  echo "    stackkit init $kit --catalog-defaults --owner-source=local --owner-email you@example.com$init_args"
+  [ -z "$init_hint" ] || echo "$init_hint"
   echo "    stackkit generate                            # resolve + render artifacts"
   if [ "$kit" = modern-homelab ]; then
     echo "    stackkit plan                               # inspect the authored topology"

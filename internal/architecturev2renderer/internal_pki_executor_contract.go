@@ -239,7 +239,7 @@ func validateInternalPKIPlanInputs(raw []byte, path string) ([]string, error) {
 		}
 		previousIdentity = identity.ID
 	}
-	if pki.Profile.ID != "stackkits-internal-pki-profile" || pki.Profile.CapabilityRef != "internal-pki" ||
+	if pki.Profile.ID != InternalPKIProfileRef || pki.Profile.CapabilityRef != "internal-pki" ||
 		pki.Profile.Mode != "internal" || pki.Profile.TrustDomain != "private" ||
 		!containsExecutorBundleString([]string{"TLS1.2", "TLS1.3"}, pki.Profile.MinimumVersion) ||
 		!exactStringList(pki.Profile.AllowedIssuerKinds, []string{"internal-ca"}) {

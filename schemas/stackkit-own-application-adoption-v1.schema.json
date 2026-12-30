@@ -138,6 +138,7 @@
               "refused_relaxed_security",
               "refused_review",
               "refused_review_outbound",
+              "refused_shared_data_mount",
               "refused_shared_namespace",
               "refused_shared_user_network",
               "refused_unknown_secret_env",
@@ -272,12 +273,16 @@
     },
     "serviceData": {
       "type": "array",
-      "description": "Per-service data sources copied into named volumes for a homelab.own-application/v3 Compose project adoption.",
+      "description": "Per-service data sources copied into named volumes for a Compose project adoption: one per service in homelab.own-application/v3, several in v5.",
       "items": {
         "type": "object",
         "properties": {
           "service": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Storage name inside the service; present only for homelab.own-application/v5."
           },
           "source": {
             "type": "string"

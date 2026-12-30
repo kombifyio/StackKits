@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 	"net"
 	"net/http"
@@ -137,27 +138,24 @@ func (o *osStandaloneComposeWorkloadOperations) completeOwnApplication(ctx conte
 	if !admitted {
 		return errors.New("own application entry container identity unavailable")
 	}
-	address := ""
-	if endpoint, ok := n.Containers[entryID]; ok {
-		address = endpoint.IPv4Address
-		if p.bundle.OwnApplicationFirewalled && !strings.EqualFold(endpoint.MacAddress, ownappfirewall.MAC(n.Name)) {
-			return errors.New("own application endpoint MAC differs from reviewed firewall identity")
-		}
-	}
-	ip, _, e := net.ParseCIDR(address)
-	if e != nil || ip == nil {
+	if _, attached := n.Containers[entryID]; !attached && !p.bundle.OwnApplicationProject {
 		return errors.New("own application private readiness address unavailable")
 	}
-	url := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(p.entry.HealthPort)) + "/"
-	for {
-		status, probeErr := o.prober.Probe(ctx, url, nil)
-		if probeErr == nil && status >= http.StatusOK && status < 400 {
-			break
+	if p.bundle.OwnApplicationFirewalled {
+		if e = ownEndpointMACs(p.bundle, n, ids); e != nil {
+			return e
 		}
-		select {
-		case <-ctx.Done():
-			return errors.New("own application HTTP readiness did not complete; route remains closed")
-		case <-time.After(time.Second):
+	}
+	ready := func(status int) bool { return status >= http.StatusOK && status < 400 }
+	if e = o.awaitOwnHTTP(ctx, p, n, entryID, p.entry.HealthPort, ready); e != nil {
+		return e
+	}
+	// A further address may answer its root with an error by design (a storage
+	// API without credentials), so any HTTP answer below 500 proves it serves.
+	for _, own := range p.bundle.OwnApplicationRoutes {
+		answers := func(status int) bool { return status >= http.StatusOK && status < 500 }
+		if e = o.awaitOwnHTTP(ctx, p, n, ids[own.Component], own.Route.TargetPort, answers); e != nil {
+			return e
 		}
 	}
 	if p.firewall != nil {
@@ -166,6 +164,52 @@ func (o *osStandaloneComposeWorkloadOperations) completeOwnApplication(ctx conte
 		}
 	}
 	return o.connectOwnRouter(ctx, n.Name)
+}
+
+// ownEndpointMACs requires the reviewed address of every firewalled container.
+// A member the watcher is restarting has no endpoint for a moment; the entry
+// container always needs one, because its readiness is probed there.
+func ownEndpointMACs(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor, n ownNetwork, ids map[string]string) error {
+	for _, component := range bundle.Components {
+		expected := ownappfirewall.MAC(n.Name)
+		if bundle.OwnApplicationProject {
+			expected = ownappfirewall.MemberMAC(n.Name, component.ID)
+		}
+		if endpoint, ok := n.Containers[ids[component.ID]]; ok && !strings.EqualFold(endpoint.MacAddress, expected) {
+			return errors.New("own application endpoint MAC differs from reviewed firewall identity")
+		}
+	}
+	return nil
+}
+
+// awaitOwnHTTP waits until the container answers on its private address. A
+// service of a project may still be restarting because another one was not
+// ready, and may come back with another address, so that is read again.
+func (o *osStandaloneComposeWorkloadOperations) awaitOwnHTTP(ctx context.Context, p standaloneComposeProject, n ownNetwork, id string, port int, ready func(int) bool) error {
+	for {
+		ip, _, err := net.ParseCIDR(n.Containers[id].IPv4Address)
+		if err != nil || ip == nil {
+			if !p.bundle.OwnApplicationProject {
+				return errors.New("own application private readiness address unavailable")
+			}
+		} else {
+			url := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(port)) + "/"
+			status, probeErr := o.prober.Probe(ctx, url, nil)
+			if probeErr == nil && ready(status) {
+				return nil
+			}
+		}
+		if p.bundle.OwnApplicationProject {
+			if n, err = o.inspectOwnNetwork(ctx, n.Name); err != nil && ctx.Err() == nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("own application HTTP readiness did not complete; route remains closed")
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // Core recreation loses manual Docker network attachments. Reattach only the

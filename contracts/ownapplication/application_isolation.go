@@ -180,8 +180,8 @@ func (a Application) validateEgressAllowlist() error {
 	if len(a.EgressAllowlist) == 0 {
 		return nil
 	}
-	if a.APIVersion != APIVersionV2 && a.APIVersion != APIVersionV4 {
-		return errors.New("egressAllowlist belongs to homelab.own-application/v2 and v4 only")
+	if !egressVersion(a.APIVersion) {
+		return errors.New("egressAllowlist belongs to homelab.own-application/v2, v4 and v5 only")
 	}
 	if len(a.EgressAllowlist) > MaxEgressAllowlist {
 		return fmt.Errorf("egressAllowlist permits at most %d targets", MaxEgressAllowlist)

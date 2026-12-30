@@ -359,7 +359,7 @@ func restoreDue(path string) (snapshot, bool, error) {
 // facts that differ are permanent only once the boot has settled.
 func admitReviewed(reviewed Receipt, network string, saved, observed Policy, settled bool) error {
 	if reviewed.Network != network || saved.Network != network || observed.Network != network || reviewed.RulesetDigest == "" ||
-		reviewed.PolicyDigest != DefinitionDigest() || reviewed.RulesetDigest != saved.Digest() {
+		reviewed.PolicyDigest != saved.DefinitionDigest() || reviewed.RulesetDigest != saved.Digest() {
 		return PermanentRefusal{errors.New("own firewall: rule_definition_changed: the rule definition or snapshot differs from the reviewed ruleset; application stays stopped until a reviewed update")}
 	}
 	if reviewed.RulesetDigest != observed.Digest() {
@@ -422,10 +422,15 @@ func RestoreMain(path string, reviewed func(workspace, network string) (Receipt,
 	if err != nil {
 		return err
 	}
+	if len(saved.Policy.Members) != 0 {
+		if observed.Policy, err = observed.Policy.WithMembers(saved.Policy.Members); err != nil {
+			return PermanentRefusal{err}
+		}
+	}
 	if err = admitReviewed(receipt, network, saved.Policy, observed.Policy, hostSettled()); err != nil {
 		return err
 	}
-	g := &Guard{Policy: saved.Policy, run: Run}
+	g := &Guard{Policy: saved.Policy, container: saved.container, containers: saved.containers, run: Run}
 	if err = g.ObserveEgress(ctx, saved.workspace); err != nil {
 		return err
 	}
@@ -439,7 +444,7 @@ func RestoreMain(path string, reviewed func(workspace, network string) (Receipt,
 	if err = g.VerifyBridge(); err != nil {
 		return err
 	}
-	if err = g.startWatcher(ctx, saved.container, true); err != nil {
+	if err = g.start(ctx, true); err != nil {
 		stop, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer done()
 		return errors.Join(err, stopLiveWatcher(stop, network, false))

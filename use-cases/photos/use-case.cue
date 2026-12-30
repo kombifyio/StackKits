@@ -438,6 +438,19 @@ Package: foundation.#UseCasePackage & {
 			command: "stackkit agent mcp-config"
 			purpose: "Print the stackkit lifecycle MCP client connection."
 		}]
+		// Who uses the library, how many photos each person has, which phones
+		// talk to it and which albums exist. The key opens no photo and changes
+		// nothing.
+		nodeAccess: {
+			for edition in ["immich", "immich-lite"] {
+				(edition): {
+					auth: {kind: "header", headerName: "x-api-key", prefix: ""}
+					credential: "scoped-key"
+					permissions: ["user.read", "server.statistics", "adminSession.read", "session.read", "asset.statistics", "album.read"]
+					household: false
+				}
+			}
+		}
 		configBaseline: {
 			status: "omitted"
 			reason: "Immich runtime is the digest-pinned selected-PaaS bundle. StackKits does not author a separate Immich configuration file."

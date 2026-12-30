@@ -238,7 +238,8 @@ func (document *fullLocalComposeDocument) ownsContainer(container fullLocalCompo
 	_, known := document.Services[service]
 	return known && labels["com.docker.compose.project"] == document.Name &&
 		labels["com.docker.compose.project.working_dir"] == filepath.Dir(document.path) &&
-		labels["com.docker.compose.project.config_files"] == document.path &&
+		(labels["com.docker.compose.project.config_files"] == document.path ||
+			ownApplicationBackupConfigFilesExact(document.Name, service, labels["com.docker.compose.project.config_files"], document.path)) &&
 		labels["com.docker.compose.container-number"] == "1" &&
 		labels["com.docker.compose.oneoff"] == "False" &&
 		container.Name == "/"+document.Name+"-"+service+"-1"

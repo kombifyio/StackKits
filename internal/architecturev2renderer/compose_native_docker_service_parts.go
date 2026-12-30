@@ -275,8 +275,8 @@ func nativeResources(servicePath string, block *hclwrite.Body, deploy *WorkloadC
 		return nil
 	}
 	for _, bounds := range []*WorkloadComposeResourceBounds{deploy.Resources.Limits, deploy.Resources.Reservations} {
-		if bounds != nil && (bounds.CPUs != "" || len(bounds.Devices) != 0) {
-			return fail(ErrRendererFailure, servicePath+".deploy", "CPU limits and device reservations have no native translation")
+		if bounds != nil && (bounds.CPUs != "" || bounds.Pids != 0 || len(bounds.Devices) != 0) {
+			return fail(ErrRendererFailure, servicePath+".deploy", "CPU limits, process limits and device reservations have no native translation")
 		}
 	}
 	if limits := deploy.Resources.Limits; limits != nil && limits.Memory != "" {

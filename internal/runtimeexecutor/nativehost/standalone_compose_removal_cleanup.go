@@ -151,8 +151,8 @@ func forgetDeletedApplicationAccounts(workspace string, project standaloneCompos
 	return nil
 }
 
-// deleteRetainedCopies deletes what an update or a restore of the application
-// kept beside the live volume. The person asked for the data to go, and a copy
+// deleteRetainedCopies deletes what an update, a restore or the data checkpoint
+// of a tag update kept beside the live volume. The person asked for the data to go, and a copy
 // of a password vault or of somebody's files is that data.
 func (r standaloneComposeRemover) deleteRetainedCopies(ctx context.Context, live string) error {
 	raw, err := r.dockerCLI().Run(ctx, []string{"volume", "ls", "--filter", retainedCopyFilter + live, "--format", "{{.Name}}"})
@@ -160,7 +160,7 @@ func (r standaloneComposeRemover) deleteRetainedCopies(ctx context.Context, live
 		return fmt.Errorf("list the retained copies of %q: %w", live, err)
 	}
 	for _, name := range strings.Fields(string(raw)) {
-		if !strings.HasPrefix(name, live+"-rollback-") {
+		if !strings.HasPrefix(name, live+"-rollback-") && !strings.HasPrefix(name, live+"-checkpoint-") {
 			return fmt.Errorf("volume %q names %q as its source but is not one of its retained copies", name, live)
 		}
 		if _, err := r.dockerCLI().Run(ctx, []string{"volume", "rm", name}); err != nil {

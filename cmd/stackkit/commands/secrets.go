@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/stackspecretired"
 	"github.com/spf13/cobra"
 )
@@ -90,27 +92,18 @@ func newSecretsRevealCommand() *cobra.Command {
 	var workload, slot string
 	cmd := &cobra.Command{
 		Use: "reveal", Short: "Print one selected workload secret from local owner custody",
-		Long: "Print the existing value of one secret slot declared by a selected workload in the current CUE-valid StackSpec. Output contains secret material; use it only in a private terminal or an intentional pipe. No value is written to deploy logs or receipts.",
+		Long: "Print the existing value of one secret slot declared by a selected workload in the current CUE-valid StackSpec. Output contains secret material; use it only in a private terminal or an intentional pipe. No value is written to deploy logs or receipts. An own application is named own-<name>; its slot is the secret variable, in a project <service>.<VARIABLE>.",
 		Example: `  # Print the Photos database password from local owner custody
-  stackkit secrets reveal --workload photos --slot database-password`,
+  stackkit secrets reveal --workload photos --slot database-password
+
+  # Print the administrator password the node made for the own application wiki
+  stackkit secrets reveal --workload own-wiki --slot web.ADMIN_PASSWORD`,
 		Args:        cobra.NoArgs,
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			canonical, err := loadCanonicalLocalSecretSpec()
+			ref, err := revealedSecretRef(workload, slot)
 			if err != nil {
 				return err
-			}
-			var spec struct {
-				Workloads map[string]struct {
-					SecretRefs map[string]string `json:"secretRefs"`
-				} `json:"workloads"`
-			}
-			if err := json.Unmarshal(canonical, &spec); err != nil {
-				return fmt.Errorf("decode canonical workload secret selection: %w", err)
-			}
-			ref := spec.Workloads[workload].SecretRefs[slot]
-			if ref == "" || !strings.HasPrefix(ref, "secret://") {
-				return fmt.Errorf("selected workload does not declare that local secret slot")
 			}
 			material, err := localevidence.ResolveLocalSecretMaterial(getWorkDir(), ref)
 			if err != nil {
@@ -129,6 +122,42 @@ func newSecretsRevealCommand() *cobra.Command {
 	_ = cmd.MarkFlagRequired("workload")
 	_ = cmd.MarkFlagRequired("slot")
 	return cmd
+}
+
+// revealedSecretRef finds the custody reference of one declared slot: of an own
+// application in its signed custody, of any other workload in the StackSpec.
+func revealedSecretRef(workload, slot string) (string, error) {
+	undeclared := errors.New("selected workload does not declare that local secret slot")
+	if name, own := strings.CutPrefix(workload, "own-"); own {
+		state, err := ownapplication.Load(getWorkDir())
+		if err != nil {
+			return "", fmt.Errorf("read own application custody: %w", err)
+		}
+		record, exists := state.Applications[name]
+		if !exists || record.State == "removed" && !record.SecretsKept {
+			return "", errors.New("no own application has that name")
+		}
+		if ref := record.Bundle.Application.ExpectedSecretRef(slot); ref != "" {
+			return ref, nil
+		}
+		return "", undeclared
+	}
+	canonical, err := loadCanonicalLocalSecretSpec()
+	if err != nil {
+		return "", err
+	}
+	var spec struct {
+		Workloads map[string]struct {
+			SecretRefs map[string]string `json:"secretRefs"`
+		} `json:"workloads"`
+	}
+	if err := json.Unmarshal(canonical, &spec); err != nil {
+		return "", fmt.Errorf("decode canonical workload secret selection: %w", err)
+	}
+	if ref := spec.Workloads[workload].SecretRefs[slot]; strings.HasPrefix(ref, "secret://") {
+		return ref, nil
+	}
+	return "", undeclared
 }
 
 func materializeArchitectureV2LocalSecrets(workspaceRoot string, canonicalStackSpec []byte) (int, error) {

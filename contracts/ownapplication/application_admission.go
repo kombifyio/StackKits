@@ -17,8 +17,13 @@ var digest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var secretRef = regexp.MustCompile(`^secret://[a-zA-Z0-9][a-zA-Z0-9/_-]{0,199}$`)
 
 func (a Application) Validate() error {
-	if a.APIVersion != APIVersion && a.APIVersion != APIVersionV2 && a.APIVersion != APIVersionV3 && a.APIVersion != APIVersionV4 {
+	if a.APIVersion != APIVersion && a.APIVersion != APIVersionV2 && a.APIVersion != APIVersionV3 && a.APIVersion != APIVersionV4 && a.APIVersion != APIVersionV5 {
 		return fmt.Errorf("unsupported own application apiVersion: %s", a.APIVersion)
+	}
+	if a.APIVersion != APIVersionV5 {
+		if err := a.refuseV5Fields(); err != nil {
+			return err
+		}
 	}
 	if a.APIVersion == APIVersion && a.OutboundInternet != nil {
 		return errors.New("outboundInternet requires homelab.own-application/v2; v1 always has no outbound Internet")
@@ -36,9 +41,9 @@ func (a Application) Validate() error {
 		if err := a.validateProject(); err != nil {
 			return err
 		}
-	} else {
+	} else if a.APIVersion != APIVersionV5 {
 		if len(a.Services) != 0 {
-			return errors.New("services belong to homelab.own-application/v3 only")
+			return errors.New("services belong to homelab.own-application/v3 and v5 only")
 		}
 		if a.LocalBuild != nil {
 			if err := a.validateLocalBuild(); err != nil {
@@ -62,6 +67,10 @@ func (a Application) Validate() error {
 	}
 	if a.APIVersion == APIVersionV3 {
 		return nil
+	}
+	if a.APIVersion == APIVersionV5 {
+		// Its routes extend the hostname admitted above.
+		return a.validateV5()
 	}
 	if len(a.Environment) > 64 || len(a.SecretRefs) > 64 {
 		return errors.New("at most 64 environment variables and 64 secret references are allowed")
@@ -94,15 +103,20 @@ func (a Application) Validate() error {
 // validateProject admits a Compose project: a closed set of containers that
 // share the project's private network, exactly one of which serves the routed
 // host. The same refusals as for one container apply to every service.
-func (a Application) validateProject() error {
+func (a Application) validateProject() error { return validateServices(a, false) }
+
+// validateServices holds the rules v3 and v5 share. A v5 project names its
+// web addresses in routes, so it counts no routed service here.
+func validateServices(a Application, routes bool) error {
+	version := a.APIVersion
 	if a.Image != "" || a.HTTPPort != 0 {
-		return errors.New("homelab.own-application/v3 declares its containers in services; image and httpPort belong to v1 and v2")
+		return errors.New(version + " declares its containers in services; image and httpPort belong to v1 and v2")
 	}
 	if len(a.Environment) != 0 || len(a.SecretRefs) != 0 || a.Volume != nil {
-		return errors.New("homelab.own-application/v3 declares environment, secrets and volumes per service")
+		return errors.New(version + " declares environment, secrets and volumes per service")
 	}
 	if a.Resources != (Resources{}) {
-		return errors.New("homelab.own-application/v3 declares resources per service")
+		return errors.New(version + " declares resources per service")
 	}
 	if len(a.Services) == 0 || len(a.Services) > 8 {
 		return errors.New("an own application project declares 1..8 services")
@@ -155,7 +169,7 @@ func (a Application) validateProject() error {
 			return fmt.Errorf("service %s resources must be 64..8192 MiB and 0.1..4 CPUs; defaults are 512 MiB and 1 CPU", s.Name)
 		}
 	}
-	if routed != 1 {
+	if !routes && routed != 1 {
 		return errors.New("exactly one service must declare httpPort; it is the routed service of the project")
 	}
 	for _, s := range a.Services {

@@ -22,11 +22,11 @@ const BundleVersion = "stackkit.own-application-bundle/v1"
 const ModuleRef = "stackkits-own-application-runtime"
 
 // Application is deliberately closed: users supply an image, never Compose,
-// commands, capabilities, host mounts, devices or network configuration.
+// capabilities, host mounts, devices or network configuration.
 //
 // A homelab.own-application/v3 document declares a Compose project instead of
 // a single container: it lists its services and carries no image or httpPort of
-// its own.
+// its own. homelab.own-application/v5 always declares its containers this way.
 type Application struct {
 	OutboundInternet *bool             `json:"outboundInternet,omitempty"`
 	APIVersion       string            `json:"apiVersion"`
@@ -39,7 +39,7 @@ type Application struct {
 	SecretRefs       map[string]string `json:"secretRefs,omitempty"`
 	Volume           *Volume           `json:"volume,omitempty"`
 	Resources        Resources         `json:"resources,omitempty"`
-	// Services declares the containers of a homelab.own-application/v3
+	// Services declares the containers of a homelab.own-application/v3 or v5
 	// project. The one-container forms keep their image and httpPort here.
 	Services []Service `json:"services,omitempty"`
 	// AdoptedFrom and PublishedPorts belong to homelab.own-application/v4
@@ -49,7 +49,7 @@ type Application struct {
 	PublishedPorts []PublishedPort `json:"publishedPorts,omitempty"`
 	// EgressAllowlist grants explicit per-target IPv4 egress (LAN or API
 	// host:port/protocol) under the managed own-application firewall without
-	// opening general LAN or Internet access. Belongs to v2 and v4 only.
+	// opening general LAN or Internet access. Belongs to v2, v4 and v5 only.
 	EgressAllowlist []EgressTarget `json:"egressAllowlist,omitempty"`
 	// IntegrationOptions records explicit opt-in integrations chosen for this
 	// own application (both default to false when omitted).
@@ -58,6 +58,12 @@ type Application struct {
 	// an owner-reviewed build context instead of pulling it from a registry
 	// (D-2026-12-25-10). Belongs to v2 only; see LocalBuildSource.
 	LocalBuild *LocalBuildSource `json:"localBuild,omitempty"`
+	// Routes are the web addresses of a homelab.own-application/v5
+	// application. The one-address versions use hostname, signIn and httpPort.
+	Routes []Route `json:"routes,omitempty"`
+	// GeneratedSecrets are the random values the node makes for a v5
+	// application; secretValues of its services take them.
+	GeneratedSecrets []GeneratedSecret `json:"generatedSecrets,omitempty"`
 }
 
 // LocalBuildRegistry is the image trust class of locally built images. It is
@@ -135,9 +141,9 @@ type PublishedPort struct {
 	Protocol      string `json:"protocol"`
 }
 
-// Service is one container of an own Compose project. Exactly one service
-// declares httpPort and is routed on the project hostname; every other service
-// stays on the project's private network.
+// Service is one container of an own Compose project. In v3 exactly one
+// service declares httpPort and is routed on the project hostname; v5 names
+// its routes instead. Every other service stays on the private network.
 type Service struct {
 	Name        string            `json:"name"`
 	Image       string            `json:"image"`
@@ -148,6 +154,16 @@ type Service struct {
 	Volume      *Volume           `json:"volume,omitempty"`
 	Resources   Resources         `json:"resources,omitempty"`
 	DependsOn   []string          `json:"dependsOn,omitempty"`
+	// Command and Entrypoint replace the image's own start command. They, the
+	// named volumes and the configuration files belong to v5 only.
+	Command     []string      `json:"command,omitempty"`
+	Entrypoint  []string      `json:"entrypoint,omitempty"`
+	Volumes     []NamedVolume `json:"volumes,omitempty"`
+	ConfigFiles []ConfigFile  `json:"configFiles,omitempty"`
+	// SecretValues is the text of a secret variable the node fills itself,
+	// with {{generated:<name>}} for each generated value in it. A variable of
+	// secretRefs without one is private input of whoever creates.
+	SecretValues map[string]string `json:"secretValues,omitempty"`
 }
 
 // UnmarshalJSON keeps the v1 wire shape closed even when a caller decodes a
@@ -162,14 +178,17 @@ func (a *Application) UnmarshalJSON(raw []byte) error {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
+	if err := closeV5Fields(value.APIVersion, fields); err != nil {
+		return err
+	}
 	if flag, present := fields["outboundInternet"]; present {
-		if (value.APIVersion != APIVersionV2 && value.APIVersion != APIVersionV4) || bytes.Equal(bytes.TrimSpace(flag), []byte("null")) {
-			return errors.New("outboundInternet is a boolean field of homelab.own-application/v2 and v4 only")
+		if !egressVersion(value.APIVersion) || bytes.Equal(bytes.TrimSpace(flag), []byte("null")) {
+			return errors.New("outboundInternet is a boolean field of homelab.own-application/v2, v4 and v5 only")
 		}
 	}
 	if rawAllow, present := fields["egressAllowlist"]; present {
-		if (value.APIVersion != APIVersionV2 && value.APIVersion != APIVersionV4) || bytes.Equal(bytes.TrimSpace(rawAllow), []byte("null")) {
-			return errors.New("egressAllowlist is a field of homelab.own-application/v2 and v4 only")
+		if !egressVersion(value.APIVersion) || bytes.Equal(bytes.TrimSpace(rawAllow), []byte("null")) {
+			return errors.New("egressAllowlist is a field of homelab.own-application/v2, v4 and v5 only")
 		}
 	}
 	for _, field := range []string{"adoptedFrom", "publishedPorts"} {

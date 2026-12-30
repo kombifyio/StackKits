@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 	"github.com/kombifyio/stackkits/pkg/workloadremoval"
+	"gopkg.in/yaml.v3"
 )
 
 func composeComponentImage(c architecturev2renderer.ApplicationDeliveryComponentDescriptor) string {
@@ -32,6 +34,9 @@ func (o *osStandaloneComposeWorkloadOperations) workloadSecretMaterial(ref strin
 	if o.preview {
 		return []byte("<custody-reference>"), nil
 	}
+	if o.trial != nil {
+		return o.trial.secret(ref)
+	}
 	return localevidence.ResolveLocalSecretMaterial(o.workspaceRoot, ref)
 }
 
@@ -40,6 +45,12 @@ func (o *osStandaloneComposeWorkloadOperations) workloadSecretMaterial(ref strin
 // project's private network, and one routed service behind the Core router.
 func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+) ([]byte, []byte, map[string][]byte, error) {
+	return o.renderOwnApplicationWith(bundle, architecturev2renderer.OwnApplicationCapabilities)
+}
+
+func (o *osStandaloneComposeWorkloadOperations) renderOwnApplicationWith(
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor, capabilities []string,
 ) ([]byte, []byte, map[string][]byte, error) {
 	if _, err := standaloneComposeCoreNetwork(bundle.Route.CoreModuleRef); err != nil {
 		return nil, nil, nil, err
@@ -62,6 +73,7 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 		Networks: map[string]standaloneComposeNetwork{"own-private": private},
 		Volumes:  map[string]map[string]any{},
 	}
+	configFiles := map[string][]byte{}
 	for _, component := range bundle.Components {
 		service := standaloneComposeService{
 			Image:       composeComponentImage(component),
@@ -83,9 +95,9 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 			},
 			Deploy:       componentDeploy(component.Resources),
 			CapDrop:      []string{"ALL"},
-			CapAdd:       []string{"CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE"},
+			CapAdd:       slices.Clone(capabilities),
 			SecurityOpt:  []string{"no-new-privileges:true"},
-			PidsLimit:    256,
+			PidsLimit:    architecturev2renderer.OwnApplicationPidsLimit,
 			MemLimit:     component.Resources.MemoryLimit,
 			MemSwapLimit: component.Resources.MemoryLimit,
 			CPUs:         strconv.FormatFloat(component.Resources.CPUs, 'f', -1, 64),
@@ -93,6 +105,9 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 		if bundle.OwnApplicationFirewalled {
 			service.Restart = "no"
 			service.MACAddress = ownappfirewall.MAC(network)
+			if bundle.OwnApplicationProject {
+				service.MACAddress = ownappfirewall.MemberMAC(network, component.ID)
+			}
 			service.Sysctls = map[string]string{"net.ipv6.conf.all.disable_ipv6": "1", "net.ipv6.conf.default.disable_ipv6": "1"}
 			// Public resolvers keep Docker's embedded DNS forwarding inside
 			// the container namespace, through the bridge firewall: with a
@@ -112,20 +127,19 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 			if !exists {
 				return nil, nil, nil, errors.New("standalone component references an absent secret slot")
 			}
-			material, err := o.workloadSecretMaterial(secretRef)
+			material, err := o.ownApplicationSecret(slot, secretRef)
 			if err != nil {
-				return nil, nil, nil, fmt.Errorf("resolve owner-only material for secret slot %q: %w", slot, err)
+				return nil, nil, nil, err
 			}
-			if strings.ContainsAny(string(material), "\x00\r\n") {
-				return nil, nil, nil, errors.New("own application secrets must be single-line environment values")
-			}
-			service.Environment[environmentName] = strings.ReplaceAll(string(material), "$", "$$")
-			clear(material)
+			service.Environment[environmentName] = strings.ReplaceAll(material, "$", "$$")
 		}
 		for _, volume := range component.Volumes {
 			ref := component.ID + "-" + volume.ID
 			document.Volumes[ref] = map[string]any{}
 			service.Volumes = append(service.Volumes, ref+":"+volume.Target)
+		}
+		if err := o.renderOwnConfigFiles(bundle, component, &service, configFiles); err != nil {
+			return nil, nil, nil, err
 		}
 		if component.ID == bundle.EntryComponent {
 			for _, port := range bundle.OwnApplicationPorts {
@@ -135,14 +149,177 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 				}
 				service.Ports = append(service.Ports, binding)
 			}
-			for key, value := range standaloneComposeRouteLabels(bundle.Route, o.originServes(bundle.Route)) {
-				service.Labels[key] = value
-			}
-			service.Labels["traefik.docker.network"] = network
+		}
+		for key, value := range o.ownRouteLabels(bundle, component.ID) {
+			service.Labels[key] = value
 		}
 		document.Services[component.ID] = service
 	}
-	return finishStandaloneComposeProject(bundle, document, map[string]string{}, map[string][]byte{})
+	if o.trial != nil {
+		o.trial.isolate(&document)
+	}
+	return finishStandaloneComposeProject(bundle, document, map[string]string{}, configFiles)
+}
+
+// marshalOwnCompose encodes an own application's Compose file with every
+// argument of a start command double-quoted. An argument is free text of the
+// document, often a whole script; the block form the encoder picks for one that
+// starts with a line break has an indentation no parser reads back.
+func marshalOwnCompose(document standaloneComposeDocument) ([]byte, error) {
+	arguments := map[string]string{}
+	hold := func(values []string) []string {
+		held := make([]string, len(values))
+		for index, value := range values {
+			held[index] = fmt.Sprintf("argument-%d", len(arguments))
+			arguments[held[index]] = value
+		}
+		return held
+	}
+	services := make(map[string]standaloneComposeService, len(document.Services))
+	for name, service := range document.Services {
+		service.Command, service.Entrypoint = hold(service.Command), hold(service.Entrypoint)
+		services[name] = service
+	}
+	document.Services = services
+	var root yaml.Node
+	if err := root.Encode(document); err != nil {
+		return nil, err
+	}
+	child := func(node *yaml.Node, key string) *yaml.Node {
+		for index := 0; index+1 < len(node.Content); index += 2 {
+			if node.Content[index].Value == key {
+				return node.Content[index+1]
+			}
+		}
+		return &yaml.Node{}
+	}
+	encoded := child(&root, "services")
+	for index := 1; index < len(encoded.Content); index += 2 {
+		for _, field := range []string{"command", "entrypoint"} {
+			for _, argument := range child(encoded.Content[index], field).Content {
+				argument.Value, argument.Style = arguments[argument.Value], yaml.DoubleQuotedStyle
+			}
+		}
+	}
+	return yaml.Marshal(&root)
+}
+
+// ownApplicationSecret resolves one single-line secret from node custody.
+func (o *osStandaloneComposeWorkloadOperations) ownApplicationSecret(slot, secretRef string) (string, error) {
+	material, err := o.workloadSecretMaterial(secretRef)
+	if err != nil {
+		return "", fmt.Errorf("resolve owner-only material for secret slot %q: %w", slot, err)
+	}
+	defer clear(material)
+	if strings.ContainsAny(string(material), "\x00\r\n") {
+		return "", errors.New("own application secrets must be single-line environment values")
+	}
+	return string(material), nil
+}
+
+// ownConfigFileName is the project file of one configuration file. Two
+// services may read different files at the same path.
+func ownConfigFileName(service, containerPath string) string {
+	sum := sha256.Sum256([]byte(containerPath))
+	return "files/" + service + "-" + hex.EncodeToString(sum[:8])
+}
+
+// renderOwnConfigFiles adds the reviewed configuration files of one service as
+// read-only mounts. A secret a file refers to comes from node custody here and
+// nowhere else; the digest label recreates the container when a file changes.
+func (o *osStandaloneComposeWorkloadOperations) renderOwnConfigFiles(
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+	component architecturev2renderer.ApplicationDeliveryComponentDescriptor,
+	service *standaloneComposeService,
+	files map[string][]byte,
+) error {
+	if len(component.OwnConfigFiles) == 0 {
+		return nil
+	}
+	digest := sha256.New()
+	for _, file := range component.OwnConfigFiles {
+		content, err := file.Render(func(variable string) (string, error) {
+			slot, declared := component.SecretEnvironment[variable]
+			secretRef, exists := bundle.SecretRefs[slot]
+			if !declared || !exists {
+				return "", errors.New("configuration file refers to an absent secret slot")
+			}
+			return o.ownApplicationSecret(slot, secretRef)
+		})
+		if err != nil {
+			return err
+		}
+		name := ownConfigFileName(component.ID, file.Path)
+		if _, duplicate := files[name]; duplicate {
+			return errors.New("own application configuration files collide")
+		}
+		files[name] = []byte(content)
+		service.Volumes = append(service.Volumes, "./"+name+":"+file.Path+":ro")
+		// The label is readable by everyone who may inspect the container, so it
+		// covers the reviewed text with its references, never a secret's value.
+		fmt.Fprintf(digest, "%s\x00%d\x00%s", file.Path, len(file.Content), file.Content)
+	}
+	addServiceConfigDigest(service, "sha256:"+hex.EncodeToString(digest.Sum(nil)))
+	return nil
+}
+
+// ownRouteLabels are the router labels of every web address one container
+// serves. Each address has its own router and service, named by its hostname.
+func (o *osStandaloneComposeWorkloadOperations) ownRouteLabels(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor, component string) map[string]string {
+	labels := map[string]string{}
+	routes := 0
+	for _, own := range bundle.OwnRoutes() {
+		if own.Component != component {
+			continue
+		}
+		routes++
+		for key, value := range standaloneComposeRouteLabels(own.Route, o.originServes(own.Route)) {
+			if _, present := labels[key]; present && strings.HasPrefix(key, "io.stackkit.route.") {
+				// These describe one route; the first address keeps them.
+				continue
+			}
+			labels[key] = value
+		}
+	}
+	if routes == 0 {
+		return nil
+	}
+	if routes > 1 {
+		// With several router services on one container Traefik no longer picks
+		// one by itself, so every router names its own.
+		for _, own := range bundle.OwnRoutes() {
+			if own.Component == component {
+				labels["traefik.http.routers.stackkit-"+own.Route.ServiceRef+".service"] = "stackkit-" + own.Route.ServiceRef
+			}
+		}
+	}
+	labels["traefik.docker.network"] = ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
+	return labels
+}
+
+// validateOwnRouteReadback requires the router labels of every web address on
+// the container that serves it.
+func (o *osStandaloneComposeWorkloadOperations) validateOwnRouteReadback(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor, statuses map[string]standaloneComposePS) error {
+	network := ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
+	for _, component := range bundle.Components {
+		status := statuses[component.ID]
+		observed := standaloneComposeCSVMap(status.Labels)
+		expected := o.ownRouteLabels(bundle, component.ID)
+		for key, value := range expected {
+			if observed[key] != value {
+				return fmt.Errorf("own application route readback differs at label %q", key)
+			}
+		}
+		for key := range observed {
+			if _, known := expected[key]; !known && strings.HasPrefix(key, "traefik.") {
+				return errors.New("own application container gained a route label")
+			}
+		}
+		if _, attached := standaloneComposeCSVSet(status.Networks)[network]; !attached {
+			return errors.New("own application container left its private network")
+		}
+	}
+	return nil
 }
 
 // RenderOwnApplication uses the catalog Compose renderer without reading
@@ -164,10 +341,33 @@ func RenderOwnApplication(b ownapplication.Bundle) ([]byte, error) {
 	return compose, err
 }
 
+// renderEarlierOwnApplication renders the files earlier releases wrote, the
+// newest first. Both kept fewer capabilities. The older one also named the
+// process limit only beside the resource limits; current Docker Compose refuses
+// that file, even to read a status.
+func (o *osStandaloneComposeWorkloadOperations) renderEarlierOwnApplication(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) ([][]byte, error) {
+	capabilities := []string{"CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE"}
+	newer, _, _, err := o.renderOwnApplicationWith(bundle, capabilities)
+	if err != nil {
+		return nil, err
+	}
+	bundle.Components = slices.Clone(bundle.Components)
+	for index := range bundle.Components {
+		resources := *bundle.Components[index].Resources
+		resources.PidsLimit = 0
+		bundle.Components[index].Resources = &resources
+	}
+	older, _, _, err := o.renderOwnApplicationWith(bundle, capabilities)
+	return [][]byte{newer, older}, err
+}
+
 // OwnApplicationRuntime supplies a bounded catalog-shaped input to the
 // existing native Compose operations. It owns no alternative executor.
 type OwnApplicationRuntime struct {
 	ops *osStandaloneComposeWorkloadOperations
+	// imports holds the archive of an image while it is imported; empty uses
+	// the temporary directory.
+	imports string
 }
 
 func NewOwnApplicationRuntime(workspace string) (*OwnApplicationRuntime, error) {
@@ -316,7 +516,7 @@ func (r *OwnApplicationRuntime) Read(ctx context.Context, b ownapplication.Bundl
 	if _, err = standaloneComposeContainerIdentities(p.bundle.Components, statuses, true); err != nil {
 		return nil, err
 	}
-	if err = validateStandaloneComposeRouteReadback(statuses[p.bundle.EntryComponent], p.bundle.Route, r.ops.originServes(p.bundle.Route)); err != nil {
+	if err = r.ops.validateOwnRouteReadback(p.bundle, statuses); err != nil {
 		return nil, err
 	}
 	return json.Marshal(statuses)
@@ -376,6 +576,15 @@ func (r *OwnApplicationRuntime) Control(ctx context.Context, b ownapplication.Bu
 	}
 
 	if b.Application.Firewalled() {
+		if b.Application.IsProject() {
+			// The end of the watcher kills what still runs. A project often holds
+			// a database, so its services first get their regular stop; one that
+			// fails here meets that kill.
+			if err = ownappfirewall.HoldProject(ownApplicationNetworkName(p.bundle.WorkloadRef, p.bundle.NodeRef)); err != nil {
+				return err
+			}
+			_, _ = r.ops.runner.Run(ctx, standaloneComposeRemovalArgs(p, append([]string{"stop", "--timeout", "30"}, ownApplicationServiceNames(p.bundle)...)...), p.directory)
+		}
 		if err = ownappfirewall.StopWatcher(ctx, ownApplicationNetworkName(p.bundle.WorkloadRef, p.bundle.NodeRef), action == "remove"); err != nil {
 			return err
 		}
@@ -478,12 +687,11 @@ func (r *OwnApplicationRuntime) admitImageConfiguration(ctx context.Context, b o
 }
 
 // ImageVersionLabel reads the org.opencontainers.image.version label of the
-// admitted local image of a one-container own application. A digest-pinned
-// adopted image has no tag, so a tag update compares against this label; an
-// image without it returns "".
+// one admitted local image b names. A digest-pinned adopted image has no tag,
+// so a tag update compares against this label; an image without it returns "".
 func (r *OwnApplicationRuntime) ImageVersionLabel(ctx context.Context, b ownapplication.Bundle) (string, error) {
-	if b.Application.IsProject() || !ownLocalImageID(b.ImageID) {
-		return "", errors.New("image version label requires the admitted local image of a one-container application")
+	if !ownLocalImageID(b.ImageID) {
+		return "", errors.New("image version label requires the admitted local image")
 	}
 	metadata, err := r.ops.runner.Run(ctx, []string{"image", "inspect", "--format", "{{json .Config}}", b.ImageID}, r.ops.workspaceRoot)
 	if err != nil {
@@ -559,9 +767,59 @@ func (o *osStandaloneComposeWorkloadOperations) startWorkload(ctx context.Contex
 	if err != nil {
 		return err
 	}
+	if p.bundle.OwnApplicationProject {
+		containers := []ownappfirewall.Container{}
+		for _, component := range ownStartOrder(p.bundle.Components) {
+			status, ok := statuses[component]
+			if !ok {
+				return errors.New("own firewall: exact stopped project container unavailable")
+			}
+			containers = append(containers, ownappfirewall.Container{Service: component, ID: status.ID})
+		}
+		return p.firewall.StartProjectWatcher(ctx, containers)
+	}
 	status, ok := statuses[p.bundle.EntryComponent]
 	if !ok {
 		return errors.New("own firewall: exact stopped app container unavailable")
 	}
 	return p.firewall.StartWatcher(ctx, status.ID)
+}
+
+// ownStartOrder lists the services of a project so that each one follows the
+// services it depends on; the contract admitted the graph without a cycle.
+func ownStartOrder(components []architecturev2renderer.ApplicationDeliveryComponentDescriptor) []string {
+	order, placed := []string{}, map[string]bool{}
+	var place func(id string)
+	place = func(id string) {
+		if placed[id] {
+			return
+		}
+		placed[id] = true
+		for _, component := range components {
+			if component.ID != id {
+				continue
+			}
+			for _, dependency := range component.DependsOn {
+				place(dependency)
+			}
+			order = append(order, id)
+		}
+	}
+	for _, component := range components {
+		place(component.ID)
+	}
+	return order
+}
+
+// ownRestartingStatuses reports a failed service of a firewalled project the
+// way Docker reports one it restarts itself: the watcher starts it again.
+func ownRestartingStatuses(statuses map[string]standaloneComposePS) map[string]standaloneComposePS {
+	observed := make(map[string]standaloneComposePS, len(statuses))
+	for service, status := range statuses {
+		if status.State == "exited" && ownappfirewall.RestartsExit(status.ExitCode) {
+			status.State = "restarting"
+		}
+		observed[service] = status
+	}
+	return observed
 }

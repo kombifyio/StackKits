@@ -903,6 +903,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.60 (2026-12-30)
+
+### Fixed
+
+* **own-app:** restart apps with a database, and keep the backup running beside a broken app
+* **install:** print a usable first-run command for a local owner
+
+## 0.72.59 (2026-12-30)
+
+### Added
+
+* **own-app:** apps of several containers, an isolated trial run, and a backup that keeps working
+
+### Fixed
+
+* **install:** give the complete command for a local-only Basement Kit
+
+## 0.72.58 (2026-12-30)
+
+### Added
+
+* **identity:** your assistant reads your Papra documents with its own read-only key
+* **identity:** let your assistant browse Emby libraries with a separate limited account
+* **homelab:** let your assistant use a server's apps without a terminal
+
+### Fixed
+
+* **own-app:** own apps start with the current Docker Compose
+* **own-app:** own apps start on a new Docker 29
+
+### Reverted
+
+* take the one-button connector pairing back out until the server proves its key
+
+## 0.72.57 (2026-12-30)
+
+### Fixed
+
+* **own-app:** the first application of a home can be your own, and it is monitored
+
+## 0.72.56 (2026-12-30)
+
+### Added
+
+* **identity:** your assistant reaches the apps on your server with its own limited access
+
+### Fixed
+
+* **homelab:** let the first setup finish on a server without Docker, and accept Mealie's storage path
+
+## 0.72.55 (2026-12-30)
+
+### Fixed
+
+* **stackkits:** use the installed Home Assistant settings and keep uncertain brokers visible
+
 ## 0.72.54 (2026-12-29)
 
 ### Fixed

@@ -9,7 +9,7 @@
 // retired add-on's unimplemented *arr services. Jellyfin has an owner-approved
 // setup action with bundled Pocket ID SSO. Emby's first-run wizard is the
 // owner's own step, after which StackKits verifies the existing administrator
-// and read-only /media library binding without storing an Emby credential.
+// and read-only /media library binding without storing an owner session.
 package media
 
 import "github.com/kombifyio/stackkits/foundation"
@@ -61,7 +61,7 @@ Package: foundation.#UseCasePackage & {
 		notes: [
 			"Media storage is Owner-custodied. This package does not claim the removed add-on's Sonarr, Radarr, Prowlarr or Bazarr services.",
 			"For Jellyfin, StackKits prepares or verifies the administrator with the jellyfin-owner-bootstrap action, finishes startup onboarding when requested and configures the bundled Pocket ID SSO plugin. Libraries, household accounts and playback stay owner-managed.",
-			"For Emby, StackKits verifies the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media folder binding with the emby-owner-bootstrap action. StackKits stores no Emby credential, never completes the wizard and never accepts a licence. Libraries, household accounts and playback stay owner-managed.",
+			"For Emby, StackKits verifies the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media folder binding with the emby-owner-bootstrap action. Owner verification stores no session, never completes the wizard and never accepts a licence. Libraries, household accounts and playback stay owner-managed.",
 		]
 	}
 
@@ -136,9 +136,8 @@ Package: foundation.#UseCasePackage & {
 		capabilities: ["lifecycle", "setup", "evidence"]
 	}
 
-	// Jellyfin only. Emby has no persistent credential or agent-operated API in
-	// StackKits; its bounded owner-setup verification uses ephemeral owner
-	// credentials.
+	// Only Jellyfin exposes a setup API. Emby library access uses the
+	// separate account declared in nodeAccess.
 	productApis: jellyfin: {
 		protocol: "rest"
 		basePath: "/"
@@ -167,7 +166,7 @@ Package: foundation.#UseCasePackage & {
 			// user, completes the wizard or accepts a licence.
 			name:        "emby-owner-bootstrap"
 			policy:      "on_demand"
-			description: "Verify the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media library binding. StackKits stores no Emby credential, never completes the wizard and never accepts a licence."
+			description: "Verify the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media library binding. Owner verification stores no session, never completes the wizard and never accepts a licence."
 		}]
 	}
 
@@ -217,9 +216,7 @@ Package: foundation.#UseCasePackage & {
 			path:         "use-cases/media/agent/audiobook-library/SKILL.md"
 		}]
 		// Each REST API entry applies only while its owning workload is
-		// selected. Emby has no entry because its bounded owner-setup
-		// verification uses ephemeral owner credentials and holds no
-		// persistent Emby credential or API key to hand to an agent.
+		// selected. Emby owner verification is a CLI helper only.
 		apis: [{
 			id:           "jellyfin"
 			alternatives: ["jellyfin"]
@@ -260,6 +257,29 @@ Package: foundation.#UseCasePackage & {
 			command:      "stackkit agent mcp-config"
 			purpose:      "Print the stackkit lifecycle MCP client connection."
 		}]
+		nodeAccess: {
+			jellyfin: {
+				auth: {kind: "header", headerName: "Authorization", prefix: ""}
+				credential: "restricted-account"
+				permissions: ["EnableAllFolders"]
+				limit:     "The separate account sees the libraries, not the owner's own watch progress."
+				household: false
+			}
+			emby: {
+				auth: {kind: "header", headerName: "x-emby-token", prefix: ""}
+				credential: "restricted-account"
+				permissions: ["EnableAllFolders"]
+				limit:     "The separate account sees the libraries, not the owner's own watch progress."
+				household: false
+			}
+			audiobookshelf: {
+				auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
+				credential: "restricted-account"
+				permissions: ["accessAllLibraries", "accessAllTags", "accessExplicitContent"]
+				limit:     "The separate account sees the libraries, not the owner's own listening progress."
+				household: false
+			}
+		}
 		configBaseline: {
 			status: "omitted"
 			reason: "Jellyfin runtime is the digest-pinned selected-PaaS bundle. Library volume is owner-custodied. StackKits does not author a separate Jellyfin configuration file."

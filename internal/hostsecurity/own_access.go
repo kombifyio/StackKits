@@ -123,12 +123,20 @@ func (o *observation) passesCloudRules(ctx context.Context, record ownAccessReco
 	return err == nil && source.Unmap().Is4() && record.User != "root" && settings != nil && slices.Equal(settings.ports(), []int{22})
 }
 
-// firstFirewallProblem says why the first firewall may not be installed, ""
-// when it may. A server without a record, or with a StackKits firewall already
-// in place, is judged as before.
+// Advanced repairs of the first firewall need independent access while SSH
+// is present, even when no individual controls were named. Only the local
+// installer's baseline apply can identify itself as the initial setup.
 func (r *repairer) firstFirewallProblem(ctx context.Context, policy FirewallPolicy) string {
+	if r.obs.recordedFirewall() != nil {
+		return ""
+	}
 	record, present := r.obs.ownAccess()
-	if !present || r.obs.recordedFirewall() != nil {
+	if !present {
+		if r.options.Mode == ModeAdvanced && !r.options.BaselineApply {
+			if absent, _ := r.obs.sshAbsent(); !absent {
+				return "no login of your own was confirmed for installing the first firewall; sign in over ssh with your own key and confirm it first"
+			}
+		}
 		return ""
 	}
 	if !r.obs.ownAccessWorks(ctx, record) {
@@ -149,7 +157,11 @@ func (r *repairer) firstFirewallProblem(ctx context.Context, policy FirewallPoli
 // holdFirstFirewall gives a missing firewall the reason why a repair would not
 // install it.
 func (o *observation) holdFirstFirewall(ctx context.Context, c Control) Control {
-	if _, present := o.ownAccess(); !present || c.State != StateDrifted || o.options.SiteKind != SiteHome || o.recordedFirewall() != nil {
+	if c.State != StateDrifted || o.options.SiteKind != SiteHome || o.recordedFirewall() != nil {
+		return c
+	}
+	_, present := o.ownAccess()
+	if !present && o.options.Mode != ModeAdvanced {
 		return c
 	}
 	settings, _ := o.sshdEffective(ctx)

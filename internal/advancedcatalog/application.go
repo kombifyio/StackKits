@@ -83,7 +83,7 @@ func applicationStackOperations() []Operation {
 		{Argv: []string{"--secret-env", "{environmentName}"}, Description: "Also classify this variable as a credential (repeatable); every value is hidden anyway."},
 		{Argv: []string{"--memory-mib", "{memoryMiB}"}, Description: "Memory limit in MiB for the adopted own application."},
 		{Argv: []string{"--cpus", "{cpus}"}, Description: "CPU limit for the adopted own application."},
-		{Argv: []string{"--adopt-compose-project"}, Description: "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3."},
+		{Argv: []string{"--adopt-compose-project"}, Description: "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3, or v5 when a service keeps several data mounts."},
 		{Argv: []string{"--http-service", "{httpService}"}, Description: "Compose service name to route HTTP traffic to when adopting a multi-service Compose project."},
 		{Argv: []string{"--enable-security-observability"}, Description: "Opt into Guard update and CVE vulnerability observability for this stacked application."},
 		{Argv: []string{"--enable-monitoring-integration"}, Description: "Opt into native integration with the active monitoring stack."},

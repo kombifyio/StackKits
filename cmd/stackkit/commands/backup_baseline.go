@@ -12,7 +12,10 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
+	"github.com/kombifyio/stackkits/internal/ownapplication"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
 )
 
@@ -129,6 +132,17 @@ func ensureBackupBaselineWithAuthority(ctx context.Context, workspace string, pr
 }
 
 func ensureBackupRepository(ctx context.Context, current nativeV2BackupAuthority) (string, error) {
+	// The policy already names the volumes of own applications. The component
+	// that reads them starts with those of the plan alone.
+	if !localbackuppolicy.IsCloudCore(current.Policy.Source.CoreModuleRef) {
+		volumes, err := ownapplication.BackupVolumeNames(current.WorkspaceRoot)
+		if err != nil {
+			return "", err
+		}
+		if err := nativehost.ReconcileOwnApplicationBackupMounts(ctx, current.WorkspaceRoot, volumes); err != nil {
+			return "", err
+		}
+	}
 	service, err := newNativeV2BackupService(current)
 	if err != nil {
 		return "", err

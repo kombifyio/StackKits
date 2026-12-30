@@ -1175,13 +1175,13 @@
           "name": "action",
           "type": "string",
           "default": "render",
-          "description": "create, update, rollback, start, stop, restart, remove, status, logs, render or discard-checkpoint",
+          "description": "create, update, rollback, start, stop, restart, remove, status, logs, render, discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)",
           "required": false
         },
         {
           "name": "adopt-compose-project",
           "type": "bool",
-          "description": "Adoption: adopt all services (2..8) of the container's Compose project as a homelab.own-application/v3 project",
+          "description": "Adoption: adopt all services (2..8) of the container's Compose project as a homelab.own-application/v3 project, or as v5 when a service keeps several data mounts",
           "required": false
         },
         {
@@ -1229,13 +1229,13 @@
         {
           "name": "delete-data",
           "type": "bool",
-          "description": "Delete the named volume on remove; default retains it in backup",
+          "description": "Delete every named volume of the application on remove; default retains them in backup",
           "required": false
         },
         {
           "name": "document",
           "type": "string",
-          "description": "Homelab own-application/v1, v2 or v3 JSON document (v2 outbound requires managed host firewall)",
+          "description": "Homelab own-application/v5 JSON document (1 to 8 services, start commands, several volumes, configuration files and web addresses), or the earlier v1, v2 or v3 (outbound Internet requires the managed host firewall)",
           "required": false
         },
         {
@@ -1289,7 +1289,7 @@
         {
           "name": "image-tag",
           "type": "string",
-          "description": "Update only: move a one-container application to this newer version tag of its own image (re-resolved before stopping, data checkpoint, verify, automatic rollback of image and data)",
+          "description": "Update only: move a one-container application, or one service of a homelab.own-application/v5 application (--service), to this newer version tag of its own image (re-resolved before stopping, data checkpoint, verify, automatic rollback of image and data)",
           "required": false
         },
         {
@@ -1307,7 +1307,7 @@
         {
           "name": "keep-secrets",
           "type": "bool",
-          "description": "On remove only: retain secrets with the retained named volume",
+          "description": "On remove only: retain secrets with the retained named volumes",
           "required": false
         },
         {
@@ -1367,7 +1367,7 @@
         {
           "name": "resolved-images-file",
           "type": "string",
-          "description": "JSON object of service and digest pairs from dry review; required for executing a tagged project image",
+          "description": "JSON object of service and digest pairs from dry review; required for executing a tagged image of a project or an own-application/v5 document",
           "required": false
         },
         {
@@ -1391,7 +1391,13 @@
         {
           "name": "secrets-file",
           "type": "string",
-          "description": "Private JSON environment-key/value input for application-scoped custody (a project uses <service>.<KEY> slots)",
+          "description": "Private JSON environment-key/value input for application-scoped custody (a project and an own-application/v5 document use <service>.<KEY> slots); never the values a v5 document lets the node make",
+          "required": false
+        },
+        {
+          "name": "service",
+          "type": "string",
+          "description": "With --image-tag: the service of a homelab.own-application/v5 application to update; required when it has several. Every other service keeps its exact image",
           "required": false
         }
       ],
@@ -11615,7 +11621,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit monitoring [flags]",
-      "short": "Register stacked own applications with the node's active monitoring",
+      "short": "Register own applications with the node's active monitoring",
       "description": "",
       "runnable": false,
       "examples": [],
@@ -11631,7 +11637,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit monitoring reconcile [flags]",
-      "short": "Add, update or remove the Uptime Kuma monitors of stacked own applications that chose monitoring",
+      "short": "Add, update or remove the Uptime Kuma monitors of own applications that chose monitoring",
       "description": "",
       "runnable": true,
       "examples": [],
@@ -13843,12 +13849,16 @@
       "group": "reference",
       "usage": "stackkit secrets reveal [flags]",
       "short": "Print one selected workload secret from local owner custody",
-      "description": "Print the existing value of one secret slot declared by a selected workload in the current CUE-valid StackSpec. Output contains secret material; use it only in a private terminal or an intentional pipe. No value is written to deploy logs or receipts.",
+      "description": "Print the existing value of one secret slot declared by a selected workload in the current CUE-valid StackSpec. Output contains secret material; use it only in a private terminal or an intentional pipe. No value is written to deploy logs or receipts. An own application is named own-<name>; its slot is the secret variable, in a project <service>.<VARIABLE>.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit secrets reveal --workload photos --slot database-password",
           "description": "Print the Photos database password from local owner custody"
+        },
+        {
+          "command": "stackkit secrets reveal --workload own-wiki --slot web.ADMIN_PASSWORD",
+          "description": "Print the administrator password the node made for the own application wiki"
         }
       ],
       "flags": [

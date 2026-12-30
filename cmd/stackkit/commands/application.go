@@ -240,6 +240,7 @@ func inspectApplicationPlan(ctx context.Context, workspace string, contract appl
 		return applicationlifecycle.AdoptionPlan{}, err
 	}
 	verifiedOwnerRef := observed.NativeOwnerRef
+	verifiedOwnerVersion := ""
 	if profile.RequiresOwnerGrant {
 		var grant struct {
 			AccessToken string `json:"accessToken"`
@@ -260,6 +261,7 @@ func inspectApplicationPlan(ctx context.Context, workspace string, contract appl
 			return applicationlifecycle.AdoptionPlan{}, errors.New("source_identity_conflict: authenticated native Owner does not belong to the inspected source account store")
 		}
 		verifiedOwnerRef = owner.UserID
+		verifiedOwnerVersion = owner.Version
 	} else {
 		if err := nativehost.ProbeAdoptedApplicationHealth(ctx, profile.ProfileRef, observed.Endpoint); err != nil {
 			return applicationlifecycle.AdoptionPlan{}, err
@@ -271,6 +273,19 @@ func inspectApplicationPlan(ctx context.Context, workspace string, contract appl
 	}
 	if !final.Source.Equal(observed.Source) {
 		return applicationlifecycle.AdoptionPlan{}, errors.New("stale_revision: application changed during source assessment; inspect again")
+	}
+	// If the live authenticated Home Assistant API disagrees with the version
+	// reported from /config, retain the version and settings as explicitly
+	// unknown rather than propagating an unproven version claim.
+	if final.Source.Instance != nil && final.Source.Instance.Version != "" && verifiedOwnerVersion != "" && final.Source.Instance.Version != verifiedOwnerVersion {
+		final.Source.Instance.Version = ""
+		if final.Contents != nil {
+			final.Contents.Settings = nil
+			if final.Contents.Unproven == nil {
+				final.Contents.Unproven = map[string]string{}
+			}
+			final.Contents.Unproven["setting"] = "version_differs"
+		}
 	}
 	contentsDigest, err := final.Contents.Digest()
 	if err != nil {

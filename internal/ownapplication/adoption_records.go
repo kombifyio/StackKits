@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,7 +13,10 @@ import (
 )
 
 type AdoptionData struct {
-	Service   string `json:"service,omitempty"`
+	Service string `json:"service,omitempty"`
+	// Name is the storage name inside a homelab.own-application/v5 service;
+	// every earlier version keeps one volume named data per service.
+	Name      string `json:"name,omitempty"`
 	Source    string `json:"source"`
 	MountPath string `json:"mountPath"`
 	Volume    string `json:"volume"`
@@ -21,6 +25,30 @@ type AdoptionData struct {
 	Bytes     int64  `json:"bytes,omitempty"`
 	FreeBytes int64  `json:"freeBytes,omitempty"`
 	Digest    string `json:"digest,omitempty"`
+}
+
+func (d AdoptionData) volumeName() string {
+	if d.Name == "" {
+		return "data"
+	}
+	return d.Name
+}
+
+// key names one data source of a project: its service, or the service and the
+// volume when services keep several.
+func (d AdoptionData) key() string {
+	if d.Name == "" {
+		return d.Service
+	}
+	return d.Service + "-" + d.Name
+}
+
+// field is the plan row prefix of the data source.
+func (d AdoptionData) field() string {
+	if d.Name == "" {
+		return d.Service + ".data"
+	}
+	return d.Service + ".data." + d.Name
 }
 
 // AdoptionOriginalContainer records one retained original container of a
@@ -34,6 +62,46 @@ type AdoptionOriginalContainer struct {
 	DataSource    string `json:"dataSource,omitempty"`
 	DataVolume    string `json:"dataVolume,omitempty"`
 	DataDigest    string `json:"dataDigest,omitempty"`
+	// Data replaces the three fields above in a homelab.own-application/v5
+	// adoption, whose services keep several named volumes.
+	Data []AdoptionOriginalData `json:"data,omitempty"`
+}
+
+// AdoptionOriginalData is one data source of a retained original, the named
+// volume it was copied into and the checksum both had.
+type AdoptionOriginalData struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Volume string `json:"volume,omitempty"`
+	Digest string `json:"digest,omitempty"`
+}
+
+func (o AdoptionOriginalContainer) dataSources() []string {
+	if len(o.Data) == 0 && o.DataSource != "" {
+		return []string{o.DataSource}
+	}
+	sources := make([]string, 0, len(o.Data))
+	for _, data := range o.Data {
+		sources = append(sources, data.Source)
+	}
+	return sources
+}
+
+func (o AdoptionOriginalContainer) copiedInto(volume string) bool {
+	return o.DataVolume == volume || slices.ContainsFunc(o.Data, func(data AdoptionOriginalData) bool { return data.Volume == volume })
+}
+
+// recordCopy keeps the volume, and once copied the checksum, of one data source.
+func (o *AdoptionOriginalContainer) recordCopy(sd AdoptionData) {
+	if sd.Name == "" {
+		o.DataVolume, o.DataDigest = sd.Volume, sd.Digest
+		return
+	}
+	for i := range o.Data {
+		if o.Data[i].Name == sd.Name {
+			o.Data[i].Volume, o.Data[i].Digest = sd.Volume, sd.Digest
+		}
+	}
 }
 
 type AdoptionCheckpoint struct {

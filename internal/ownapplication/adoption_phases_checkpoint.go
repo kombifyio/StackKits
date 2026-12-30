@@ -40,15 +40,13 @@ func checkpointDataSourceNotice(checkpoint AdoptionCheckpoint) string {
 	if len(origs) <= 1 {
 		src := checkpoint.DataSource
 		if src == "" && len(origs) == 1 {
-			src = origs[0].DataSource
+			src = strings.Join(origs[0].dataSources(), ", ")
 		}
 		return "The original container is removed. Its data source (" + src + ") is kept; delete it yourself when you no longer need it."
 	}
 	var srcs []string
 	for _, orig := range origs {
-		if orig.DataSource != "" {
-			srcs = append(srcs, orig.DataSource)
-		}
+		srcs = append(srcs, orig.dataSources()...)
 	}
 	if len(srcs) == 0 {
 		return "The original containers are removed. Their data sources are kept; delete them yourself when you no longer need them."

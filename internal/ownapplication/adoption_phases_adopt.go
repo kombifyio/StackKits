@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
@@ -68,13 +69,12 @@ func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionD
 	}
 	if len(p.originals) > 0 {
 		origs := append([]AdoptionOriginalContainer(nil), p.originals...)
-		volByService := map[string]string{}
-		for _, sd := range result.ServiceData {
-			volByService[sd.Service] = sd.Volume
-		}
 		for idx := range origs {
-			if vol, ok := volByService[origs[idx].Service]; ok {
-				origs[idx].DataVolume = vol
+			origs[idx].Data = slices.Clone(origs[idx].Data)
+			for _, sd := range result.ServiceData {
+				if sd.Service == origs[idx].Service {
+					origs[idx].recordCopy(sd)
+				}
 			}
 		}
 		checkpoint.OriginalContainers = origs
@@ -124,32 +124,32 @@ func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionD
 		project := localbackuppolicy.StandaloneComposeProjectName(app.WorkloadRef(), req.Installation.NodeRef)
 		for idx := range result.ServiceData {
 			sd := &result.ServiceData[idx]
-			logicalKey := localbackuppolicy.StandaloneComposeLogicalVolumeName(sd.Service, "data")
+			logicalKey := localbackuppolicy.StandaloneComposeLogicalVolumeName(sd.Service, sd.volumeName())
 			if _, err := docker.InspectVolume(ctx, sd.Volume); err != nil {
 				if err = docker.CreateComposeVolume(ctx, sd.Volume, project, logicalKey); err != nil {
-					return fail(fmt.Errorf("create the application volume for %s: %w", sd.Service, err))
+					return fail(fmt.Errorf("create the application volume for %s: %w", sd.key(), err))
 				}
 			}
-			src := p.serviceSources[sd.Service]
-			label := "copy-" + app.Name + "-" + sd.Service
+			src := p.serviceSources[sd.key()]
+			label := "copy-" + app.Name + "-" + sd.key()
 			if err := docker.Copy(ctx, req.HelperImage, label, src, sd.Volume); err != nil {
-				return fail(fmt.Errorf("copy data for %s: %w", sd.Service, err))
+				return fail(fmt.Errorf("copy data for %s: %w", sd.key(), err))
 			}
 			before, err := docker.Digest(ctx, req.HelperImage, label, src)
 			if err != nil {
-				return fail(fmt.Errorf("checksum the source for %s: %w", sd.Service, err))
+				return fail(fmt.Errorf("checksum the source for %s: %w", sd.key(), err))
 			}
 			after, err := docker.Digest(ctx, req.HelperImage, label, nativehost.OwnAdoptionMount{Type: "volume", Source: sd.Volume})
 			if err != nil {
-				return fail(fmt.Errorf("checksum the copy for %s: %w", sd.Service, err))
+				return fail(fmt.Errorf("checksum the copy for %s: %w", sd.key(), err))
 			}
 			if before != after {
-				return fail(fmt.Errorf("the copy for %s differs from its source (%s != %s)", sd.Service, after, before))
+				return fail(fmt.Errorf("the copy for %s differs from its source (%s != %s)", sd.key(), after, before))
 			}
 			sd.Digest = after
 			for j := range checkpoint.OriginalContainers {
 				if checkpoint.OriginalContainers[j].Service == sd.Service {
-					checkpoint.OriginalContainers[j].DataDigest = after
+					checkpoint.OriginalContainers[j].recordCopy(*sd)
 				}
 			}
 		}

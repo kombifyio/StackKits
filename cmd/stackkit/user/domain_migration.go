@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/remotereach"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -359,8 +360,17 @@ func (h liveHousehold) MigrateBasementDomain(ctx context.Context, specPath, to s
 		// A change that is open already passed this when it started; half made,
 		// it may name the new origin, for which no set can exist yet.
 		signInSite, siteErr := localevidence.KeptSignInSite(h.workspace)
-		if keepsSignIn := siteErr == nil && signInSite != ""; !keepsSignIn && localowner.RequireNoOpenDomainChange(h.workspace) == nil {
+		unopened := localowner.RequireNoOpenDomainChange(h.workspace) == nil
+		if keepsSignIn := siteErr == nil && signInSite != ""; !keepsSignIn && unopened {
 			if err := identity.RequireRecoverySetWritten(h.workspace, "user owner migrate-domain"); err != nil {
+				return err
+			}
+		}
+		// The change starts from the core exactly as its definition describes
+		// it. The Apply that ends it gives the backup component the volumes of
+		// own applications back, and so does the next backup.
+		if unopened {
+			if err := nativehost.ReconcileOwnApplicationBackupMounts(ctx, h.workspace, nil); err != nil {
 				return err
 			}
 		}

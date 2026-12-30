@@ -186,6 +186,10 @@ func standaloneComposeProbeHeader(moduleRef string) http.Header {
 func (osStandaloneComposeHTTPProber) Probe(ctx context.Context, target string, header http.Header) (int, error) {
 	transport := &http.Transport{Proxy: nil}
 	defer transport.CloseIdleConnections()
+	return probeWithTransport(ctx, transport, target, header)
+}
+
+func probeWithTransport(ctx context.Context, transport *http.Transport, target string, header http.Header) (int, error) {
 	client := &http.Client{
 		Timeout:   10 * time.Second,
 		Transport: transport,

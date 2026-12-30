@@ -187,8 +187,13 @@
       "pattern": "^(start|stop|restart|rollback|remove)$"
     },
     {
+      "name": "ownApplicationService",
+      "description": "Service of a homelab.own-application/v5 application whose image a tag update replaces.",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    {
       "name": "ownApplicationDocumentFile",
-      "description": "Workspace-relative desired own-application document (homelab.own-application/v1, v2 or v3, at most 64 KiB)."
+      "description": "Workspace-relative desired own-application document (homelab.own-application/v1, v2, v3 or v5, at most 64 KiB)."
     },
     {
       "name": "ownApplicationSecretsFile",
@@ -2259,7 +2264,7 @@
           "argv": [
             "--adopt-compose-project"
           ],
-          "description": "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3."
+          "description": "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3, or v5 when a service keeps several data mounts."
         },
         {
           "argv": [
@@ -2360,7 +2365,7 @@
           "argv": [
             "--adopt-compose-project"
           ],
-          "description": "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3."
+          "description": "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3, or v5 when a service keeps several data mounts."
         },
         {
           "argv": [
@@ -2771,7 +2776,7 @@
       "operation": "monitoring.reconcile",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Converge the node's Uptime Kuma to the stacked own applications that chose the monitoring integration: add or update one HTTP monitor each (TLS verification stays on unless the route's issuer is the node's own certificate authority) and remove every other monitor StackKits created, including the last one. Without a running Kuma, or with a Kuma that has its own login enabled, nothing changes and each application reports not registered with the reason.",
+      "summary": "Converge the node's Uptime Kuma to the own applications that chose the monitoring integration: add or update one HTTP monitor each (TLS verification stays on unless the route's issuer is the node's own certificate authority) and remove every other monitor StackKits created, including the last one. Without a running Kuma, or with a Kuma that has its own login enabled, nothing changes and each application reports not registered with the reason.",
       "command": "stackkit monitoring reconcile",
       "argv": [
         "monitoring",
@@ -3101,7 +3106,7 @@
             "--secrets-file",
             "{ownApplicationSecretsFile}"
           ],
-          "description": "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."
+          "description": "Required when the document declares secrets the node does not make itself (generatedSecrets of a v5 document): private JSON file (0600) of those keys and single-line values, the same content for the review and the execution. Values never appear in a result."
         }
       ],
       "mutates": true,
@@ -3115,9 +3120,9 @@
       "inputs": [
         {
           "placeholder": "ownApplicationDocumentFile",
-          "schemaVersion": "homelab.own-application/v3",
-          "schema": "schemas/homelab-own-application-v3.schema.json",
-          "description": "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
+          "schemaVersion": "homelab.own-application/v5",
+          "schema": "schemas/homelab-own-application-v5.schema.json",
+          "description": "Desired own application: homelab.own-application/v5 (1 to 8 services with their own start command, several named volumes, configuration files, passwords the node makes itself, several web addresses, sign-in exceptions and outbound Internet), or the earlier v1 or v2 (one container) or v3 (a project), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
         }
       ],
       "results": [
@@ -3158,7 +3163,7 @@
             "--secrets-file",
             "{ownApplicationSecretsFile}"
           ],
-          "description": "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."
+          "description": "Required when the document declares secrets the node does not make itself (generatedSecrets of a v5 document): private JSON file (0600) of those keys and single-line values, the same content for the review and the execution. Values never appear in a result."
         }
       ],
       "mutates": false,
@@ -3172,9 +3177,9 @@
       "inputs": [
         {
           "placeholder": "ownApplicationDocumentFile",
-          "schemaVersion": "homelab.own-application/v3",
-          "schema": "schemas/homelab-own-application-v3.schema.json",
-          "description": "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
+          "schemaVersion": "homelab.own-application/v5",
+          "schema": "schemas/homelab-own-application-v5.schema.json",
+          "description": "Desired own application: homelab.own-application/v5 (1 to 8 services with their own start command, several named volumes, configuration files, passwords the node makes itself, several web addresses, sign-in exceptions and outbound Internet), or the earlier v1 or v2 (one container) or v3 (a project), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
         }
       ],
       "results": [
@@ -3618,6 +3623,54 @@
       }
     },
     {
+      "operation": "own-application.trial",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Try a drafted document before anybody approves it: import its images, start its services in a throwaway project without Internet, home network, host, route or published port, with empty volumes and made-up secrets, wait for every declared web port (at most 3 minutes, 10 in all) and remove everything again, images included. Returns trial with a verdict (works, fails or inconclusive), stable reason codes and the facts of each service. It mutates the node only while it runs: it holds the lifecycle lock, so no other mutation runs beside it, and touches no application, custody or backup. Therefore no owner approval, review digest or capability belongs to it. Do not repeat it unchanged; correct the document first.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "trial",
+        "--document",
+        "{ownApplicationDocumentFile}",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "ownApplicationDocumentFile",
+          "schemaVersion": "homelab.own-application/v5",
+          "schema": "schemas/homelab-own-application-v5.schema.json",
+          "description": "Desired own application: homelab.own-application/v5 (1 to 8 services with their own start command, several named volumes, configuration files, passwords the node makes itself, several web addresses, sign-in exceptions and outbound Internet), or the earlier v1 or v2 (one container) or v3 (a project), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-result/v1",
+          "schema": "internal/ownapplication/trial.go",
+          "description": "Raw own-application result (no command-result envelope): outcome tried with trial, also when the verdict is fails; or refused with a reasonCode such as image_import_failed, image_unsupported, memory_insufficient, disk_insufficient, trial_time_limit or trial_removal_incomplete. Log text comes from an untrusted image."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "own-application.update",
       "status": "available",
       "sinceRelease": "pending",
@@ -3642,6 +3695,13 @@
         "--json"
       ],
       "optionalArgs": [
+        {
+          "argv": [
+            "--service",
+            "{ownApplicationService}"
+          ],
+          "description": "homelab.own-application/v5: the service to update, the same in the review and the execution. Required when the application has several services, refused for v1, v2 and v4."
+        },
         {
           "argv": [
             "--allow-major"
@@ -3711,7 +3771,15 @@
         "--dry-run",
         "--json"
       ],
-      "optionalArgs": [],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--service",
+            "{ownApplicationService}"
+          ],
+          "description": "homelab.own-application/v5: the service to update, the same in the review and the execution. Required when the application has several services, refused for v1, v2 and v4."
+        }
+      ],
       "mutates": false,
       "requires": {
         "capability": false,

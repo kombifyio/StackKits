@@ -7,8 +7,6 @@ import (
 	"time"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
-	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
-	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -53,7 +51,7 @@ func (x *execution) admitImages(ctx context.Context) error {
 
 func (x *execution) resolveImages(ctx context.Context) error {
 	if x.bundle.Application.IsProject() {
-		return resolveProjectImages(ctx, &x.bundle, x.req)
+		return resolveProjectImages(ctx, &x.bundle, x.req, x.current.Bundle)
 	}
 	if x.req.Action == "render" {
 		_, d, _ := contract.SplitImage(x.bundle.Application.Image)
@@ -103,10 +101,18 @@ func (x *execution) bindFirewall(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
+		if x.bundle.Application.IsProject() {
+			if guard.Policy, e = guard.Policy.WithMembers(serviceNames(x.bundle.Application)); e != nil {
+				return e
+			}
+		}
 		x.rulesetDigest = guard.Policy.Digest()
 	}
 	x.out.FirewallRulesetDigest = x.rulesetDigest
 	x.policyDigest = ownappfirewall.DefinitionDigest()
+	if x.bundle.Application.IsProject() {
+		x.policyDigest = ownappfirewall.ProjectDefinitionDigest()
+	}
 	x.out.FirewallPolicyDigest = x.policyDigest
 	x.out.NetworkNotice = firewallNotice(x.bundle.Application)
 	return nil
@@ -115,9 +121,7 @@ func (x *execution) bindFirewall(ctx context.Context) error {
 // review fills the reviewed record, route and backup scope and digests the
 // exact action the owner approves.
 func (x *execution) review() {
-	if !x.bundle.Application.Protected() {
-		x.out.NetworkNotice += "; without a sign-in it answers on the home network only, also when the homelab opens away from home"
-	}
+	x.reviewRoutes()
 	x.out.ReviewDigest = x.reviewDigest()
 	if x.admittedIdentity != nil {
 		x.admittedIdentity.ReviewDigest = x.out.ReviewDigest
@@ -127,17 +131,7 @@ func (x *execution) review() {
 	if x.admittedIdentity != nil {
 		x.out.Record.Admission = x.admittedIdentity
 	}
-	route := architecturev2renderer.OwnApplicationAccessRoute(x.bundle)
-	x.out.Route = &route
-	if x.bundle.Application.IsProject() {
-		for _, s := range x.bundle.Application.Services {
-			if s.Volume != nil {
-				x.out.BackupVolumes = append(x.out.BackupVolumes, localbackuppolicy.StandaloneComposeVolumeName(x.bundle.Application.WorkloadRef(), x.installation.NodeRef, s.Name, "data"))
-			}
-		}
-	} else if x.bundle.Application.Volume != nil {
-		x.out.BackupVolumes = []string{localbackuppolicy.StandaloneComposeVolumeName(x.bundle.Application.WorkloadRef(), x.installation.NodeRef, "app", "data")}
-	}
+	x.out.BackupVolumes = append(x.out.BackupVolumes, applicationVolumes(x.bundle)...)
 }
 
 func (x *execution) reviewDigest() string {
@@ -219,6 +213,7 @@ func (x *execution) admitRuntimeImage(ctx context.Context) error {
 	if !x.replacesImage() {
 		return nil
 	}
+	x.keepAdmittedImages()
 	var err error
 	if x.bundle, err = x.runtime.AdmitImage(ctx, x.bundle); err != nil {
 		return err
@@ -228,6 +223,21 @@ func (x *execution) admitRuntimeImage(ctx context.Context) error {
 		x.admittedIdentity.BundleRevision = hash(x.bundle)
 	}
 	return nil
+}
+
+// keepAdmittedImages names the local image of every service whose approved
+// image stays, so a tag update and its way back fetch only the image that
+// changes. Any other replacement imports every image again.
+func (x *execution) keepAdmittedImages() {
+	if x.bundle.Application.APIVersion != contract.APIVersionV5 || (x.req.ImageTag == "" && x.req.Action != "rollback") {
+		return
+	}
+	x.bundle.ImageIDs = map[string]string{}
+	for service, resolved := range x.bundle.ResolvedImages {
+		if id := x.current.Bundle.ImageIDs[service]; id != "" && x.current.Bundle.ResolvedImages[service] == resolved {
+			x.bundle.ImageIDs[service] = id
+		}
+	}
 }
 
 func (x *execution) recordPending() error {
@@ -301,6 +311,9 @@ func (x *execution) replace(ctx context.Context) error {
 		if err := localevidence.StoreEncryptedLocalIssuedSecret(x.workspace, x.bundle.Application.ExpectedSecretRef(key), []byte(value)); err != nil {
 			return errors.New("own application secret custody write pending")
 		}
+	}
+	if err := x.makeSecrets(); err != nil {
+		return err
 	}
 	if err := x.runtime.Apply(ctx, x.bundle); err != nil {
 		return pendingOperation(err)
@@ -394,7 +407,7 @@ func (x *execution) settleRemoval(ctx context.Context) error {
 		if x.next.Bundle.Application.IsProject() {
 			services := append([]contract.Service(nil), x.next.Bundle.Application.Services...)
 			for index := range services {
-				services[index].Volume = nil
+				services[index].Volume, services[index].Volumes = nil, nil
 			}
 			x.next.Bundle.Application.Services = services
 		} else {

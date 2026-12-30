@@ -181,6 +181,13 @@ func (q *dockerV2Quiescer) StopContainer(ctx context.Context, id string) error {
 	if _, ok := dockerStopSignal(container.StopSignal); !ok {
 		return fmt.Errorf("Docker container %q has an unsupported stop signal", container.ID)
 	}
+	if graph, ok := q.applicationGraphs[container.ComposeProject]; ok && graph.runtime.Firewalled {
+		// Without this the watcher could take the stop for a failure and start
+		// the service again while its data is copied. StartContainer resumes it.
+		if err := ownappfirewall.Hold(container.ComposeProject+"_private", container.ID); err != nil {
+			return err
+		}
+	}
 	controlled := false
 	if q.applicationControl != nil && container.ComponentRef != "" {
 		controlled, err = q.applicationControl(ctx, q.applicationGraphs[container.ComposeProject].runtime, container.ComponentRef, "stop")

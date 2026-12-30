@@ -76,6 +76,7 @@ type osStandaloneComposeWorkloadOperations struct {
 	ownFirewallFactory func(context.Context, string, bool, ...ownappfirewall.AllowTarget) (*ownappfirewall.Guard, error)
 	workspaceRoot      string
 	preview            bool
+	trial              *ownTrial
 	runner             standaloneComposeProcessRunner
 	prober             standaloneComposeHTTPProber
 	tcpProber          func(context.Context, string) error
@@ -189,6 +190,11 @@ func (o *osStandaloneComposeWorkloadOperations) PrepareWorkloadCompose(
 		guard, err := factory(ctx, ownApplicationNetworkName(project.bundle.WorkloadRef, project.bundle.NodeRef), project.bundle.OwnApplicationOutbound, allowlist...)
 		if err != nil {
 			return NativeWorkloadCompose{}, err
+		}
+		if project.bundle.OwnApplicationProject {
+			if guard.Policy, err = guard.Policy.WithMembers(ownApplicationServiceNames(project.bundle)); err != nil {
+				return NativeWorkloadCompose{}, err
+			}
 		}
 		if o.ownFirewallRuleset == "" || guard.Policy.Digest() != o.ownFirewallRuleset {
 			return NativeWorkloadCompose{}, errors.New("own firewall: concrete static rules changed since review; review again")

@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:b7d1defdf29f4b80d914dacff1fb41da088b127df87e60ea4f6815437ce269e8",
+  "contentDigest": "sha256:410b00d840cd4a150eac3d4d73f3d34949f2187ec63164848c98f407b572afc5",
   "operations": [
     {
       "command": [
@@ -308,7 +308,7 @@
     {
       "arguments": [
         {
-          "description": "Exact lifecycle action",
+          "description": "Exact lifecycle action; trial starts the document_file in isolation without a review, reports per service what works or why not, and removes everything again",
           "enum": [
             "render",
             "create",
@@ -320,7 +320,8 @@
             "remove",
             "status",
             "logs",
-            "discard-checkpoint"
+            "discard-checkpoint",
+            "trial"
           ],
           "flag": "--action",
           "kind": "string",
@@ -357,7 +358,7 @@
           "name": "plan_digest"
         },
         {
-          "description": "Stack it: adopt all services (2..8) of the container's Compose project together as homelab.own-application/v3",
+          "description": "Stack it: adopt all services (2..8) of the container's Compose project together as homelab.own-application/v3, or v5 when a service keeps several data mounts",
           "flag": "--adopt-compose-project",
           "kind": "boolean",
           "name": "adopt_compose_project"
@@ -393,7 +394,7 @@
           "name": "monitoring_integration"
         },
         {
-          "description": "Local Homelab own-application/v1, v2 or v3 JSON file; custody references only",
+          "description": "Local Homelab own-application/v5 JSON file (1 to 8 services with start command, several volumes, configuration files, several web addresses, sign-in exceptions and outbound Internet), or v1, v2 or v3; custody references only",
           "flag": "--document",
           "kind": "string",
           "name": "document_file"
@@ -423,6 +424,12 @@
           "name": "image_tag"
         },
         {
+          "description": "With image_tag: the service of an own-application/v5 application to update; required when it has several; every other service keeps its exact image",
+          "flag": "--service",
+          "kind": "string",
+          "name": "service"
+        },
+        {
           "description": "With image_tag: admit another major version or an unversioned running image; never a downgrade or another variant",
           "flag": "--allow-major",
           "kind": "boolean",
@@ -441,7 +448,7 @@
           "name": "capability_file"
         },
         {
-          "description": "JSON object of service and digest pairs from dry review for a tagged project execution",
+          "description": "JSON object of service and digest pairs from dry review for a tagged execution of a project or an own-application/v5 document",
           "flag": "--resolved-images-file",
           "kind": "string",
           "name": "resolved_images_file"
@@ -453,7 +460,7 @@
           "name": "secrets_file"
         },
         {
-          "description": "Remove only: explicitly retain secrets with the retained volume",
+          "description": "Remove only: explicitly retain secrets with the retained volumes",
           "flag": "--keep-secrets",
           "kind": "boolean",
           "name": "keep_secrets"

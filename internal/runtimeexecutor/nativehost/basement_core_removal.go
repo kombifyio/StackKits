@@ -471,7 +471,8 @@ func (r basementCoreRemover) projectContainers(
 		}
 		if workingDir := labels[composeWorkingDirLabel]; workingDir == "" || filepath.Clean(workingDir) != filepath.Clean(runtimeDir) ||
 			(!composeConfigFilesExact(labels[composeConfigFilesLabel], composePath) &&
-				!cloudSessionConfigFilesExact(r.profile.project, service, labels[composeConfigFilesLabel], runtimeDir, composePath)) {
+				!cloudSessionConfigFilesExact(r.profile.project, service, labels[composeConfigFilesLabel], runtimeDir, composePath) &&
+				!ownApplicationBackupConfigFilesExact(r.profile.project, service, labels[composeConfigFilesLabel], composePath)) {
 			return nil, errors.New("Core container is not bound to this workspace's applied Compose definition")
 		}
 		result = append(result, basementCoreRemovalContainer{Service: service, ID: id})

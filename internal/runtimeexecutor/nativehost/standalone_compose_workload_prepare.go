@@ -24,6 +24,9 @@ type standaloneComposeProject struct {
 	runtimeProject string
 	directory      string
 	compose        []byte
+	// earlierCompose are the files earlier releases wrote for the same own
+	// application; verifyPersisted replaces them.
+	earlierCompose [][]byte
 	environment    []byte
 	configFiles    map[string][]byte
 	bundle         architecturev2renderer.ApplicationDeliveryBundleDescriptor
@@ -183,6 +186,12 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 	if err != nil {
 		return standaloneComposeProject{}, err
 	}
+	var earlierCompose [][]byte
+	if bundle.OwnApplication {
+		if earlierCompose, err = o.renderEarlierOwnApplication(bundle); err != nil {
+			return standaloneComposeProject{}, err
+		}
+	}
 	// Pull configuration belongs to Apply. Readback and HTTP setup must not
 	// resolve or compare renewable grants with the installed application files.
 	if bundle.ModuleRef == "stackkits-wiki-runtime" && includePullCustody {
@@ -199,7 +208,7 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 	return standaloneComposeProject{
 		activation: facts.activation,
 		unitRef:    deployment.UnitRef,
-		name:       name, directory: directory, compose: compose, environment: environment,
+		name:       name, directory: directory, compose: compose, earlierCompose: earlierCompose, environment: environment,
 		configFiles: configFiles, bundle: bundle, entry: entry,
 	}, nil
 }

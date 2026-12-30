@@ -180,6 +180,11 @@ type Route struct {
 	// is not the homelab's first one. The gate asks it who a browser at home is
 	// before it hands that person their application session.
 	LANSignInService string `json:"lanSignInService,omitempty"`
+	// SignInExceptions are the paths below which an own application signs its
+	// callers in itself (SignInExcepted), for its phone apps and webhooks. The
+	// gate waives its sign-in there on the LAN listener only and hands on no
+	// identity; away from home every path keeps the sign-in.
+	SignInExceptions []string `json:"signInExceptions,omitempty"`
 }
 
 // Table is the complete route table of one server.
@@ -284,6 +289,9 @@ func (r Route) validate() error {
 		if !slices.Contains(HTTPMethods, method) {
 			return errors.New("unknown HTTP method")
 		}
+	}
+	if err := r.validateSignInExceptions(); err != nil {
+		return err
 	}
 	switch {
 	case r.Authentication == AuthenticationNone && r.Privilege != PrivilegeUser:

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
@@ -240,6 +241,9 @@ func RemoveMarketplaceWorkload(ctx context.Context, workspace string, request wo
 		if err := saveMarketplaceCustody(view, state); err != nil {
 			return result, err
 		}
+	}
+	if err := appsetup.RemoveNodeAppAccess(workspace, request.WorkloadRef); err != nil {
+		return result, err
 	}
 	journal.Complete = true
 	if err := writeMarketplaceRemoval(view, workspace, journal); err != nil {

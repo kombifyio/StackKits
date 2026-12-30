@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -288,7 +289,7 @@ func (a *containerAdoption) changeHostOverrides() {
 		p.row("cgroupns_daemon_default", "cgroupns", RowChanged, "host", "daemon default", "own applications take the daemon default cgroup namespace (host is the default only on cgroup v1 hosts)")
 	}
 	if len(c.HostConfig.CapDrop) != 0 {
-		p.row("capabilities_fixed_policy", "cap-drop", RowChanged, strings.Join(c.HostConfig.CapDrop, ","), "ALL, then CHOWN, SETUID, SETGID, NET_BIND_SERVICE", "own applications use the fixed capability policy", "dropped", strings.Join(c.HostConfig.CapDrop, ","))
+		p.row("capabilities_fixed_policy", "cap-drop", RowChanged, strings.Join(c.HostConfig.CapDrop, ","), "ALL, then "+strings.Join(architecturev2renderer.OwnApplicationCapabilities, ", "), "own applications use the fixed capability policy", "dropped", strings.Join(c.HostConfig.CapDrop, ","))
 	}
 	for field, dropped := range map[string]int{"extra-hosts": len(c.HostConfig.ExtraHosts), "dns": len(c.HostConfig.DNS), "sysctls": len(c.HostConfig.Sysctls), "tmpfs": len(c.HostConfig.Tmpfs), "group-add": len(c.HostConfig.GroupAdd), "ulimits": len(c.HostConfig.Ulimits)} {
 		if dropped != 0 {
@@ -354,7 +355,7 @@ func (a *containerAdoption) keepData(data []int) {
 func (a *containerAdoption) refuseImageVolumes() {
 	app := a.app
 	for declared := range a.image.Config.Volumes {
-		if app.Volume == nil || declared != app.Volume.MountPath {
+		if app.Volume == nil || !contract.KeepsImageVolume(app.Volume.MountPath, declared) {
 			a.p.refuse("refused_image_volume", "image volume "+declared, declared, "the image declares a volume the application does not keep as its one named volume", "mountPath", declared)
 		}
 	}

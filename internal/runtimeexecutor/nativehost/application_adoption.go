@@ -88,7 +88,7 @@ try:
  entries=[e for e in json.loads((p/'.storage'/'core.config_entries').read_bytes())['data']['entries'] if e.get('source')!='ignore']
  found={e['domain'] for e in entries}
  if len(found)>1000 or not all(re.fullmatch(r'[a-z0-9_]{1,64}',d) for d in found): raise ValueError
- places={located(e.get('data',{}).get('broker')) for e in entries if e['domain']=='mqtt'}
+ places={located((e.get('data') if isinstance(e.get('data'),dict) else {}).get('broker')) for e in entries if e['domain']=='mqtt'}
  sticks=serial([[e.get('data'),e.get('options')] for e in entries])
  if len(sticks)>64: raise ValueError
  domains=found; radios=sticks; owners_of={e['entry_id']:e['domain'] for e in entries if isinstance(e.get('entry_id'),str)}
@@ -186,17 +186,25 @@ modules={}
 def module(at):
  if at in modules: return modules[at]
  f=home.joinpath(*at); package=at if f.is_dir() else at[:-1]
- names=modules[at]={}
+ names={}
  def put(name,value): names[name]=None if name in names else value
  for n in ast.parse(small(f/'__init__.py' if f.is_dir() else f.with_suffix('.py'),4194304)).body:
   if isinstance(n,ast.Import):
-   for a in n.names: put(a.asname or a.name.split('.')[0],('library',a.name if a.asname else a.name.split('.')[0]))
+   for a in n.names:
+    parts=tuple(a.name.split('.'))
+    if parts[:1]==('homeassistant',):
+     mod=parts[1:]
+     sub=home.joinpath(*mod)
+     owner=('module',mod) if a.asname or not mod else ('path',mod,mod)
+     put(a.asname or parts[0],owner if sub.is_dir() or sub.with_suffix('.py').is_file() else None)
+    else: put(a.asname or parts[0],('library',a.name if a.asname else parts[0]))
   elif isinstance(n,ast.ImportFrom):
    parts=tuple((n.module or '').split('.')) if n.module else ()
    if n.level: base=package[:len(package)-n.level+1]+parts
    elif parts[:1]==('homeassistant',): base=parts[1:]
    else: base=None
    for a in n.names:
+    if a.name=='*': raise Unstated
     if base is None: put(a.asname or a.name,('library',n.module+'.'+a.name)); continue
     sub=home.joinpath(*base,a.name)
     put(a.asname or a.name,('module',base+(a.name,)) if sub.is_dir() or sub.with_suffix('.py').is_file() else ('name',base,a.name))
@@ -211,6 +219,7 @@ def module(at):
     elif isinstance(x,(ast.Subscript,ast.Attribute)) and not isinstance(x.ctx,ast.Load): names.update({y.id:None for y in ast.walk(x) if isinstance(y,ast.Name)})
     elif isinstance(x,ast.alias): names[x.asname or x.name.split('.')[0]]=None
     elif isinstance(x,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)): names[x.name]=None
+ modules[at]=names
  return names
 BUILTIN={'str':'text','int':'integer','float':'number','bool':'boolean','dict':'group','list':'list'}
 def resolve(at,node,depth=0):
@@ -223,7 +232,12 @@ def resolve(at,node,depth=0):
   return resolve(at,names[node.id],depth+1)
  if isinstance(node,ast.Attribute):
   _,owner=resolve(at,node.value,depth+1)
-  if not isinstance(owner,tuple) or owner[0]!='module': raise Unstated
+  if not isinstance(owner,tuple): raise Unstated
+  if owner[0]=='path':
+   # A qualified import binds only the path it loaded, never sibling files.
+   if node.attr!=owner[1][0]: raise Unstated
+   return at,('module',owner[2]) if len(owner[1])==1 else ('path',owner[1][1:],owner[2])
+  if owner[0]!='module': raise Unstated
   return resolve(owner[1],ast.Name(node.attr,ast.Load()),depth+1)
  return at,node
 def validator(at,node):
@@ -233,6 +247,10 @@ def validator(at,node):
   try: _,owner=resolve(at,node.func.value)
   except Unstated: return ''
   return node.func.attr if owner in (('library','voluptuous'),('library','probatio')) else ''
+ if isinstance(node.func,ast.Name):
+  try: _,owner=resolve(at,node.func)
+  except Unstated: return ''
+  if isinstance(owner,tuple) and owner[0]=='library' and owner[1].startswith(('voluptuous.','probatio.')): return owner[1].split('.',1)[1]
  return ''
 def plain(at,node):
  at,node=resolve(at,node)
@@ -252,8 +270,9 @@ def rule(at,node,depth=0):
  if call and call!='Schema' and any(k.arg!='msg' for k in node.keywords): raise Unstated
  if isinstance(node,ast.Name): return {'type':BUILTIN[node.id],**({'unproven':'allowed'} if node.id in ('dict','list') else {})}
  if isinstance(node,ast.FunctionDef):
-  kind=BUILTIN.get(getattr(node.returns,'id',''))
-  if not kind: raise Unstated
+  ret=node.returns.value if isinstance(node.returns,ast.Subscript) and getattr(node.returns.value,'id','') in ('list','dict') else node.returns
+  kind=BUILTIN.get(getattr(ret,'id',''))
+  if not kind or ret.id in module(at): raise Unstated
   # Only a check that returns both truth values is proven to accept both.
   both={x.value.value for x in ast.walk(node) if isinstance(x,ast.Return) and isinstance(x.value,ast.Constant) and type(x.value.value) is bool}
   return {'type':kind,**({} if kind=='boolean' and len(both)==2 else {'unproven':'allowed'})}
@@ -308,7 +327,7 @@ settings=None; stated=None
 try:
  if home is None: raise OSError
  release='.'.join(str(plain(('const',),ast.Name(n,ast.Load()))) for n in ('MAJOR_VERSION','MINOR_VERSION','PATCH_VERSION'))
- if release!=version: gaps['setting']='version_differs' if version else 'not_conclusive'
+ if release!=version: gaps['setting']='version_differs' if version else 'not_conclusive'; version=''
  else:
   stated=home
   accepted=[v for _,v in sorted(settings_of(('core_config',),ast.Name('CORE_CONFIG_SCHEMA',ast.Load())).items()) if v]
@@ -381,6 +400,7 @@ else:
    except (OSError,ValueError,TypeError,AttributeError): gaps.setdefault('external_service','not_conclusive')
  except (OSError,ValueError): gaps['external_service']='not_readable'
 if len(items)>1000: items=[]; gaps={**{k:v for k,v in gaps.items() if k=='setting'},**{k:'not_conclusive' for k in ('community_package','custom_integration','database','external_service')+(('addon','network_storage') if 'SUPERVISOR' in os.environ else ())}}
+if configuration['mqttBroker']=='none' and ('external_service' in gaps or any(i['kind']=='external_service' and i.get('id')=='mqtt' for i in items)): configuration['mqttBroker']='unknown'
 contents={'items':sorted(items,key=lambda i:json.dumps(i,sort_keys=True))}
 if gaps: contents['unproven']=gaps
 if settings: contents['settings']=settings

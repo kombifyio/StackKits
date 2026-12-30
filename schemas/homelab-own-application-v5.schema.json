@@ -1,0 +1,397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stackkit.cc/schemas/homelab-own-application-v5.schema.json",
+  "title": "Homelab own application v5",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "name",
+    "hostname",
+    "services",
+    "routes"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "homelab.own-application/v5"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^(?!(?:kombify|stackkit))[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "hostname": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^own-[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+      "description": "Exactly own-<name>.<installation-domain>; checked contextually by StackKits. Exactly one route serves it."
+    },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "The containers of the application, one or several. A service is reachable from outside its private network only through a route. The same refusals as for one container apply to every service: no host ports, no privileged mode, no host mounts, and images pinned by digest at review.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "image"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "Compose service name; also the container name on the project's private network."
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[a-z0-9]+(?:[.-][a-z0-9]+)*(?::443)?/[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$",
+            "allOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z][a-z0-9-]*(?::443)?/"
+              }
+            ],
+            "description": "Public DNS registry over HTTPS port 443 only. Create/update dry review resolves every tag before approval; offline render requires digest-pinned desired images. Execution binds the reviewed resolvedImages, imports the verified blobs through the same HTTPS transport, and runs the node-derived immutable config image ID with pull_policy never."
+          },
+          "sourceImage": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\r\\n]+$",
+            "description": "Original upstream image reference observed before digest-pinning."
+          },
+          "environment": {
+            "type": "object",
+            "maxProperties": 64,
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000\\r\\n]*$"
+            }
+          },
+          "secretRefs": {
+            "type": "object",
+            "maxProperties": 64,
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^secret://own-[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "description": "Each key K must reference exactly secret://own-<name>/<service>/K; created via the own operation private secrets-file under the <service>.<KEY> slot, never foreign custody."
+          },
+          "command": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 16384,
+              "not": {
+                "pattern": "\\{\\{secret:"
+              }
+            },
+            "description": "Replaces the image's own command. An array of arguments, never a shell string: StackKits splits and expands nothing. An argument is visible to every process and never carries a secret. At most 16 KiB together."
+          },
+          "entrypoint": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "maxLength": 16384,
+              "not": {
+                "pattern": "\\{\\{secret:"
+              }
+            },
+            "description": "Replaces the image's own entrypoint, and with it the image's command: declare command as well when the program needs arguments. Same rules as command."
+          },
+          "volumes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "mountPath"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                  "description": "Storage name inside the service. A volume named data keeps the data of a v3 service of the same name."
+                },
+                "mountPath": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^/[^:\\\\$\\u0000\\r\\n]*$",
+                  "description": "Clean absolute container path, used once per service; system paths, host mounts and Docker socket are refused."
+                }
+              }
+            },
+            "description": "Named volumes of this service, at most 32 in the whole application. Each is included in backup and is removed only with --delete-data."
+          },
+          "configFiles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "content"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^/[^:\\\\$\\u0000\\r\\n]+$",
+                  "description": "Exact clean absolute container path. The file is mounted read-only; /run, /proc, /sys, /dev, the Docker socket and the account, name-resolution and loader files of /etc are refused."
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384,
+                  "description": "Plain text, bound by the review digest. It never contains a secret: write {{secret:VARIABLE}} for a variable this service declares in secretRefs, and the node inserts the value from its custody."
+                }
+              }
+            },
+            "description": "Small configuration files of this service: at most 16 KiB each and 32 KiB in the whole application."
+          },
+          "resources": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "memoryMiB": {
+                "type": "integer",
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "minimum": 64,
+                    "maximum": 8192
+                  }
+                ],
+                "default": 512
+              },
+              "cpus": {
+                "type": "number",
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "minimum": 0.1,
+                    "maximum": 4
+                  }
+                ],
+                "default": 1
+              }
+            }
+          },
+          "dependsOn": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+            },
+            "description": "Services of this project that start first. Unknown services, self references and cycles are refused."
+          },
+          "secretValues": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 64,
+            "propertyNames": {
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "\\{\\{generated:[a-z][a-z0-9-]{0,39}\\}\\}"
+            },
+            "description": "Text of a secret variable the node fills itself, with {{generated:<name>}} for each value of generatedSecrets. Each key is also declared in secretRefs. Never write a credential here."
+          }
+        }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service",
+          "port",
+          "hostname"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The service behind this address."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "The container port that serves HTTP."
+          },
+          "hostname": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^own-[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$",
+            "description": "own-<name>.<installation-domain> for exactly one route, own-<name>-<suffix>.<installation-domain> for every other. A suffix starts with a letter and does not end in gate or remote; the first label has at most 63 characters."
+          },
+          "signIn": {
+            "type": "boolean",
+            "default": true,
+            "description": "The Homelab sign-in in front of this address. Without it the address answers on the home network only."
+          },
+          "signInExceptions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 120,
+              "pattern": "^(?:/(?!\\.+(?:/|$))[A-Za-z0-9._~@+=,!-]+)+$"
+            },
+            "description": "Path prefixes the application signs people in to itself, for its phone apps and webhooks. The home network reaches them without the Homelab sign-in; away from home the sign-in stays required. A prefix covers itself and everything below it, compares upper and lower case, and must not overlap another prefix or a path of the Homelab sign-in. Refused together with signIn false."
+          }
+        },
+        "not": {
+          "required": [
+            "signIn",
+            "signInExceptions"
+          ],
+          "properties": {
+            "signIn": {
+              "const": false
+            }
+          }
+        }
+      },
+      "description": "The web addresses of the application. The review lists each one with its sign-in and its exceptions."
+    },
+    "outboundInternet": {
+      "type": "boolean",
+      "default": false,
+      "description": "Public IPv4 Internet only, for every service of the application, admitted only with the managed host nftables firewall. The services keep reaching each other. IPv6 is disabled."
+    },
+    "egressAllowlist": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "host",
+          "port",
+          "protocol"
+        ],
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 15,
+            "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$",
+            "description": "Canonical IPv4 address; loopback, link-local, provider metadata, multicast and reserved ranges are refused."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "protocol": {
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          }
+        }
+      },
+      "description": "Exact IPv4 targets every service of the application may open a connection to, on the home network or beyond, without general access to either. The managed host firewall enforces them."
+    },
+    "integrationOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "securityObservability": {
+          "type": "boolean",
+          "default": false
+        },
+        "monitoringIntegration": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "description": "Explicit opt-in integrations chosen for this own application (both default to false)."
+    },
+    "generatedSecrets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "description": "Random values the node makes once, when it creates the application, and keeps in its encrypted custody. A later update keeps them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "format"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+          },
+          "format": {
+            "enum": [
+              "alphanumeric",
+              "hex",
+              "base64",
+              "uuid"
+            ]
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 256,
+            "description": "Characters; for base64 the random bytes that are encoded. alphanumeric 16..128, hex an even 16..256, base64 16..96, uuid none."
+          },
+          "signIn": {
+            "type": "boolean",
+            "description": "A person types this value into the application itself, such as the password of its first administrator."
+          }
+        }
+      }
+    }
+  },
+  "description": "Closed v5 own-application intent: one to eight containers, each with its own start command, several named volumes and small configuration files; several web addresses, each behind the Homelab sign-in with explicit exceptions; and the outbound Internet of v2 for the whole application. The encoded document stays below 48 KiB."
+}

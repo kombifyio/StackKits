@@ -3,6 +3,7 @@ package hostpreflight
 import (
 	"bufio"
 	"encoding/binary"
+	"io"
 	"net/netip"
 	"os"
 	"strconv"
@@ -81,4 +82,30 @@ func procNetAddress(value string) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return address.Unmap(), true
+}
+
+// ListeningTCP lists the TCP addresses listened on in the network namespace of
+// process pid. An unreadable table adds nothing.
+func ListeningTCP(pid int) []netip.AddrPort {
+	var listening []netip.AddrPort
+	for _, name := range []string{"tcp", "tcp6"} {
+		file, err := os.Open("/proc/" + strconv.Itoa(pid) + "/net/" + name) // #nosec G304 -- fixed kernel path
+		if err != nil {
+			continue
+		}
+		for scanner := bufio.NewScanner(io.LimitReader(file, 1<<20)); scanner.Scan(); {
+			fields := strings.Fields(scanner.Text())
+			if len(fields) < 4 || fields[3] != "0A" {
+				continue
+			}
+			hexAddress, hexPort, _ := strings.Cut(fields[1], ":")
+			port, err := strconv.ParseUint(hexPort, 16, 16)
+			address, ok := procNetAddress(hexAddress)
+			if err == nil && ok {
+				listening = append(listening, netip.AddrPortFrom(address, uint16(port)))
+			}
+		}
+		_ = file.Close()
+	}
+	return listening
 }

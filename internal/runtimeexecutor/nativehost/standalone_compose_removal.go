@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/pkg/workloadremoval"
@@ -228,6 +229,10 @@ func (r standaloneComposeRemover) remove(
 	if attempted, err := r.ops.revokeRemovedNotify(project); err != nil {
 		progressed = progressed || attempted
 		return workloadremoval.Result{}, fmt.Errorf("revoke removed Smart Home notification credential: %w", err)
+	}
+	if err := appsetup.RemoveNodeAppAccess(r.ops.workspaceRoot, request.WorkloadRef); err != nil {
+		progressed = true
+		return workloadremoval.Result{}, err
 	}
 	return result, nil
 }

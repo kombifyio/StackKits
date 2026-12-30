@@ -18,6 +18,9 @@ const (
 	// application they opened.
 	ReasonApplicationSignIn Reason = "application_sign_in"
 	ReasonPageReopened      Reason = "page_reopened"
+	// ReasonSignInExcepted is a path of an own application that signs its
+	// callers in itself.
+	ReasonSignInExcepted Reason = "sign_in_excepted"
 )
 
 // Reasons of a refused answer, in the order the decision table reaches them.
@@ -79,7 +82,7 @@ var (
 	allowReasons = reasonSet(
 		ReasonDBSCEndpoint,
 		ReasonBrowserLaunchRequired,
-		ReasonBrowserSessionStarted, ReasonAppAddressOpened, ReasonPageReopened,
+		ReasonBrowserSessionStarted, ReasonAppAddressOpened, ReasonPageReopened, ReasonSignInExcepted,
 		ReasonApplicationSignIn,
 	)
 	// denialReasons is the fixed allowlist of refused-answer reasons; the

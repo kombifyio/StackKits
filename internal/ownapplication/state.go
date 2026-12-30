@@ -16,6 +16,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownappfirewall"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
 const statePath = ".stackkit/own-applications/state.json"
@@ -73,10 +74,12 @@ type Request struct {
 	ReviewDigest     string                `json:"reviewDigest,omitempty"`
 	DryRun           bool                  `json:"dryRun,omitempty"`
 	OwnerApproved    bool                  `json:"-"`
-	// ImageTag and AllowMajor name a tag update (UpdateImage); Checkpoint names
-	// the data checkpoint a rollback restores (RollbackWithCheckpoint). Each is
-	// part of the request and so of the review digest.
+	// ImageTag and AllowMajor name a tag update (UpdateImage), Service the
+	// service of a v5 application it updates; Checkpoint names the data
+	// checkpoint a rollback restores (RollbackWithCheckpoint). Each is part of
+	// the request and so of the review digest.
 	ImageTag   string `json:"imageTag,omitempty"`
+	Service    string `json:"service,omitempty"`
 	AllowMajor bool   `json:"allowMajor,omitempty"`
 	Checkpoint string `json:"checkpoint,omitempty"`
 	// ImageIdentity is the Guard C evidence of a tag update; Admission and
@@ -97,14 +100,21 @@ type Result struct {
 	Record                Record                 `json:"record"`
 	Compose               string                 `json:"compose,omitempty"`
 	Route                 *accessgatetable.Route `json:"route,omitempty"`
-	BackupVolumes         []string               `json:"backupVolumes"`
-	Observation           json.RawMessage        `json:"observation,omitempty"`
-	ObservationError      string                 `json:"observationError,omitempty"`
+	// Routes are the Access Gate entries of every web address of a v5
+	// application, Route's first, with the paths each opens without the
+	// Homelab sign-in.
+	Routes           []accessgatetable.Route `json:"routes,omitempty"`
+	BackupVolumes    []string                `json:"backupVolumes"`
+	Observation      json.RawMessage         `json:"observation,omitempty"`
+	ObservationError string                  `json:"observationError,omitempty"`
+	// Trial is the answer of an isolated trial run (Trial), which has no record.
+	Trial *TrialReport `json:"trial,omitempty"`
 	// Outcome is the stable outcome code of this call: reviewed (dry run or
 	// render), observed or observation_unavailable (status, logs), and for an
 	// executed mutation created, updated, rolled_back, started, stopped,
-	// restarted or removed. A refused, pending or denied call carries that
-	// outcome with a stable reasonCode and the message in reason (OutcomeFor).
+	// restarted or removed; tried for a trial, whatever its verdict. A refused,
+	// pending or denied call carries that outcome with a stable reasonCode and
+	// the message in reason (OutcomeFor).
 	Outcome    string `json:"outcome,omitempty"`
 	ReasonCode string `json:"reasonCode,omitempty"`
 	Reason     string `json:"reason,omitempty"`
@@ -140,9 +150,18 @@ func executedOutcome(action string) string {
 
 // OutcomeFor is the result a failed call reports: pending (reasonCode
 // operation_pending) when signed custody already records the mutation as
-// started, refused with the given reason code when nothing changed.
+// started, refused with the given reason code when nothing changed. Without
+// one a refused image or trial names its own.
 func OutcomeFor(action, code string, err error) Result {
 	outcome := "refused"
+	var image *nativehost.ImageRefusal
+	if code == "" && errors.As(err, &image) {
+		code = image.Code
+	}
+	var trial *nativehost.TrialRefusal
+	if code == "" && errors.As(err, &trial) {
+		code = trial.Code
+	}
 	if errors.Is(err, ErrPending) {
 		outcome, code = "pending", ReasonPending
 	}
@@ -189,6 +208,9 @@ func Execute(ctx context.Context, workspace string, installation contract.Instal
 	if (req.ImageTag != "" || req.AllowMajor) && req.Action != "update" {
 		return Result{}, errors.New("image-tag and allow-major belong to a tag update")
 	}
+	if req.Service != "" && req.ImageTag == "" {
+		return Result{}, errors.New("service belongs to a tag update")
+	}
 	if req.Checkpoint != "" && req.Action != "rollback" {
 		return Result{}, errors.New("checkpoint belongs to a rollback that restores data")
 	}
@@ -220,6 +242,7 @@ func Execute(ctx context.Context, workspace string, installation contract.Instal
 	}
 	var result Result
 	run := func() error { var err error; result, err = execute(ctx, workspace, installation, req); return err }
+	mutate := func() error { clearInterruptedTrial(ctx, workspace); return run() }
 	if Mutating(req.Action) && !req.DryRun {
 		if !req.OwnerApproved || !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`).MatchString(req.OperationID) {
 			return result, errors.New("own application mutation requires --owner-approve and a stable --operation-id")
@@ -227,7 +250,7 @@ func Execute(ctx context.Context, workspace string, installation contract.Instal
 		if req.ReviewDigest == "" {
 			return result, errors.New("render the exact action with --dry-run, then pass its --review-digest")
 		}
-		err := lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, run)
+		err := lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, mutate)
 		return result, err
 	}
 	err := run()

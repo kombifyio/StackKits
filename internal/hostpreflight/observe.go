@@ -133,6 +133,12 @@ func observeVirtualization(ctx context.Context) string {
 	return "none"
 }
 
+// AvailableMemory returns the bytes new work can use without swapping.
+func AvailableMemory() (uint64, bool) {
+	facts := observeMemory()
+	return uint64(facts.AvailableGB * (1 << 30)), facts.Observed
+}
+
 func observeMemory() MemoryFacts {
 	data, err := os.ReadFile("/proc/meminfo")
 	if err != nil {

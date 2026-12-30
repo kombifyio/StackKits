@@ -2,6 +2,7 @@
   "schemaVersion": "stackkits-public-path/v1",
   "installCommand": "curl -sSL https://install.stackkit.cc | sh",
   "cliOnlyInstallCommand": "curl -sSL https://install.stackkit.cc | STACKKIT_CLI_ONLY=1 sh",
+  "localOnlyInstallCommand": "curl -sSL https://install.stackkit.cc | STACKKIT_LOCAL_ONLY=1 sh",
   "versionCommand": "stackkit version",
   "defaultKit": "basement-kit",
   "workspaceDir": "my-homelab",

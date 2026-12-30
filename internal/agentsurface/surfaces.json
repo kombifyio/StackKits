@@ -330,6 +330,42 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."
+      },
+      "nodeAccess": {
+        "forgejo": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Token"
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "read:issue",
+            "read:notification",
+            "read:organization",
+            "read:repository",
+            "read:user"
+          ],
+          "limit": "The token belongs to the owner account, so it reads every repository that account may read.",
+          "household": false
+        },
+        "gitea": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Token"
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "read:issue",
+            "read:notification",
+            "read:organization",
+            "read:repository",
+            "read:user"
+          ],
+          "limit": "The token belongs to the owner account, so it reads every repository that account may read.",
+          "household": false
+        }
       }
     },
     "files": {
@@ -487,6 +523,52 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "StackKits configures the selected file service and archive through their respective workload bundles."
+      },
+      "nodeAccess": {
+        "nextcloud": {
+          "auth": {
+            "kind": "basic",
+            "prefix": ""
+          },
+          "credential": "app-password",
+          "permissions": [],
+          "limit": "Nextcloud cannot narrow an app password: it reads and changes everything the account may. It cannot confirm an administrator action.",
+          "household": false
+        },
+        "paperless-ngx": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Token"
+          },
+          "credential": "restricted-account",
+          "permissions": [
+            "view_correspondent",
+            "view_customfield",
+            "view_document",
+            "view_documenttype",
+            "view_note",
+            "view_storagepath",
+            "view_tag"
+          ],
+          "limit": "The separate account reads documents without an owner and those of the server's owners. It sees no document of another household member and not the names of tags or correspondents that belong to a person.",
+          "household": false
+        },
+        "papra": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Bearer"
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "documents:read",
+            "organizations:read",
+            "tags:read"
+          ],
+          "limit": "Papra cannot narrow a key to one organization: it reads the documents and tags of every organization the owner belongs to, including ones shared with household members. It changes nothing and cannot manage members, keys or the administration.",
+          "household": false
+        }
       },
       "uiModuleRequires": {
         "documents": "paperless-ngx"
@@ -774,6 +856,20 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "The native executor renders the digest-pinned Marketplace artifacts and private custody from the resolved Plan. This package declares no competing product configuration file."
+      },
+      "nodeAccess": {
+        "coolify": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Bearer"
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "read"
+          ],
+          "household": false
+        }
       }
     },
     "media": {
@@ -910,6 +1006,49 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "Jellyfin runtime is the digest-pinned selected-PaaS bundle. Library volume is owner-custodied. StackKits does not author a separate Jellyfin configuration file."
+      },
+      "nodeAccess": {
+        "audiobookshelf": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": "Bearer"
+          },
+          "credential": "restricted-account",
+          "permissions": [
+            "accessAllLibraries",
+            "accessAllTags",
+            "accessExplicitContent"
+          ],
+          "limit": "The separate account sees the libraries, not the owner's own listening progress.",
+          "household": false
+        },
+        "emby": {
+          "auth": {
+            "kind": "header",
+            "headerName": "x-emby-token",
+            "prefix": ""
+          },
+          "credential": "restricted-account",
+          "permissions": [
+            "EnableAllFolders"
+          ],
+          "limit": "The separate account sees the libraries, not the owner's own watch progress.",
+          "household": false
+        },
+        "jellyfin": {
+          "auth": {
+            "kind": "header",
+            "headerName": "Authorization",
+            "prefix": ""
+          },
+          "credential": "restricted-account",
+          "permissions": [
+            "EnableAllFolders"
+          ],
+          "limit": "The separate account sees the libraries, not the owner's own watch progress.",
+          "household": false
+        }
       },
       "uiModules": [
         {
@@ -1328,6 +1467,42 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "Immich runtime is the digest-pinned selected-PaaS bundle. StackKits does not author a separate Immich configuration file."
+      },
+      "nodeAccess": {
+        "immich": {
+          "auth": {
+            "kind": "header",
+            "headerName": "x-api-key",
+            "prefix": ""
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "user.read",
+            "server.statistics",
+            "adminSession.read",
+            "session.read",
+            "asset.statistics",
+            "album.read"
+          ],
+          "household": false
+        },
+        "immich-lite": {
+          "auth": {
+            "kind": "header",
+            "headerName": "x-api-key",
+            "prefix": ""
+          },
+          "credential": "scoped-key",
+          "permissions": [
+            "user.read",
+            "server.statistics",
+            "adminSession.read",
+            "session.read",
+            "asset.statistics",
+            "album.read"
+          ],
+          "household": false
+        }
       },
       "uiModules": [
         {

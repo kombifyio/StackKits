@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 )
 
 func (runtime *dockerRuntime) Inspect(ctx context.Context, authority Authority) error {
@@ -102,6 +103,11 @@ func (runtime *dockerRuntime) Stop(ctx context.Context, authority Authority) err
 		}
 		prefix, err := runtime.composeRuntimeArgs(runtimes[index], composePath)
 		if err != nil {
+			return err
+		}
+		// The firewall watcher of an own project restarts failed services; it
+		// must not start one again while its volumes are replaced.
+		if err = ownappfirewall.HoldProject(runtimes[index].Project + "_private"); err != nil {
 			return err
 		}
 		if _, err = runtime.docker(
@@ -219,6 +225,9 @@ func (runtime *dockerRuntime) Start(ctx context.Context, authority Authority) er
 		}
 		if _, err = runtime.dockerWithEnvironment(ctx, extra, start...); err != nil {
 			return wrapDocker("start verified Compose runtime "+composeRuntime.Project, err)
+		}
+		if err = ownappfirewall.ReleaseProject(composeRuntime.Project + "_private"); err != nil {
+			return err
 		}
 		if len(composeRuntime.Readiness) != 0 {
 			if err := runtime.waitForBlockingComposeReadiness(ctx, prefix, composeRuntime); err != nil {

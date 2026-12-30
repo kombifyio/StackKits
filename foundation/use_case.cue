@@ -97,6 +97,12 @@ import (
 		knowledge?: domain: "usecase-\(metadata.useCaseRef)"
 	}
 
+	if agentSurface.nodeAccess != _|_ {
+		_nodeAccessTools: [for alternative, _ in agentSurface.nodeAccess {
+			matches: [for moduleSlug, _ in tools if moduleSlug == alternative {moduleSlug}] & list.MinItems(1) & list.MaxItems(1)
+		}]
+	}
+
 	if agentSurface != _|_ && connectors != _|_ {
 		_nativeConnectorsHaveProductMcps: [
 			for _, connector in connectors if connector.nativeProduct {
@@ -310,6 +316,10 @@ import (
 	clientPlugins: [...#UseCaseClientPlugin] | *[]
 	cliHelpers: [...#UseCaseCLIHelper] | *[]
 	configBaseline: #UseCaseConfigBaseline
+	// nodeAccess is what `stackkit identity agent-link app-access` gives the
+	// paired host for one installed alternative. An alternative without an
+	// entry is refused as not supported.
+	nodeAccess?: {[#UseCaseModuleSlug]: #UseCaseNodeAccess}
 	// uiModules is additive: a use case without it keeps the same surface.
 	// Each entry binds a first-party kombify UI module that is unlocked with
 	// the agent surface; it grants no app operations or access.
@@ -326,6 +336,33 @@ import (
 	_skillOperationRefs: [for skill in skills for operationID in skill.operations {
 		[for operation in operations if operation.id == operationID {operation.id}] & list.MinItems(1)
 	}]
+}
+
+// #UseCaseNodeAccess declares how the paired host signs in to one application
+// on this node and what its dedicated credential may do. The credential is
+// never the owner's or an administrator's password.
+#UseCaseNodeAccess: {
+	auth: close({kind: "none"}) | close({kind: "basic"}) | close({
+		kind:       "header"
+		headerName: =~"^[A-Za-z][A-Za-z0-9-]*$"
+		prefix:     "" | "Bearer" | "Token" | "ApiKey"
+	})
+	// credential names what StackKits issues: a key with the listed
+	// permissions, a token of a separate account that has only those, or an
+	// application password, which acts as the whole account.
+	credential: "scoped-key" | "restricted-account" | "app-password"
+	// permissions carry the application's own names, exactly as requested.
+	permissions: [...string & =~"^[A-Za-z][A-Za-z0-9_.:-]*$"] & list.UniqueItems
+	if credential != "app-password" {
+		permissions: list.MinItems(1)
+	}
+	// limit states what the application cannot narrow.
+	limit?: string
+	if credential == "app-password" {
+		limit: string
+	}
+	// household is closed: a household member never gets this access.
+	household: false
 }
 
 #UseCaseLifecycleMCP: {

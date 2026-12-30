@@ -1,11 +1,11 @@
 package ownappfirewall
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,7 +22,14 @@ type Runner func(context.Context, string, []string, []byte) ([]byte, error)
 
 func Run(ctx context.Context, name string, args []string, input []byte) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = bytes.NewReader(input)
+	if len(input) != 0 {
+		file, err := inputFile(input)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
+		cmd.Stdin = file
+	}
 	if name == "docker" {
 		cmd.Env = []string{"LANG=C", "LC_ALL=C"}
 	}
@@ -30,6 +38,25 @@ func Run(ctx context.Context, name string, args []string, input []byte) ([]byte,
 		return nil, fmt.Errorf("own application firewall: %s failed (requires Linux nftables, bridge conntrack and host CAP_NET_ADMIN)", name)
 	}
 	return raw, nil
+}
+
+// inputFile holds input in a private file. nft before 1.1 reads a -j -f -
+// input twice: from a pipe the second read is empty, and it then reports
+// success without installing a single rule.
+func inputFile(input []byte) (*os.File, error) {
+	file, err := os.CreateTemp("", "stackkit-own-firewall-*")
+	if err != nil {
+		return nil, fmt.Errorf("own application firewall: no private file for the rules: %w", err)
+	}
+	if _, err = file.Write(input); err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+		return nil, fmt.Errorf("own application firewall: no private file for the rules: %w", err)
+	}
+	return file, nil
 }
 
 type Receipt struct {
@@ -48,6 +75,13 @@ type Guard struct {
 	egressAt  time.Time
 	workspace string
 	container string
+	// containers replaces container for a project; states is their last
+	// verified observation.
+	containers []Container
+	states     map[string]memberState
+	// starting is the member Docker is starting; inspecting guards it.
+	starting   string
+	inspecting sync.Mutex
 }
 
 // New observes the host for the static policy of a firewalled application.
@@ -292,13 +326,16 @@ func (g *Guard) Apply(ctx context.Context) (Receipt, error) {
 		}
 		complete = rules == expectedRules && sets == 0
 	}
+	if len(g.Policy.Members) != 0 {
+		complete = rules == g.Policy.projectRules() && (sets == 0) == g.Policy.IngressOnly
+	}
 	if !complete || chains != 5 || tables != 2 {
 		return Receipt{}, errors.New("own application firewall: incomplete kernel apply acknowledgement")
 	}
 	if err = g.Verify(ctx); err != nil {
 		return Receipt{}, err
 	}
-	receipt := Receipt{PolicyDigest: DefinitionDigest(), RulesetDigest: g.Policy.Digest(), Network: g.Policy.Network, Tables: []string{"inet " + Table(g.Policy.Network), "bridge " + Table(g.Policy.Network)}, IPv6: "disabled; bridge IPv6 drop; container disable_ipv6=1"}
+	receipt := Receipt{PolicyDigest: g.Policy.DefinitionDigest(), RulesetDigest: g.Policy.Digest(), Network: g.Policy.Network, Tables: []string{"inet " + Table(g.Policy.Network), "bridge " + Table(g.Policy.Network)}, IPv6: "disabled; bridge IPv6 drop; container disable_ipv6=1"}
 	if !g.Policy.IngressOnly {
 		receipt.DynamicSets = []string{"inet " + Table(g.Policy.Network) + " " + EgressSet}
 	}

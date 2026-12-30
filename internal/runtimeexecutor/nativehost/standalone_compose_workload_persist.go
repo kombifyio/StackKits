@@ -75,6 +75,12 @@ func (o *osStandaloneComposeWorkloadOperations) persistFiles(project standaloneC
 // directory still keeps host users out.
 func standaloneComposeReadableConfigFiles(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) map[string]bool {
 	readable := map[string]bool{}
+	for _, component := range bundle.Components {
+		// The image of an own application chooses the user that reads them.
+		for _, file := range component.OwnConfigFiles {
+			readable[ownConfigFileName(component.ID, file.Path)] = true
+		}
+	}
 	if gameNode, ok := architecturev2renderer.GameNodeModuleFor(bundle.ModuleRef); ok && gameNode.ReadableConfigFiles {
 		for _, file := range bundle.ConfigFiles {
 			readable[architecturev2renderer.StandaloneComposeConfigRelPath(file.Path)] = true
@@ -124,7 +130,27 @@ func (err *StandaloneComposeDriftError) DriftCode() string {
 
 func (err *StandaloneComposeDriftError) DriftProjectRef() string { return err.projectRef }
 
+// verifyPersisted requires the installed project files to be exactly the
+// authorized ones. The exact file an earlier release wrote for an own
+// application is replaced: it states the same workload, and the current file is
+// what makes it run.
 func (o *osStandaloneComposeWorkloadOperations) verifyPersisted(project standaloneComposeProject) error {
+	files := standaloneComposeProjectFiles(project)
+	err := verifyPersistedFiles(project, files)
+	var drift *StandaloneComposeDriftError
+	if project.earlierCompose == nil || !errors.As(err, &drift) {
+		return err
+	}
+	for _, earlier := range project.earlierCompose {
+		files["compose.yaml"] = earlier
+		if verifyPersistedFiles(project, files) == nil {
+			return o.persistFiles(project, map[string][]byte{"compose.yaml": project.compose})
+		}
+	}
+	return err
+}
+
+func verifyPersistedFiles(project standaloneComposeProject, files map[string][]byte) error {
 	root, err := confinedfs.Open(project.directory)
 	if err != nil {
 		return err
@@ -135,7 +161,7 @@ func (o *osStandaloneComposeWorkloadOperations) verifyPersisted(project standalo
 		return err
 	}
 	defer func() { _ = transaction.Close() }()
-	for name, expected := range standaloneComposeProjectFiles(project) {
+	for name, expected := range files {
 		actual, info, err := transaction.ReadStable(name)
 		if err != nil || info == nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("standalone Compose runtime custody is unavailable")
@@ -175,7 +201,7 @@ func standaloneComposeArgs(project standaloneComposeProject, operation string) [
 	}
 	switch operation {
 	case "create":
-		return append(prefix, "create", "--no-build", "--pull", "never", "app")
+		return append(append(prefix, "create", "--no-build", "--pull", "never"), ownApplicationServiceNames(project.bundle)...)
 	case "up":
 		// The adapter owns the project: a component the bundle no longer
 		// declares (an optional component the owner turned off, such as the

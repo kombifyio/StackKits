@@ -40,26 +40,29 @@ func plan(ctx context.Context, workspace string, docker nativehost.OwnAdoptionDo
 	app := p.result.Application
 	i := req.Installation
 	app.Hostname = app.WorkloadRef() + "." + i.Domain
+	for idx := range app.Routes {
+		app.Routes[idx].Hostname = app.Hostname
+	}
 	if app.IsProject() {
 		for idx := range p.result.ServiceData {
 			sd := &p.result.ServiceData[idx]
-			volume := localbackuppolicy.StandaloneComposeVolumeName(app.WorkloadRef(), i.NodeRef, sd.Service, "data")
+			volume := localbackuppolicy.StandaloneComposeVolumeName(app.WorkloadRef(), i.NodeRef, sd.Service, sd.volumeName())
 			sd.Volume = volume
 			if _, err := docker.InspectVolume(ctx, volume); err == nil {
 				prior, found, err := loadCheckpoint(workspace, app.Name)
 				reusable := false
 				if err == nil && found && prior.ContainerID == p.result.ContainerID && prior.Phase == "rolled-back" {
 					for _, orig := range prior.originals() {
-						if orig.DataVolume == volume {
+						if orig.copiedInto(volume) {
 							reusable = true
 							break
 						}
 					}
 				}
 				if reusable {
-					p.row("data_volume_replaced", sd.Service+".data-volume", RowChanged, volume, "replaced", "the copy a rolled-back adoption of this project left is replaced by a fresh copy", "volume", volume, "service", sd.Service)
+					p.row("data_volume_replaced", sd.field()+"-volume", RowChanged, volume, "replaced", "the copy a rolled-back adoption of this project left is replaced by a fresh copy", "volume", volume, "service", sd.Service)
 				} else {
-					p.refuse("refused_existing_application_volume", sd.Service+".data-volume", volume, "the application volume already exists and may hold retained data (for example of a removed or restored application); remove it yourself or choose another --name", "volume", volume, "service", sd.Service)
+					p.refuse("refused_existing_application_volume", sd.field()+"-volume", volume, "the application volume already exists and may hold retained data (for example of a removed or restored application); remove it yourself or choose another --name", "volume", volume, "service", sd.Service)
 				}
 			}
 		}
@@ -124,11 +127,11 @@ func plan(ctx context.Context, workspace string, docker nativehost.OwnAdoptionDo
 			sd := &p.result.ServiceData[idx]
 			switch {
 			case req.Offline || req.HelperImage == "":
-				p.volatile("data_size_not_measured", sd.Service+".data-size", RowKept, sd.Source, "", "not measured: an offline plan has no installed backup helper", "source", sd.Source, "service", sd.Service)
+				p.volatile("data_size_not_measured", sd.field()+"-size", RowKept, sd.Source, "", "not measured: an offline plan has no installed backup helper", "source", sd.Source, "service", sd.Service)
 			default:
-				files, bytes, free, err := docker.Measure(ctx, req.HelperImage, "measure-"+app.Name+"-"+sd.Service, p.serviceSources[sd.Service])
+				files, bytes, free, err := docker.Measure(ctx, req.HelperImage, "measure-"+app.Name+"-"+sd.key(), p.serviceSources[sd.key()])
 				if err != nil {
-					p.volatile("refused_data_unmeasurable", sd.Service+".data-size", RowRefused, sd.Source, "", "the data source could not be measured: "+err.Error(), "source", sd.Source, "service", sd.Service)
+					p.volatile("refused_data_unmeasurable", sd.field()+"-size", RowRefused, sd.Source, "", "the data source could not be measured: "+err.Error(), "source", sd.Source, "service", sd.Service)
 					admissible = false
 					continue
 				}
@@ -138,13 +141,13 @@ func plan(ctx context.Context, workspace string, docker nativehost.OwnAdoptionDo
 					hasFree = true
 				}
 				if 2*bytes > free || 2*totalBytes > minFree {
-					p.volatile("refused_data_disk_space", sd.Service+".data-size", RowRefused, fmt.Sprintf("%d bytes", totalBytes), fmt.Sprintf("%d bytes free", minFree), "the copy needs at least twice its size free on the Docker volume filesystem", "bytes", strconv.FormatInt(totalBytes, 10), "freeBytes", strconv.FormatInt(minFree, 10), "service", sd.Service)
+					p.volatile("refused_data_disk_space", sd.field()+"-size", RowRefused, fmt.Sprintf("%d bytes", totalBytes), fmt.Sprintf("%d bytes free", minFree), "the copy needs at least twice its size free on the Docker volume filesystem", "bytes", strconv.FormatInt(totalBytes, 10), "freeBytes", strconv.FormatInt(minFree, 10), "service", sd.Service)
 					admissible = false
 					continue
 				}
 				sd.Measured, sd.Files, sd.Bytes, sd.FreeBytes = true, files, bytes, free
 				copySeconds += 2 * bytes / adoptionCopyRate
-				p.volatile("data_size_measured", sd.Service+".data-size", RowKept, fmt.Sprintf("%d bytes in %d files", bytes, files), fmt.Sprintf("%d bytes free (at least 2x needed)", free), "copied with the source mounted read-only and checked by checksum; the original volume is never changed or renamed", "bytes", strconv.FormatInt(bytes, 10), "files", strconv.FormatInt(files, 10), "freeBytes", strconv.FormatInt(free, 10), "service", sd.Service)
+				p.volatile("data_size_measured", sd.field()+"-size", RowKept, fmt.Sprintf("%d bytes in %d files", bytes, files), fmt.Sprintf("%d bytes free (at least 2x needed)", free), "copied with the source mounted read-only and checked by checksum; the original volume is never changed or renamed", "bytes", strconv.FormatInt(bytes, 10), "files", strconv.FormatInt(files, 10), "freeBytes", strconv.FormatInt(free, 10), "service", sd.Service)
 			}
 		}
 	} else if p.source != nil {
@@ -172,9 +175,7 @@ func plan(ctx context.Context, workspace string, docker nativehost.OwnAdoptionDo
 	p.volatile("downtime_estimated", "downtime", RowChanged, "running", fmt.Sprintf("about %d s, at most %d s before rollback", downtime, downtime+int64(adoptionStabilityWindow.Seconds())), "stop (up to 30 s), data copy and checksum, start and HTTP readiness (up to 60 s); the new container then has to stay up for a 2-minute stability window", "seconds", strconv.FormatInt(downtime, 10), "maxSeconds", strconv.FormatInt(downtime+int64(adoptionStabilityWindow.Seconds()), 10))
 	readinessPort := app.HTTPPort
 	if app.IsProject() {
-		if routed, ok := app.RoutedService(); ok {
-			readinessPort = routed.HTTPPort
-		}
+		readinessPort = app.RouteList()[0].Port
 	}
 	p.result.Rows = append(p.result.Rows, readinessRow(ctx, p, readinessPort))
 	p.result.Admissible = admissible

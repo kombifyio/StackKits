@@ -1,4 +1,4 @@
-// Package monitoringregistration registers stacked own applications whose
+// Package monitoringregistration registers own applications whose
 // owner chose the monitoring integration with the Uptime Kuma instance running
 // on the node, and removes them again. Everything it acts on is derived on the
 // node: the applications and their choice from the signed own-application
@@ -43,7 +43,7 @@ const (
 	StatusFailed = "monitoring_failed"
 )
 
-// Monitor is one desired HTTP monitor of a stacked own application.
+// Monitor is one desired HTTP monitor of an own application.
 type Monitor struct {
 	Application string
 	URL         string
@@ -70,14 +70,14 @@ type Result struct {
 	Removed      []string             `json:"removed"`
 }
 
-// DesiredMonitors are the monitors the signed custody asks for: every stacked
-// own application (adopted from an observed container) that is not removed and
-// whose owner chose the monitoring integration.
+// DesiredMonitors are the monitors the signed custody asks for: every own
+// application, created or adopted, that is not removed and whose owner chose
+// the monitoring integration.
 func DesiredMonitors(state ownapplication.State) []Monitor {
 	out := []Monitor{}
 	for name, record := range state.Applications {
 		app := record.Bundle.Application
-		if record.State == "removed" || app.AdoptedFrom == nil || app.IntegrationOptions == nil || !app.IntegrationOptions.MonitoringIntegration {
+		if record.State == "removed" || app.IntegrationOptions == nil || !app.IntegrationOptions.MonitoringIntegration {
 			continue
 		}
 		if app.Name != name || app.Hostname == "" {

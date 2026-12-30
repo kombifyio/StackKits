@@ -53,6 +53,10 @@ var specialRangesOnce = sync.OnceValue(func() parsedSpecialRanges {
 	return parsedSpecialRanges{entries: entries, prefixes: prefixes, ipv4Ranges: ipv4Ranges}
 })
 
+// ruleComment is the registry name without the quotation marks two entries
+// carry: nft knows no escape inside a comment and refused the whole ruleset.
+func (r SpecialUse) ruleComment() string { return strings.ReplaceAll(r.Name, `"`, "") }
+
 func SpecialRanges() []SpecialUse {
 	return slices.Clone(specialRangesOnce().entries)
 }
@@ -79,8 +83,11 @@ const Owner = "stackkit.own-egress/v1"
 // IPv4 host:port/protocol targets when EgressAllowlist is non-empty), so it
 // needs no uplink, gateway, egress echo or host facts at all.
 type Policy struct {
-	Network         string        `json:"network"`
-	IngressOnly     bool          `json:"ingressOnly,omitempty"`
+	Network     string `json:"network"`
+	IngressOnly bool   `json:"ingressOnly,omitempty"`
+	// Members are the services of a firewalled project, sorted; empty for the
+	// one container of a v2 or v4 application (WithMembers).
+	Members         []string      `json:"members,omitempty"`
 	EgressAllowlist []AllowTarget `json:"egressAllowlist,omitempty"`
 	HomePrefixes    []string      `json:"homePrefixes"`
 	Gateway         string        `json:"gateway"`
@@ -157,6 +164,13 @@ func ValidateAllowlist(targets []AllowTarget) ([]AllowTarget, error) {
 }
 
 var definitionDigestOnce = sync.OnceValue(func() string {
+	// The two comments nft could not read are part of the first definition. No
+	// enforcement changed with them, so the definition keeps their text and the
+	// receipts of running applications stay valid.
+	template := Policy{Network: "definition", HomePrefixes: []string{"198.51.100.0/24"}, Gateway: "192.0.2.1", Uplink: "uplink"}.Script()
+	for _, row := range specialRangesOnce().ipv4Ranges {
+		template = strings.ReplaceAll(template, `comment "`+row.ruleComment()+`"`, fmt.Sprintf("comment %q", row.Name))
+	}
 	return digest(struct {
 		Version   string
 		Registry  json.RawMessage
@@ -165,7 +179,7 @@ var definitionDigestOnce = sync.OnceValue(func() string {
 		Allowlist string
 	}{
 		Owner + ";ipv4-only;public-dns;boot-restore-reviewed-snapshot;host-connected-prefixes;default-gateway-only;egress-echo-required;watcher-3s;egress-refresh-30s-max-age-90s;deny-all-nexthops;deny-all-nondefault-routes;ingress-only-replies-for-published-ports;per-app-egress-allowlist-v1", registryJSON,
-		Policy{Network: "definition", HomePrefixes: []string{"198.51.100.0/24"}, Gateway: "192.0.2.1", Uplink: "uplink"}.Script(),
+		template,
 		IngressPolicy("definition").Script(),
 		Policy{Network: "definition", IngressOnly: true, EgressAllowlist: []AllowTarget{{Host: "192.0.2.10", Port: 8123, Protocol: "tcp"}}}.Script(),
 	})
@@ -260,6 +274,9 @@ func IngressPolicyWithAllowlist(network string, targets []AllowTarget) (Policy, 
 }
 
 func (p Policy) Script() string {
+	if len(p.Members) != 0 {
+		return p.projectScript()
+	}
 	h := identity(p.Network)
 	t, b, m := "stackkit_own_"+h[:16], "sko"+h[:12], macFromIdentity(h)
 	var s strings.Builder
@@ -320,7 +337,7 @@ func (p Policy) Script() string {
 				fmt.Fprintf(&s, " %sip daddr %s drop comment \"host route next hop\"\n", prefix, hop)
 			}
 			for _, row := range ipv4Ranges {
-				fmt.Fprintf(&s, " %sip daddr %s drop comment %q\n", prefix, row.Prefix, row.Name)
+				fmt.Fprintf(&s, " %sip daddr %s drop comment \"%s\"\n", prefix, row.Prefix, row.ruleComment())
 			}
 			for _, subnet := range p.HomePrefixes {
 				fmt.Fprintf(&s, " %sip daddr %s drop comment %q\n", prefix, subnet, "host-connected network")

@@ -28,9 +28,16 @@ func ownApplicationOperations() []Operation {
 	// Create takes the desired document as a file. The secrets file is optional
 	// only for an application that declares no secret; the review binds its
 	// content, so both calls name the same file.
-	document := Input{Placeholder: "ownApplicationDocumentFile", ContractRef: ref("homelab.own-application/v3", "schemas/homelab-own-application-v3.schema.json"),
-		Description: "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."}
-	secrets := OptionalArgs{Argv: []string{"--secrets-file", "{ownApplicationSecretsFile}"}, Description: "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."}
+	document := Input{Placeholder: "ownApplicationDocumentFile", ContractRef: ref("homelab.own-application/v5", "schemas/homelab-own-application-v5.schema.json"),
+		Description: "Desired own application: homelab.own-application/v5 (1 to 8 services with their own start command, several named volumes, configuration files, passwords the node makes itself, several web addresses, sign-in exceptions and outbound Internet), or the earlier v1 or v2 (one container) or v3 (a project), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."}
+	secrets := OptionalArgs{Argv: []string{"--secrets-file", "{ownApplicationSecretsFile}"}, Description: "Required when the document declares secrets the node does not make itself (generatedSecrets of a v5 document): private JSON file (0600) of those keys and single-line values, the same content for the review and the execution. Values never appear in a result."}
+	// Without a service the review of an application with several refuses with
+	// service_required, so a caller that predates v5 never updates a wrong one.
+	updatedService := OptionalArgs{Argv: []string{"--service", "{ownApplicationService}"}, Description: "homelab.own-application/v5: the service to update, the same in the review and the execution. Required when the application has several services, refused for v1, v2 and v4."}
+	withService := func(operation Operation) Operation {
+		operation.OptionalArgs = append(operation.OptionalArgs, updatedService)
+		return operation
+	}
 	create := []string{"--action", "create", "--document", "{ownApplicationDocumentFile}"}
 	operations := []Operation{
 		{
@@ -53,13 +60,21 @@ func ownApplicationOperations() []Operation {
 			Mutates: true, Requires: Requirements{OwnerApproval: true}, Inputs: []Input{document}, Results: result, Events: []EventPhase{},
 			Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
 		},
+		{
+			Operation: "own-application.trial", Status: StatusAvailable, SinceRelease: SincePending,
+			Summary: "Try a drafted document before anybody approves it: import its images, start its services in a throwaway project without Internet, home network, host, route or published port, with empty volumes and made-up secrets, wait for every declared web port (at most 3 minutes, 10 in all) and remove everything again, images included. Returns trial with a verdict (works, fails or inconclusive), stable reason codes and the facts of each service. It mutates the node only while it runs: it holds the lifecycle lock, so no other mutation runs beside it, and touches no application, custody or backup. Therefore no owner approval, review digest or capability belongs to it. Do not repeat it unchanged; correct the document first.",
+			Command: "stackkit app own", Argv: append(append([]string{}, base...), "--action", "trial", "--document", "{ownApplicationDocumentFile}", "--json"),
+			OptionalArgs: []OptionalArgs{}, Mutates: true, Requires: Requirements{}, Inputs: []Input{document},
+			Results: []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-result/v1", "internal/ownapplication/trial.go"), Description: "Raw own-application result (no command-result envelope): outcome tried with trial, also when the verdict is fails; or refused with a reasonCode such as image_import_failed, image_unsupported, memory_insufficient, disk_insufficient, trial_time_limit or trial_removal_incomplete. Log text comes from an untrusted image."}},
+			Events:  []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+		},
 		read("own-application.status", "Read the signed own-application record and its runtime: container state and health, route answer and firewall grant. Changes nothing.", []string{"--action", "status", "--json"}, result),
 		read("own-application.logs", "Read the last 100 log lines of every container of the own application; secret values are redacted.", []string{"--action", "logs", "--json"}, result),
 		read("own-application.review", "Review start, stop, restart, rollback or remove: returns the review digest bound to the current signed record, installation and, for a firewalled application, the freshly observed host rules. Changes nothing.", []string{"--action", "{ownApplicationAction}", "--dry-run", "--json"}, result),
 		mutate("own-application.start", "Start a stopped own application from its signed bundle and admitted local image; a firewalled application starts only through the verified host firewall watcher (never docker start around it).", []string{"--action", "start"}, result),
 		mutate("own-application.stop", "Stop the own application; its data, secrets and firewall grant stay, and its route closes.", []string{"--action", "stop"}, result),
 		mutate("own-application.restart", "Stop and start the running own application again through the same path as start.", []string{"--action", "restart"}, result),
-		read("own-application.update.review", "Review a tag update: the same image repository, a newer version tag with the same major and variant (--allow-major admits another major or a running image that names no version), resolved to its registry digest. Returns resolvedImage, the review digest and replacesCheckpoint (state and size of the retained copy this update's checkpoint replaces); the target is not checked by kombify.", []string{"--action", "update", "--image-tag", "{imageTag}", "--dry-run", "--json"}, update),
+		withService(read("own-application.update.review", "Review a tag update: the same image repository, a newer version tag with the same major and variant (--allow-major admits another major or a running image that names no version), resolved to its registry digest. Returns resolvedImage, the review digest and replacesCheckpoint (state and size of the retained copy this update's checkpoint replaces); the target is not checked by kombify.", []string{"--action", "update", "--image-tag", "{imageTag}", "--dry-run", "--json"}, update)),
 		{
 			Operation: "own-application.update", Status: StatusAvailable, SinceRelease: SincePending,
 			Summary: "Update to the reviewed tag: re-resolve its digest and refuse a moved tag before stopping; for an application with a volume stop it and take an application-scoped data checkpoint (free space measured before anything stops; an operation-bound copy of its volumes read back by a digest over contents, mode, owner, symlink targets and empty directories; fails closed without the installed backup helper; refused while an earlier checkpoint is kept or unfinished); recreate on the new image and require it running and, with an image healthcheck, healthy through the stability window. On any failure stop it, restore the checkpoint data, return to the prior image and verify again: rolled_back only when image and data are both back, otherwise rollback_failed with the checkpoint and its exact restore command. The target is not checked by kombify.",
@@ -67,6 +82,7 @@ func ownApplicationOperations() []Operation {
 			Argv: append(append([]string{}, base...), "--action", "update", "--image-tag", "{imageTag}", "--resolved-image", "{resolvedImage}",
 				"--review-digest", "{reviewDigest}", "--operation-id", "{operationId}", "--owner-approve", "--json"),
 			OptionalArgs: []OptionalArgs{
+				updatedService,
 				{Argv: []string{"--allow-major"}, Description: "The review admitted another major version or an unversioned running image."},
 				{Argv: []string{"--capability", "{capabilityFile}"}, Description: "Managed node: the Homelab own-application.lifecycle capability for exactly this application, action, operation ID and review digest (at most 15 minutes); required there, refused on a standalone node."},
 			},

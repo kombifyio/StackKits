@@ -11,7 +11,7 @@ import (
 func newMonitoringCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "monitoring",
-		Short:       "Register stacked own applications with the node's active monitoring",
+		Short:       "Register own applications with the node's active monitoring",
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 	}
 	cmd.AddCommand(newMonitoringReconcileCommand())
@@ -19,14 +19,14 @@ func newMonitoringCommand() *cobra.Command {
 }
 
 // newMonitoringReconcileCommand converges the node's Uptime Kuma to the signed
-// own-application custody: one HTTP monitor per stacked own application whose
+// own-application custody: one HTTP monitor per own application whose
 // owner chose the monitoring integration, none for any other. It takes no
 // target, URL or name: all of them are derived on the node.
 func newMonitoringReconcileCommand() *cobra.Command {
 	var jsonOutput bool
 	cmd := &cobra.Command{
 		Use:   "reconcile",
-		Short: "Add, update or remove the Uptime Kuma monitors of stacked own applications that chose monitoring",
+		Short: "Add, update or remove the Uptime Kuma monitors of own applications that chose monitoring",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(commandContext(cmd), 2*time.Minute)

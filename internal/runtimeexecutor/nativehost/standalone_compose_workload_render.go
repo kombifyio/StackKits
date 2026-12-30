@@ -22,7 +22,7 @@ func componentDeploy(declared *architecturev2renderer.ApplicationDeliveryResourc
 	}
 	deploy := &standaloneComposeDeploy{}
 	if declared.MemoryLimit != "" || declared.CPUs > 0 {
-		deploy.Resources.Limits = &standaloneComposeResourceBounds{Memory: declared.MemoryLimit}
+		deploy.Resources.Limits = &standaloneComposeResourceBounds{Memory: declared.MemoryLimit, Pids: declared.PidsLimit}
 		if declared.CPUs > 0 {
 			deploy.Resources.Limits.CPUs = strconv.FormatFloat(declared.CPUs, 'f', -1, 64)
 		}
@@ -292,7 +292,13 @@ func finishStandaloneComposeProject(
 			document.Services[key] = service
 		}
 	}
-	compose, err := yaml.Marshal(document)
+	var compose []byte
+	var err error
+	if bundle.OwnApplication {
+		compose, err = marshalOwnCompose(document)
+	} else {
+		compose, err = yaml.Marshal(document)
+	}
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("marshal standalone Compose definition: %w", err)
 	}

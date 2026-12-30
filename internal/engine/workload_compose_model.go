@@ -111,6 +111,7 @@ type WorkloadComposeResources struct {
 type WorkloadComposeResourceBounds struct {
 	Memory string `yaml:"memory,omitempty"`
 	CPUs   string `yaml:"cpus,omitempty"`
+	Pids   int    `yaml:"pids,omitempty"`
 	// Devices are reservation-only device requests (a GPU through CDI).
 	Devices []WorkloadComposeDeviceRequest `yaml:"devices,omitempty"`
 }

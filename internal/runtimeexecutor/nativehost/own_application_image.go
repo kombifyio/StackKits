@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,7 +160,8 @@ func publicRegistryAddress(ip netip.Addr) bool {
 // public-address HTTPS transport. The daemon only imports a private archive;
 // it never follows user-selected registry URLs or pulls an image itself.
 //
-// A project imports the approved image of every service it declares.
+// A project imports the approved image of every service it declares, except
+// one the caller already names by the local image ID the application runs.
 //
 // A local-build image is never fetched: it must already exist in the local
 // engine with the exact pinned image ID, under mandatory firewall confinement.
@@ -174,6 +176,11 @@ func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication
 			image, ok := b.ResolvedImages[s.Name]
 			if !ok {
 				return b, errors.New("secure import of approved own application image failed at reference")
+			}
+			if kept := b.ImageIDs[s.Name]; ownLocalImageID(kept) && r.ownImagePresent(ctx, kept) {
+				resolved[s.Name] = image
+				identities[s.Name] = kept
+				continue
 			}
 			id, e := r.admitImage(ctx, image, func(metadata []byte) error {
 				return s.AdmitImageConfiguration(metadata)
@@ -202,12 +209,41 @@ func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication
 	return b, nil
 }
 
+// ownImagePresent reports whether the local engine still holds the image with
+// this exact content-addressed ID.
+func (r *OwnApplicationRuntime) ownImagePresent(ctx context.Context, id string) bool {
+	_, err := r.ops.runner.Run(ctx, []string{"image", "inspect", "--format", "{{json .Config}}", id}, r.ops.workspaceRoot)
+	return err == nil
+}
+
+// Reason codes of an own application image the node does not run.
+const (
+	// ImageRefusalImport: the image could not be fetched or loaded.
+	ImageRefusalImport = "image_import_failed"
+	// ImageRefusalUnsupported: the image keeps data the document does not name,
+	// or carries router labels.
+	ImageRefusalUnsupported = "image_unsupported"
+)
+
+// ownImportRepository names the images this node imported for own applications.
+const ownImportRepository = "stackkit.invalid/own-import"
+
+// ImageRefusal is a refused image with the reason code a caller can act on.
+// Nothing of the application changed yet.
+type ImageRefusal struct {
+	Code string
+	Err  error
+}
+
+func (e *ImageRefusal) Error() string { return e.Err.Error() }
+func (e *ImageRefusal) Unwrap() error { return e.Err }
+
 // admitImage imports one approved image and returns its local image identity.
 // It refuses anything that is not already pinned by digest.
 func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string, admit func([]byte) error) (string, error) {
 	phase := "reference"
 	fail := func() (string, error) {
-		return "", errors.New("secure import of approved own application image failed at " + phase)
+		return "", &ImageRefusal{Code: ImageRefusalImport, Err: errors.New("secure import of approved own application image failed at " + phase)}
 	}
 	if IsLocalBuildImage(resolved) {
 		return r.admitLocalBuildImage(ctx, resolved, admit)
@@ -241,19 +277,19 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 		return fail()
 	}
 	if e = admit(raw); e != nil {
-		return "", e
+		return "", &ImageRefusal{Code: ImageRefusalUnsupported, Err: e}
 	}
 	id, e := image.ConfigName()
 	if e != nil {
 		return fail()
 	}
-	archive, e := os.CreateTemp("", "stackkit-own-image-*.tar")
+	archive, e := os.CreateTemp(r.imports, "stackkit-own-image-*.tar")
 	if e != nil {
 		return fail()
 	}
 	defer os.Remove(archive.Name())
 	defer archive.Close()
-	tag, e := name.NewTag("stackkit.invalid/own-import:"+id.Hex, name.StrictValidation)
+	tag, e := name.NewTag(ownImportRepository+":"+id.Hex, name.StrictValidation)
 	if e != nil {
 		return fail()
 	}
@@ -264,14 +300,54 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	if e = archive.Close(); e != nil {
 		return fail()
 	}
-	command := exec.CommandContext(ctx, "docker", "--host", ownLocalDockerEndpoint(), "image", "load", "--input", archive.Name())
-	command.Env = []string{"LANG=C", "LC_ALL=C"}
 	phase = "local archive load"
-	if e = command.Run(); e != nil {
+	if e = ownDocker(ctx, "image", "load", "--input", archive.Name()).Run(); e != nil {
 		return fail()
 	}
-	return id.String(), nil
+	phase = "local image identity"
+	local, e := ownDocker(ctx, "image", "inspect", tag.String()).Output()
+	if e != nil {
+		return fail()
+	}
+	identity, e := loadedImageIdentity(local, config)
+	if e != nil {
+		return fail()
+	}
+	return identity, nil
 }
+
+// loadedImageIdentity returns the ID the local engine gave the image it just
+// loaded. The classic image store names an image by its configuration digest;
+// the containerd store, the default of a new Docker 29, by a manifest digest it
+// computes on import. Only that ID finds the image afterwards, so it is
+// observed instead of derived, and the unpacked layers have to be the ones the
+// approved configuration lists.
+func loadedImageIdentity(inspected []byte, approved *v1.ConfigFile) (string, error) {
+	var images []struct {
+		ID     string `json:"Id"`
+		RootFS struct {
+			Layers []string `json:"Layers"`
+		} `json:"RootFS"`
+	}
+	if err := json.Unmarshal(inspected, &images); err != nil || len(images) != 1 || !ownLocalImageID(images[0].ID) {
+		return "", errors.New("the local engine reports no immutable image identity")
+	}
+	layers := make([]string, 0, len(approved.RootFS.DiffIDs))
+	for _, layer := range approved.RootFS.DiffIDs {
+		layers = append(layers, layer.String())
+	}
+	if len(layers) == 0 || !slices.Equal(layers, images[0].RootFS.Layers) {
+		return "", errors.New("the local image differs from the approved image")
+	}
+	return images[0].ID, nil
+}
+
+func ownDocker(ctx context.Context, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, "docker", append([]string{"--host", ownLocalDockerEndpoint()}, args...)...)
+	command.Env = []string{"LANG=C", "LC_ALL=C"}
+	return command
+}
+
 func ownLocalDockerEndpoint() string {
 	if runtime.GOOS == "windows" {
 		return "npipe:////./pipe/docker_engine"

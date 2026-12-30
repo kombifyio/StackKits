@@ -28,6 +28,7 @@ type observedComposeMember struct {
 	secrets   map[string]string
 	emptyEnv  map[string]bool
 	dataRef   string
+	data      []AdoptionOriginalData
 }
 
 // composeProject carries the observation of one Compose project towards its
@@ -48,11 +49,16 @@ type composeProject struct {
 	seenServices   map[string]bool
 	sourceImages   map[string]string
 	allEmptyEnv    map[string]bool
+	// version is homelab.own-application/v3, or v5 when a service keeps
+	// several data mounts, which v3 cannot carry.
+	version string
+	// dataUsers names the service that already keeps a data source.
+	dataUsers map[string]string
 }
 
 // observeComposeProject inspects every container of a multi-service Docker
 // Compose project (2..8 services) and builds a homelab.own-application/v3
-// adoption plan when --adopt-compose-project is requested.
+// adoption plan (v5 when a service keeps several data mounts) when --adopt-compose-project is requested.
 func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDocker, req AdoptionRequest, project string, target observedContainer, targetImage observedImage, peerIDs []string) (*adoptionPlan, error) {
 	p := &adoptionPlan{
 		composeProject: project,
@@ -104,9 +110,14 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 		seenServices:   map[string]bool{},
 		sourceImages:   map[string]string{},
 		allEmptyEnv:    map[string]bool{},
+		version:        contract.APIVersionV3,
+		dataUsers:      map[string]string{},
 	}
 	if err := o.inspectMembers(ctx, target, targetImage, peerIDs); err != nil {
 		return nil, err
+	}
+	if slices.ContainsFunc(o.members, func(m observedComposeMember) bool { return len(dataMounts(m.container)) > 1 }) {
+		o.version = contract.APIVersionV5
 	}
 	if err := o.checkNetworks(ctx); err != nil {
 		return nil, err
@@ -126,8 +137,23 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 	o.keepSourceImages(routedIdx)
 	applyAdoptionIntegrationOptions(p, &app, req)
 	app.Services = o.services
+	if o.version == contract.APIVersionV5 {
+		o.routeV5(&app, routedIdx)
+	}
 	p.result.Application = &app
 	return p, nil
+}
+
+// routeV5 states the routed service as the one web address of a v5 document,
+// behind the Homelab sign-in; plan fills in the hostname of the node.
+func (o *composeProject) routeV5(app *contract.Application, routedIdx int) {
+	app.APIVersion, app.SignIn = contract.APIVersionV5, nil
+	if routedIdx == -1 {
+		return
+	}
+	routed, signIn := &app.Services[routedIdx], true
+	app.Routes = []contract.Route{{Service: routed.Name, Port: routed.HTTPPort, SignIn: &signIn}}
+	routed.HTTPPort = 0
 }
 
 func (o *composeProject) inspectMembers(ctx context.Context, target observedContainer, targetImage observedImage, peerIDs []string) error {
@@ -351,10 +377,10 @@ func (o *composeProject) routeHTTP(routedIdx int) {
 }
 
 func (o *composeProject) describeProject(target observedContainer) {
-	o.p.row("compose_project_adopted", "compose", RowKept, o.project+" ("+strings.Join(o.serviceNames, ", ")+")", fmt.Sprintf("homelab.own-application/v3 (%d services)", len(o.serviceNames)), "all services of the Compose project are adopted together on an isolated project bridge so inter-service DNS names keep working", "project", o.project, "services", strings.Join(o.serviceNames, ","), "count", strconv.Itoa(len(o.serviceNames)))
+	o.p.row("compose_project_adopted", "compose", RowKept, o.project+" ("+strings.Join(o.serviceNames, ", ")+")", fmt.Sprintf("%s (%d services)", o.version, len(o.serviceNames)), "all services of the Compose project are adopted together on an isolated project bridge so inter-service DNS names keep working", "project", o.project, "services", strings.Join(o.serviceNames, ","), "count", strconv.Itoa(len(o.serviceNames)))
 	o.p.row("own_private_network", "networks", RowChanged, strings.Join(o.sortedNetworks, ","), "isolated project bridge network", "services reach each other by Compose service name on the project's private network with no outbound Internet", "networks", strings.Join(o.sortedNetworks, ","))
 	o.p.row("hostname_route_with_sign_in", "access", RowChanged, "Compose project", "https://own-<name>.<domain> with Homelab sign-in", "the routed service is served behind Homelab sign-in; all other services stay private on the project bridge")
-	o.p.row("container_recreated", "recreation", RowChanged, fmt.Sprintf("%d containers in %s", len(o.members), o.project), "recreated managed v3 project", "all original project containers are stopped, never edited, and retained with restart policy no for 7-day --restore-original", "containerId", target.ID[:12])
+	o.p.row("container_recreated", "recreation", RowChanged, fmt.Sprintf("%d containers in %s", len(o.members), o.project), "recreated managed "+strings.TrimPrefix(o.version, "homelab.own-application/")+" project", "all original project containers are stopped, never edited, and retained with restart policy no for 7-day --restore-original", "containerId", target.ID[:12])
 }
 
 func (o *composeProject) keepSourceImages(routedIdx int) {

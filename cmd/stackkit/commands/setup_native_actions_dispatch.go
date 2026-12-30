@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
@@ -195,13 +193,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 			return nativeOwnerSetupObservation{}, err
 		}
 		defer func() { credentials.Password = "" }()
-		routeOrigin := ""
-		if host := strings.TrimSpace(descriptor.Route.Host); host != "" {
-			if descriptor.Route.Port != 0 && descriptor.Route.Port != 443 {
-				host = net.JoinHostPort(host, strconv.Itoa(descriptor.Route.Port))
-			}
-			routeOrigin = "https://" + host
-		}
+		routeOrigin := privateRouteOrigin(descriptor)
 		observed, err := appsetup.BootstrapPapraOwner(ctx, client, baseURL, appsetup.PapraOwnerRequest{
 			Email:                       credentials.Email,
 			Password:                    credentials.Password,

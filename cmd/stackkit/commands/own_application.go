@@ -9,10 +9,13 @@ import (
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
@@ -24,7 +27,7 @@ func init() {
 	agentPromptBodies["homelab-agent"] = string(raw)
 }
 func newOwnApplicationCommand() *cobra.Command {
-	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, capabilityFile, checkpoint, imageIdentityFile, imageAdmissionFile, canaryOutcomeFile string
+	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, service, capabilityFile, checkpoint, imageIdentityFile, imageAdmissionFile, canaryOutcomeFile string
 	var dry, approved, deleteData, keepSecrets, outputJSON, allowMajor bool
 	var adoption ownApplicationAdoptionFlags
 	c := &cobra.Command{Use: "own", Short: "Render or operate one Homelab-owned container or Compose project on this node, or adopt an existing container (--from-container)", Annotations: map[string]string{noDeployObservabilityAnnotation: "true"}, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -56,6 +59,9 @@ func newOwnApplicationCommand() *cobra.Command {
 			}
 			return writeOwnApplicationFailure(cmd, action, name, imageTag != "" || checkpoint != "", code, err)
 		}
+		if action == "trial" {
+			return runOwnApplicationTrial(cmd, name, document, fail)
+		}
 		if adoption.phase != "" || adoption.planDigest != "" || adoption.adoptComposeProject || adoption.httpService != "" {
 			return fail(ownAppReasonInvalidRequest, errors.New("--phase, --plan-digest, --adopt-compose-project and --http-service belong to --from-container"))
 		}
@@ -66,8 +72,8 @@ func newOwnApplicationCommand() *cobra.Command {
 		if imageTag != "" && (action != "update" || document != "" || secretsFile != "" || resolvedImagesFile != "" || installationFile != "") {
 			return fail(ownAppReasonInvalidRequest, errors.New("--image-tag is a tag update of the application's own image: --action update without --document, --secrets-file, --resolved-images-file or --installation-file"))
 		}
-		if allowMajor && imageTag == "" {
-			return fail(ownAppReasonInvalidRequest, errors.New("--allow-major belongs to --image-tag"))
+		if (allowMajor || service != "") && imageTag == "" {
+			return fail(ownAppReasonInvalidRequest, errors.New("--allow-major and --service belong to --image-tag"))
 		}
 		if action == "discard-checkpoint" && checkpoint == "" {
 			return fail(ownAppReasonInvalidRequest, errors.New("--action discard-checkpoint names the checkpoint with --checkpoint"))
@@ -173,7 +179,7 @@ func newOwnApplicationCommand() *cobra.Command {
 			if err != nil {
 				return fail(ownAppReasonInstallation, fmt.Errorf("own application requires an installed and verified Direct Compose node: %w", err))
 			}
-			if err = checkOwnApplicationCollisions(authority, name); err != nil {
+			if err = checkOwnApplicationCollisions(authority, name, req.Application); err != nil {
 				return fail(ownAppReasonNameCollision, err)
 			}
 			if !dry && ownApplicationLifecycleAction(action) {
@@ -208,7 +214,7 @@ func newOwnApplicationCommand() *cobra.Command {
 			}
 		}
 		if imageTag != "" {
-			return runOwnApplicationImageUpdate(cmd, i, ownapplication.ImageUpdateRequest{Name: name, Tag: imageTag, AllowMajor: allowMajor, DryRun: dry, ResolvedImage: resolvedImage, OperationID: operation, ReviewDigest: review, OwnerApproved: approved, HelperImage: helperImage, PlanHash: planHash, ImageIdentity: req.ImageIdentity})
+			return runOwnApplicationImageUpdate(cmd, i, ownapplication.ImageUpdateRequest{Name: name, Service: service, Tag: imageTag, AllowMajor: allowMajor, DryRun: dry, ResolvedImage: resolvedImage, OperationID: operation, ReviewDigest: review, OwnerApproved: approved, HelperImage: helperImage, PlanHash: planHash, ImageIdentity: req.ImageIdentity})
 		}
 		if action == "discard-checkpoint" {
 			return writeOwnApplicationUpdateResult(cmd, func() (ownapplication.ImageUpdateResult, error) {
@@ -257,24 +263,25 @@ func newOwnApplicationCommand() *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
-	c.Flags().StringVar(&action, "action", "render", "create, update, rollback, start, stop, restart, remove, status, logs, render or discard-checkpoint")
+	c.Flags().StringVar(&action, "action", "render", "create, update, rollback, start, stop, restart, remove, status, logs, render, discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)")
 	c.Flags().StringVar(&name, "name", "", "Application DNS name, without the reserved own- prefix")
-	c.Flags().StringVar(&document, "document", "", "Homelab own-application/v1, v2 or v3 JSON document (v2 outbound requires managed host firewall)")
+	c.Flags().StringVar(&document, "document", "", "Homelab own-application/v5 JSON document (1 to 8 services, start commands, several volumes, configuration files and web addresses), or the earlier v1, v2 or v3 (outbound Internet requires the managed host firewall)")
 	c.Flags().StringVar(&installationFile, "installation-file", "", "Offline installation context; dry-run only")
 	c.Flags().StringVar(&resolvedImage, "resolved-image", "", "Exact digest from dry review; required for executing a tagged image")
-	c.Flags().StringVar(&resolvedImagesFile, "resolved-images-file", "", "JSON object of service and digest pairs from dry review; required for executing a tagged project image")
-	c.Flags().StringVar(&secretsFile, "secrets-file", "", "Private JSON environment-key/value input for application-scoped custody (a project uses <service>.<KEY> slots)")
-	c.Flags().BoolVar(&keepSecrets, "keep-secrets", false, "On remove only: retain secrets with the retained named volume")
+	c.Flags().StringVar(&resolvedImagesFile, "resolved-images-file", "", "JSON object of service and digest pairs from dry review; required for executing a tagged image of a project or an own-application/v5 document")
+	c.Flags().StringVar(&secretsFile, "secrets-file", "", "Private JSON environment-key/value input for application-scoped custody (a project and an own-application/v5 document use <service>.<KEY> slots); never the values a v5 document lets the node make")
+	c.Flags().BoolVar(&keepSecrets, "keep-secrets", false, "On remove only: retain secrets with the retained named volumes")
 	c.Flags().StringVar(&operation, "operation-id", "", "Stable identity of this exact reviewed mutation")
 	c.Flags().StringVar(&review, "review-digest", "", "Exact review digest returned by dry-run of this action")
 	c.Flags().BoolVar(&dry, "dry-run", false, "Review inputs and render only; no Docker or custody writes")
 	c.Flags().BoolVar(&approved, "owner-approve", false, "Approve this exact local operation")
-	c.Flags().BoolVar(&deleteData, "delete-data", false, "Delete the named volume on remove; default retains it in backup")
+	c.Flags().BoolVar(&deleteData, "delete-data", false, "Delete every named volume of the application on remove; default retains them in backup")
 	c.Flags().BoolVar(&outputJSON, "json", false, "Return the versioned result as JSON")
 	c.Flags().StringVar(&imageIdentityFile, "image-identity-file", "", "Sigstore bundle for a stateless one-container image change; required with installed node image trust or retained image admission")
 	c.Flags().StringVar(&imageAdmissionFile, "image-admission-file", "", "Rollback reversal: ImageAdmission JSON receipt from the stateless image update to reverse (requires --action rollback and --canary-outcome-file)")
 	c.Flags().StringVar(&canaryOutcomeFile, "canary-outcome-file", "", "Rollback reversal: authorized failed CanaryOutcome JSON evidence for reversing an unhealthy stateless image update (requires --action rollback and --image-admission-file)")
-	c.Flags().StringVar(&imageTag, "image-tag", "", "Update only: move a one-container application to this newer version tag of its own image (re-resolved before stopping, data checkpoint, verify, automatic rollback of image and data)")
+	c.Flags().StringVar(&imageTag, "image-tag", "", "Update only: move a one-container application, or one service of a homelab.own-application/v5 application (--service), to this newer version tag of its own image (re-resolved before stopping, data checkpoint, verify, automatic rollback of image and data)")
+	c.Flags().StringVar(&service, "service", "", "With --image-tag: the service of a homelab.own-application/v5 application to update; required when it has several. Every other service keeps its exact image")
 	c.Flags().BoolVar(&allowMajor, "allow-major", false, "With --image-tag: admit a different major version, or a running image that names no version; never a downgrade or another variant")
 	c.Flags().StringVar(&checkpoint, "checkpoint", "", "Rollback: restore the data checkpoint this tag update operation took, then return to its prior image; discard-checkpoint: remove its retained copy")
 	c.Flags().StringVar(&capabilityFile, "capability", "", "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update or rollback")
@@ -286,7 +293,7 @@ func newOwnApplicationCommand() *cobra.Command {
 	c.Flags().StringArrayVar(&adoption.secretEnv, "secret-env", nil, "Adoption: also classify this environment variable as a credential (repeatable); every value is hidden anyway")
 	c.Flags().BoolVar(&adoption.noOutbound, "no-outbound", false, "Adopt without outbound Internet; published host ports stay and only answer connections made to them")
 	c.Flags().IntVar(&adoption.httpPort, "http-port", 0, "Adoption: the container's web port when it exposes several")
-	c.Flags().BoolVar(&adoption.adoptComposeProject, "adopt-compose-project", false, "Adoption: adopt all services (2..8) of the container's Compose project as a homelab.own-application/v3 project")
+	c.Flags().BoolVar(&adoption.adoptComposeProject, "adopt-compose-project", false, "Adoption: adopt all services (2..8) of the container's Compose project as a homelab.own-application/v3 project, or as v5 when a service keeps several data mounts")
 	c.Flags().StringVar(&adoption.httpService, "http-service", "", "Adoption (--adopt-compose-project): the Compose service that serves the routed HTTP port when multiple candidates exist")
 	c.Flags().IntVar(&adoption.memoryMiB, "memory-mib", 0, "Adoption: memory limit (64..8192 MiB; default the original's limit or 2048)")
 	c.Flags().Float64Var(&adoption.cpus, "cpus", 0, "Adoption: CPU limit (0.1..4; default the original's limit or 2)")
@@ -397,7 +404,7 @@ func runOwnApplicationAdoption(cmd *cobra.Command, f ownApplicationAdoptionFlags
 		}
 		if phase == "plan" || phase == "adopt" {
 			if name != "" {
-				if err = checkOwnApplicationCollisions(authority, name); err != nil {
+				if err = checkOwnApplicationCollisions(authority, name, nil); err != nil {
 					return err
 				}
 			}
@@ -409,7 +416,7 @@ func runOwnApplicationAdoption(cmd *cobra.Command, f ownApplicationAdoptionFlags
 			return err
 		}
 		hooks.BeforeCreate = func(a contract.Application) error {
-			if err := checkOwnApplicationCollisions(authority, a.Name); err != nil {
+			if err := checkOwnApplicationCollisions(authority, a.Name, &a); err != nil {
 				return err
 			}
 			if a.HasVolume() {
@@ -494,9 +501,16 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 				Domain struct {
 					Base string `json:"base"`
 				} `json:"domain"`
+				TLS struct {
+					DefaultMode string `json:"defaultMode"`
+				} `json:"tls"`
 			} `json:"configuration"`
 			Routes []json.RawMessage `json:"routes"`
 		} `json:"network"`
+		Modules []struct {
+			ID       string   `json:"id"`
+			NodeRefs []string `json:"nodeRefs"`
+		} `json:"modules"`
 	}
 	if err := json.Unmarshal(a.Plan.Canonical(), &p); err != nil {
 		return contract.Installation{}, err
@@ -525,7 +539,8 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		}
 		return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLSIssuerRef, TLSProfileRef: route.TLSProfileRef, Exposure: exposure}, nil
 	}
-	// A core-only installation still has exact renderer-owned route inputs.
+	// An application that is planned but not applied still has exact
+	// renderer-owned route inputs.
 	for _, raw := range p.Network.Routes {
 		var route struct {
 			Host, ModuleRef, CoreModuleRef string
@@ -545,7 +560,17 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		}
 		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: exposure}, nil
 	}
-	return contract.Installation{}, errors.New("own application requires an applied Direct Compose Home core with an existing TLS route")
+	// A home without any catalog application has no route in its plan. The core
+	// already serves its own addresses there with the node's certificate
+	// authority, which is also what every later route of this home binds, so the
+	// installation does not change when the first catalog application arrives.
+	domain := p.Network.Configuration.Domain.Base
+	for _, module := range p.Modules {
+		if domain != "" && p.Network.Configuration.TLS.DefaultMode == "internal" && module.ID == localbackuppolicy.CoreModuleRef && slices.Contains(module.NodeRefs, a.Owner.Binding.NodeRef) {
+			return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: module.ID, TLSIssuerRef: architecturev2renderer.InternalPKIIssuerRef, TLSProfileRef: architecturev2renderer.InternalPKIProfileRef, Exposure: exposure}, nil
+		}
+	}
+	return contract.Installation{}, errors.New("own application requires an applied Direct Compose Home core with an address and certificates of its own")
 }
 
 // ownApplicationExposure is the reach of the home itself: an own application
@@ -560,7 +585,9 @@ func ownApplicationExposure(a nativeV2AppliedAuthority) string {
 	return "local-only"
 }
 
-func checkOwnApplicationCollisions(a nativeV2AppliedAuthority, name string) error {
+// checkOwnApplicationCollisions refuses a name or, with the document at hand, any
+// of its web addresses that the installation already uses.
+func checkOwnApplicationCollisions(a nativeV2AppliedAuthority, name string, application *contract.Application) error {
 	var p struct {
 		Network struct {
 			Routes []struct {
@@ -583,8 +610,14 @@ func checkOwnApplicationCollisions(a nativeV2AppliedAuthority, name string) erro
 			return errors.New("own application name collides with a catalog workload")
 		}
 	}
+	hosts := []string{ref + "." + p.Network.Configuration.Domain.Base}
+	if application != nil {
+		for _, route := range application.RouteList() {
+			hosts = append(hosts, route.Hostname)
+		}
+	}
 	for _, route := range p.Network.Routes {
-		if route.ID == ref || route.Host == ref+"."+p.Network.Configuration.Domain.Base {
+		if route.ID == ref || slices.Contains(hosts, route.Host) {
 			return errors.New("own application hostname collides with an installation route")
 		}
 	}

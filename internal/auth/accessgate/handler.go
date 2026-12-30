@@ -127,7 +127,7 @@ func (g *Gate) requestedRoute(header http.Header) (Route, string, bool) {
 // gate's own session endpoints, the sign-in surfaces and the machine endpoints
 // that share a host with a service are no visit to it.
 func (g *Gate) recordArrival(listener string, decision Decision, header http.Header) {
-	if g.arrivals == nil || decision.Reason == ReasonDBSCEndpoint || decision.Reason == ReasonApplicationSignIn {
+	if g.arrivals == nil || decision.Reason == ReasonDBSCEndpoint || decision.Reason == ReasonApplicationSignIn || decision.Reason == ReasonSignInExcepted {
 		return
 	}
 	route, path, ok := g.requestedRoute(header)

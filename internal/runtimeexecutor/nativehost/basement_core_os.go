@@ -788,7 +788,10 @@ func boundedBasementCoreProcessDiagnostic(output []byte) string {
 }
 
 func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, directory string, environment []string) ([]byte, error) {
-	if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" ||
+	operation := 5
+	if validOwnApplicationBackupArgs(args, directory) {
+		operation = 7
+	} else if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" ||
 		args[2] != "stackkit-basement-core" || args[3] != "-f" ||
 		filepath.Clean(args[4]) != args[4] || filepath.Base(args[4]) != "compose.yaml" ||
 		filepath.Dir(args[4]) != directory ||
@@ -800,6 +803,7 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 			!slices.Equal(args[5:], []string{"stop", "--timeout", "60", "router"}) &&
 			!slices.Equal(args[5:], basementCoreReloadLANDNSArgs) &&
 			!slices.Equal(args[5:], basementCoreRemoveRetiredZonesArgs) &&
+			!slices.Equal(args[5:], ownApplicationBackupUpArgs) &&
 			!validBrowserCARecreateArgs(args[5:])) {
 		return nil, &basementCoreProcessError{output: "closed-contract-rejected", cause: errors.New("invalid process contract")}
 	}
@@ -808,18 +812,18 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 		return nil, &basementCoreProcessError{output: "docker-not-found", cause: err}
 	}
 	var admission *fullLocalComposeDocument
-	if args[5] == "up" {
+	if args[operation] == "up" {
 		admission, err = admitFullLocalCompose(ctx, args[4], args[2])
 		if err != nil {
 			return nil, err
 		}
 	}
-	command := exec.CommandContext(ctx, executable, fullLocalComposeUpArgs(args, 5)...)
+	command := exec.CommandContext(ctx, executable, fullLocalComposeUpArgs(args, operation)...)
 	command.Dir = directory
 	command.Env = append([]string(nil), environment...)
 	output := &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}
 	diagnostic := output
-	if args[5] == "ps" {
+	if args[operation] == "ps" {
 		// Keep warnings out of the JSON. Expose only Write so os/exec cannot
 		// bypass its byte limit via the embedded bytes.Buffer.ReadFrom.
 		diagnostic = &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}

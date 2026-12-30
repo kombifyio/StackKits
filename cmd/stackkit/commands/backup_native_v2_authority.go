@@ -38,6 +38,9 @@ type nativeV2BackupAuthority struct {
 	// generation; Plan and AppliedAuthority are then empty.
 	Retained         *nativeV2RetainedApply
 	HistoricalStable *publicUpgradeBridge
+	// Unsettled are the own applications this backup leaves out, because their
+	// last change did not finish.
+	Unsettled []string
 }
 
 func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2BackupAuthority, error) {
@@ -99,14 +102,14 @@ func buildNativeV2BackupAuthorityFromApplied(workspace string, applied nativeV2A
 	if policy.Source.CoreModuleRef != coreModuleRef {
 		return nativeV2BackupAuthority{}, errors.New("local Kopia policy source differs from the applied Core profile")
 	}
-	policy, policyArtifact, policyDigest, err := extendedBackupPolicy(workspace, policy)
+	policy, policyArtifact, policyDigest, unsettled, err := extendedBackupPolicy(workspace, policy)
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
 	return nativeV2BackupAuthority{
 		OwnerRef: applied.OwnerRef, AuthorityRef: applied.AuthorityRef, WorkspaceRoot: applied.WorkspaceRoot,
 		OutputRoot: applied.OutputRoot, Plan: applied.Plan, Lineage: applied.Lineage,
-		PolicyDigest: policyDigest, PolicyArtifact: policyArtifact, Policy: policy, AppliedAuthority: &applied,
+		PolicyDigest: policyDigest, PolicyArtifact: policyArtifact, Policy: policy, AppliedAuthority: &applied, Unsettled: unsettled,
 	}, nil
 }
 func currentApplyReceiptHash(

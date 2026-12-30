@@ -93,21 +93,39 @@ type ConfigBaseline struct {
 	ModuleInputRef string `json:"moduleInputRef,omitempty"`
 }
 
+// NodeAuth is how a caller on the node signs in to one application.
+type NodeAuth struct {
+	Kind       string `json:"kind"`
+	HeaderName string `json:"headerName,omitempty"`
+	Prefix     string `json:"prefix"`
+	Username   string `json:"username,omitempty"`
+}
+
+// NodeAccess is the declared access of the paired host to one application.
+type NodeAccess struct {
+	Auth        NodeAuth `json:"auth"`
+	Credential  string   `json:"credential"`
+	Permissions []string `json:"permissions"`
+	Limit       string   `json:"limit,omitempty"`
+	Household   bool     `json:"household"`
+}
+
 type Surface struct {
-	ProductAlternatives []string          `json:"productAlternatives,omitempty"`
-	Ref                 string            `json:"ref"`
-	Version             string            `json:"version,omitempty"`
-	EquipPolicy         string            `json:"equipPolicy"`
-	LifecycleMCP        LifecycleMCP      `json:"lifecycleMcp"`
-	ProductMCPs         []ProductMCP      `json:"productMcps"`
-	APIs                []API             `json:"apis"`
-	Skills              []Skill           `json:"skills"`
-	Operations          []Operation       `json:"operations"`
-	Knowledge           *Knowledge        `json:"knowledge,omitempty"`
-	CLIHelpers          []CLIHelper       `json:"cliHelpers"`
-	ConfigBaseline      ConfigBaseline    `json:"configBaseline"`
-	UIModuleRequires    map[string]string `json:"uiModuleRequires,omitempty"`
-	UIModules           []UIModule        `json:"uiModules,omitempty"`
+	ProductAlternatives []string              `json:"productAlternatives,omitempty"`
+	Ref                 string                `json:"ref"`
+	Version             string                `json:"version,omitempty"`
+	EquipPolicy         string                `json:"equipPolicy"`
+	LifecycleMCP        LifecycleMCP          `json:"lifecycleMcp"`
+	ProductMCPs         []ProductMCP          `json:"productMcps"`
+	APIs                []API                 `json:"apis"`
+	Skills              []Skill               `json:"skills"`
+	Operations          []Operation           `json:"operations"`
+	Knowledge           *Knowledge            `json:"knowledge,omitempty"`
+	CLIHelpers          []CLIHelper           `json:"cliHelpers"`
+	ConfigBaseline      ConfigBaseline        `json:"configBaseline"`
+	NodeAccess          map[string]NodeAccess `json:"nodeAccess,omitempty"`
+	UIModuleRequires    map[string]string     `json:"uiModuleRequires,omitempty"`
+	UIModules           []UIModule            `json:"uiModules,omitempty"`
 }
 
 type Document struct {
@@ -191,6 +209,11 @@ func cloneSurface(src Surface) Surface {
 		dst.CLIHelpers[i].Requires = maps.Clone(src.CLIHelpers[i].Requires)
 		dst.CLIHelpers[i].Alternatives = slices.Clone(src.CLIHelpers[i].Alternatives)
 	}
+	dst.NodeAccess = maps.Clone(src.NodeAccess)
+	for alternative, access := range dst.NodeAccess {
+		access.Permissions = slices.Clone(access.Permissions)
+		dst.NodeAccess[alternative] = access
+	}
 	if src.UIModules != nil {
 		dst.UIModules = make([]UIModule, len(src.UIModules))
 		for i, module := range src.UIModules {
@@ -215,6 +238,18 @@ func LoadEmbeddedCatalog() (map[string]Surface, error) {
 		out[k] = cloneSurface(v)
 	}
 	return out, nil
+}
+
+// DeclaredNodeAccess returns the declared access of the paired host to one
+// alternative of a use case.
+func DeclaredNodeAccess(useCase, alternative string) (NodeAccess, bool, error) {
+	catalog, err := loadEmbeddedCatalogReadOnly()
+	if err != nil {
+		return NodeAccess{}, false, err
+	}
+	access, declared := catalog[useCase].NodeAccess[alternative]
+	access.Permissions = slices.Clone(access.Permissions)
+	return access, declared, nil
 }
 
 // Project emits only the interfaces of applications selected for each use case.
@@ -302,6 +337,7 @@ func Project(selected map[string]string, catalog map[string]Surface) (Document, 
 		surface.Version = ""
 		surface.Operations = []Operation{}
 		surface.Knowledge = nil
+		surface.NodeAccess = nil
 		doc.UseCases = append(doc.UseCases, surface)
 	}
 	return doc, nil

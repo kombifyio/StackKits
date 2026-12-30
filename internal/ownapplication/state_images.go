@@ -14,8 +14,10 @@ import (
 // resolveProjectImages resolves and pins the image of every service of a
 // project. An offline render requires digest-pinned images; a dry review
 // resolves every tag from the public registry; an execution takes the exact
-// digests that review returned.
-func resolveProjectImages(ctx context.Context, b *contract.Bundle, req Request) error {
+// digests that review returned. A tag update names one service: every other
+// service keeps the exact image current holds for it, also when its tag has
+// moved in the registry meanwhile.
+func resolveProjectImages(ctx context.Context, b *contract.Bundle, req Request, current contract.Bundle) error {
 	for name := range req.ResolvedImages {
 		if _, ok := b.Application.Service(name); !ok {
 			return errors.New("resolved-images names a service the application does not declare")
@@ -25,6 +27,12 @@ func resolveProjectImages(ctx context.Context, b *contract.Bundle, req Request) 
 	for _, s := range b.Application.Services {
 		_, digest, _ := contract.SplitImage(s.Image)
 		switch {
+		case req.Service != "" && s.Name != req.Service:
+			kept, declared := current.Application.Service(s.Name)
+			if !declared || kept.Image != s.Image || current.ResolvedImages[s.Name] == "" {
+				return errors.New("a tag update changes only the image of the service it names")
+			}
+			resolved[s.Name] = current.ResolvedImages[s.Name]
 		case req.Action == "render":
 			if digest == "" {
 				return errors.New("offline render requires a digest-pinned image for every service; use create/update dry review to resolve a tag")
@@ -127,6 +135,15 @@ func ownApplicationServiceImages(a contract.Application) map[string]string {
 	return images
 }
 
+// serviceNames lists the declared services of a project in document order.
+func serviceNames(a contract.Application) []string {
+	names := make([]string, 0, len(a.Services))
+	for _, s := range a.Services {
+		names = append(names, s.Name)
+	}
+	return names
+}
+
 // ownApplicationSameImages reports whether two applications declare the same
 // images: one container, or every service of a project.
 func ownApplicationSameImages(prior, next contract.Application) bool {
@@ -155,8 +172,8 @@ func ownApplicationVolumesDiffer(prior, next contract.Application) bool {
 	volumes := func(a contract.Application) map[string]string {
 		declared := map[string]string{}
 		for _, s := range a.Services {
-			if s.Volume != nil {
-				declared[s.Name] = s.Volume.MountPath
+			for _, volume := range s.VolumeList() {
+				declared[s.Name+"-"+volume.Name] = volume.MountPath
 			}
 		}
 		return declared

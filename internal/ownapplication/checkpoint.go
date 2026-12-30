@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"time"
 
@@ -34,15 +35,29 @@ import (
 // While a checkpoint is taken, restoring or kept no new tag update runs, and a new
 // checkpoint removes an earlier copy only after it read back and only when
 // the earlier one is retained, restored or discarded.
+//
+// For a v5 application Service names the service whose image the update
+// replaced and Image and ResolvedImage are that service's; ResolvedImages holds
+// every service, because the data belongs to exactly this set of images.
 type DataCheckpoint struct {
-	State         string             `json:"state"`
-	OperationID   string             `json:"operationId"`
-	Image         string             `json:"image"`
-	ResolvedImage string             `json:"resolvedImage"`
-	HelperImage   string             `json:"helperImage"`
-	PlanHash      string             `json:"planHash"`
-	Volumes       []CheckpointVolume `json:"volumes"`
-	At            time.Time          `json:"at"`
+	State          string             `json:"state"`
+	OperationID    string             `json:"operationId"`
+	Service        string             `json:"service,omitempty"`
+	Image          string             `json:"image"`
+	ResolvedImage  string             `json:"resolvedImage"`
+	ResolvedImages map[string]string  `json:"resolvedImages,omitempty"`
+	HelperImage    string             `json:"helperImage"`
+	PlanHash       string             `json:"planHash"`
+	Volumes        []CheckpointVolume `json:"volumes"`
+	At             time.Time          `json:"at"`
+}
+
+// takenWith reports whether the copied data belongs to exactly these images.
+func (c DataCheckpoint) takenWith(image string, images map[string]string) bool {
+	if len(c.ResolvedImages) != 0 {
+		return maps.Equal(images, c.ResolvedImages)
+	}
+	return image == c.ResolvedImage
 }
 
 type CheckpointVolume struct {
@@ -55,14 +70,14 @@ type CheckpointVolume struct {
 
 var helperImagePattern = regexp.MustCompile(`^[a-z0-9][^@\s]*@sha256:[0-9a-f]{64}$`)
 
-// applicationVolumes names the live named volume of every container of the
+// applicationVolumes names the live named volumes of every container of the
 // application, in declaration order.
 func applicationVolumes(b contract.Bundle) []string {
 	volumes := []string{}
 	if b.Application.IsProject() {
 		for _, s := range b.Application.Services {
-			if s.Volume != nil {
-				volumes = append(volumes, localbackuppolicy.StandaloneComposeVolumeName(b.Application.WorkloadRef(), b.Installation.NodeRef, s.Name, "data"))
+			for _, volume := range s.VolumeList() {
+				volumes = append(volumes, localbackuppolicy.StandaloneComposeVolumeName(b.Application.WorkloadRef(), b.Installation.NodeRef, s.Name, volume.Name))
 			}
 		}
 	} else if b.Application.Volume != nil {
@@ -96,7 +111,7 @@ func takeCheckpoint(ctx context.Context, workspace string, b contract.Bundle, op
 	if !helperImagePattern.MatchString(helperImage) || planHash == "" {
 		return DataCheckpoint{}, errors.New("the data checkpoint needs the installed digest-pinned backup helper image and the applied plan")
 	}
-	c := DataCheckpoint{OperationID: operationID, Image: b.Application.Image, ResolvedImage: b.ResolvedImage, HelperImage: helperImage, PlanHash: planHash, At: time.Now().UTC()}
+	c := DataCheckpoint{OperationID: operationID, Image: b.Application.Image, ResolvedImage: b.ResolvedImage, ResolvedImages: maps.Clone(b.ResolvedImages), HelperImage: helperImage, PlanHash: planHash, At: time.Now().UTC()}
 	for _, live := range applicationVolumes(b) {
 		sum := sha256.Sum256([]byte(operationID))
 		c.Volumes = append(c.Volumes, CheckpointVolume{LiveName: live, RollbackName: live + "-checkpoint-" + hex.EncodeToString(sum[:8])})

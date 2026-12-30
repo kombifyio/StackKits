@@ -355,6 +355,13 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		}
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 	}
+	// The Owner reviewed these paths of an own application: it signs its phone
+	// apps and webhooks in itself, and only the home network reaches them so. A
+	// request that names another URL in a header an application may obey keeps
+	// the sign-in.
+	if !remote && route.SignInExcepted(path) && !refusedForwardingHeader(request.Header) {
+		return Decision{Allow: true, Status: http.StatusOK, Reason: ReasonSignInExcepted, Headers: headers}
+	}
 	switch authentication {
 	case AuthenticationNone:
 		if privilege != PrivilegeUser {

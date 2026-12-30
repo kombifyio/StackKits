@@ -192,21 +192,44 @@ func AccessTable(workspace string, base accessgatetable.Table) (accessgatetable.
 		if r.State == "removed" || r.State == "stopped" || r.Operation.Status != "succeeded" {
 			continue
 		}
-		route := architecturev2renderer.OwnApplicationAccessRoute(r.Bundle)
-		collision := false
-		for _, existing := range base.Routes {
-			if existing.Host == route.Host || existing.ID == route.ID {
-				collision = true
-				break
-			}
-		}
-		if collision {
+		// An application with one address already taken stays closed as a whole.
+		routes := architecturev2renderer.OwnApplicationAccessRoutes(r.Bundle)
+		if slices.ContainsFunc(base.Routes, func(existing accessgatetable.Route) bool {
+			return slices.ContainsFunc(routes, func(route accessgatetable.Route) bool {
+				return existing.Host == route.Host || existing.ID == route.ID
+			})
+		}) {
 			continue
 		}
-		base.Routes = append(base.Routes, route)
+		base.Routes = append(base.Routes, routes...)
 	}
 	return base, base.Validate()
 }
+
+// unsettledInBackup reports an application whose last change did not finish. Its
+// containers and volumes may be of the old or of the new definition, so the
+// backup leaves it out until that is settled; UnsettledBackupApplications names
+// it. The rest of the home stays protected.
+func unsettledInBackup(r Record) bool { return r.Operation.Status != "succeeded" }
+
+// UnsettledBackupApplications are the applications with data that the backup
+// leaves out because their last change did not finish.
+func UnsettledBackupApplications(workspace string) ([]string, error) {
+	s, err := Load(workspace)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for name, r := range s.Applications {
+		if r.Bundle.Application.HasVolume() && unsettledInBackup(r) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// ExtendBackupPolicy adds the data of the owner's own applications.
 func ExtendBackupPolicy(workspace string, p localbackuppolicy.Policy) (localbackuppolicy.Policy, error) {
 	s, err := Load(workspace)
 	if err != nil {
@@ -215,14 +238,11 @@ func ExtendBackupPolicy(workspace string, p localbackuppolicy.Policy) (localback
 	source := p.SourceProjection()
 	changed := false
 	for _, r := range s.Applications {
-		if !r.Bundle.Application.HasVolume() {
+		if !r.Bundle.Application.HasVolume() || unsettledInBackup(r) {
 			continue
 		}
 		if err = RequireBackupCoverage(p); err != nil {
 			return p, err
-		}
-		if r.Operation.Status != "succeeded" {
-			return p, errors.New("own application has an uncertain operation; backup cannot infer its data custody")
 		}
 		if r.Bundle.Installation.SiteRef != p.Target.SiteRef || r.Bundle.Installation.NodeRef != p.Target.NodeRef {
 			return p, errors.New("own application backup targets a different node")
@@ -261,6 +281,31 @@ func ExtendBackupPolicy(workspace string, p localbackuppolicy.Policy) (localback
 	}
 	p.Source = extended
 	return p, nil
+}
+
+// BackupVolumeNames are the data volumes ExtendBackupPolicy selects: those of
+// every running or stopped application, and of every removed one whose data
+// the owner kept, except the unsettled ones.
+func BackupVolumeNames(workspace string) ([]string, error) {
+	s, err := Load(workspace)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, r := range s.Applications {
+		if !r.Bundle.Application.HasVolume() || unsettledInBackup(r) {
+			continue
+		}
+		volumes, _, err := architecturev2renderer.OwnApplicationBackup(r.Bundle)
+		if err != nil {
+			return nil, err
+		}
+		for _, volume := range volumes {
+			names = append(names, volume.VolumeName)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // RequireBackupCoverage preserves the installation's existing coverage grant;

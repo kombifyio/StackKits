@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"path"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/publicsuffix"
@@ -33,7 +35,7 @@ type Bundle struct {
 	// ImageID is derived from the verified manifest/config by the node, never desired state.
 	ImageID string `json:"imageID,omitempty"`
 	// ResolvedImages and ImageIDs carry the image custody of every service of a
-	// homelab.own-application/v3 project, keyed by service name. A project
+	// homelab.own-application/v3 or v5 project, keyed by service name. A project
 	// never carries the single-container custody above.
 	ResolvedImages map[string]string `json:"resolvedImages,omitempty"`
 	ImageIDs       map[string]string `json:"imageIDs,omitempty"`
@@ -223,26 +225,33 @@ func validateResolvedImage(desired, resolved string) error {
 // than the desired document. In particular Dockerfile routing labels must not
 // create a second ingress path outside the reviewed router and Access Gate.
 func (a Application) AdmitImageConfiguration(raw []byte) error {
-	mountPath := ""
+	var mounts []string
 	if a.Volume != nil {
-		mountPath = a.Volume.MountPath
+		mounts = []string{a.Volume.MountPath}
 	}
-	return admitImageConfiguration(raw, mountPath)
+	return admitImageConfiguration(raw, mounts)
 }
 
 // AdmitImageConfiguration closes the authority inherited from the image of
 // one project service rather than from the user contract.
 func (s Service) AdmitImageConfiguration(raw []byte) error {
-	mountPath := ""
-	if s.Volume != nil {
-		mountPath = s.Volume.MountPath
+	var mounts []string
+	for _, volume := range s.VolumeList() {
+		mounts = append(mounts, volume.MountPath)
 	}
-	return admitImageConfiguration(raw, mountPath)
+	return admitImageConfiguration(raw, mounts)
+}
+
+// KeepsImageVolume reports whether the admitted mount path keeps the volume an
+// image declares. Images may write the path with a trailing slash; Docker mounts
+// both spellings at the same place.
+func KeepsImageVolume(mountPath, declared string) bool {
+	return mountPath != "" && path.Clean(declared) == mountPath
 }
 
 // admitImageConfiguration refuses an image that declares a volume the
 // contract did not admit, and an image that carries routing labels.
-func admitImageConfiguration(raw []byte, mountPath string) error {
+func admitImageConfiguration(raw []byte, mounts []string) error {
 	if len(raw) == 0 || len(raw) > 256<<10 {
 		return errors.New("image configuration is unavailable or exceeds its bound")
 	}
@@ -259,8 +268,8 @@ func admitImageConfiguration(raw []byte, mountPath string) error {
 		}
 	}
 	for mount := range config.Volumes {
-		if mountPath == "" || mount != mountPath {
-			return errors.New("image declares an unmanaged volume; it must match the one admitted named volume")
+		if !slices.ContainsFunc(mounts, func(kept string) bool { return KeepsImageVolume(kept, mount) }) {
+			return fmt.Errorf("image declares an unmanaged volume at %.120q; it must match an admitted named volume", mount)
 		}
 	}
 	return nil

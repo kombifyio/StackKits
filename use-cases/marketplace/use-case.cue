@@ -161,6 +161,12 @@ Package: foundation.#UseCasePackage & {
 			command: "stackkit remove"
 			purpose: "Remove only the admitted own-host Marketplace resources. Data and custody remain by default; explicit deletion requires --delete-data under the canonical signed removal contract."
 		}]
+		nodeAccess: coolify: {
+			auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
+			credential: "scoped-key"
+			permissions: ["read"]
+			household: false
+		}
 		configBaseline: {
 			status: "omitted"
 			reason: "The native executor renders the digest-pinned Marketplace artifacts and private custody from the resolved Plan. This package declares no competing product configuration file."

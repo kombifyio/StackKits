@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -197,11 +198,10 @@ func (x *execution) admitCreate() error {
 	if x.exists && x.current.State != "removed" && !(x.current.Operation.Status == "pending" && reflect.DeepEqual(x.current.Bundle.Application, x.bundle.Application)) {
 		return errors.New("application exists; use update")
 	}
-	if x.exists && x.current.Bundle.Application.Volume != nil && !reflect.DeepEqual(x.current.Bundle.Application.Volume, x.bundle.Application.Volume) {
-		return errors.New("retained data must keep its original mount path")
-	}
-	if x.exists && x.current.Bundle.Application.IsProject() && ownApplicationVolumesDiffer(x.current.Bundle.Application, x.bundle.Application) {
-		return errors.New("retained data must keep its original mount path")
+	if x.exists {
+		if err := admitRetainedData(x.current.Bundle.Application, x.bundle.Application); err != nil {
+			return err
+		}
 	}
 	if !x.exists && len(x.state.Applications) >= 32 {
 		return errors.New("at most 32 own application records per installation")
@@ -262,6 +262,9 @@ func (x *execution) admitUpdate() error {
 func (x *execution) mutablePrior() (contract.Application, error) {
 	prior, next := x.current.Bundle.Application, x.bundle.Application
 	if next.IsProject() || prior.IsProject() {
+		if next.APIVersion != prior.APIVersion && (next.APIVersion == contract.APIVersionV5 || prior.APIVersion == contract.APIVersionV5) {
+			return prior, errors.New("update does not change a document to or from homelab.own-application/v5; remove the application with its data kept, then create it with the new document")
+		}
 		if next.APIVersion != prior.APIVersion {
 			return prior, errors.New("update does not change between the one-container and the project form")
 		}
@@ -286,6 +289,12 @@ func (x *execution) mutablePrior() (contract.Application, error) {
 	}
 	if x.routingChanged {
 		prior.Hostname = next.Hostname
+		// Every further address moves to the new domain under its own label.
+		prior.Routes = slices.Clone(prior.Routes)
+		_, domain, _ := strings.Cut(next.Hostname, ".")
+		for index := range prior.Routes {
+			prior.Routes[index].Hostname = prior.Routes[index].Label() + "." + domain
+		}
 	}
 	return prior, nil
 }
@@ -341,6 +350,10 @@ func (x *execution) restorePreviousProject() error {
 		services[index].Image = image
 	}
 	x.bundle.Application.Services = services
+	// As for one container: a rollback revokes the outbound grant, which only a
+	// new reviewed update gives again.
+	x.bundle.Application.OutboundInternet = nil
+	x.bundle.Application.EgressAllowlist = nil
 	x.bundle.ResolvedImages = maps.Clone(x.current.PreviousResolvedImages)
 	x.bundle.ResolvedImage = ""
 	x.bundle.ImageID = ""
@@ -357,10 +370,23 @@ func (x *execution) admitDataChange() error {
 	if x.req.KeepSecrets && !x.bundle.Application.HasVolume() {
 		return errors.New("keep-secrets requires a retained named volume")
 	}
+	generated := x.bundle.Application.GeneratedSlots()
 	for key := range x.bundle.Application.SecretSlots() {
+		if _, made := generated[key]; made {
+			if x.req.SecretMaterial[key] != "" {
+				return errors.New("the node makes the secret " + key + " itself; leave it out of the private secret input")
+			}
+			continue
+		}
 		if (x.req.Action == "create" || x.req.Action == "update") && x.req.SecretMaterial[key] == "" && (!x.exists || x.current.State == "removed" && !x.current.SecretsKept) {
 			return errors.New("create requires private secret input for each declared own-application secret")
 		}
 	}
-	return nil
+	if x.req.Application == nil {
+		return nil
+	}
+	if err := admitAddresses(x.state, x.bundle.Application); err != nil {
+		return err
+	}
+	return refuseSecretText(x.bundle.Application, x.req.SecretMaterial)
 }

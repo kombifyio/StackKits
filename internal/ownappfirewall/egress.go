@@ -129,7 +129,7 @@ func (g *Guard) acceptEgress(ctx context.Context, values []string, at time.Time,
 		if err := g.Verify(ctx); err != nil {
 			return err
 		}
-		if g.container != "" {
+		if g.container != "" || len(g.containers) != 0 {
 			return g.saveWatcher()
 		}
 	}

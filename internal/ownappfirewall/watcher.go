@@ -30,6 +30,8 @@ type watchState struct {
 	// verified watcher. Empty means no start completed yet. The restore unit acts
 	// whenever it differs from the running kernel boot.
 	BootID string `json:",omitempty"`
+	// Containers are the members of a project; Container is empty then.
+	Containers []Container `json:",omitempty"`
 }
 
 func WatchUnit(network string) string {
@@ -44,14 +46,28 @@ func docker(ctx context.Context, args ...string) ([]byte, error) {
 // READY after initial verification and start; ExecStopPost kills the exact ID
 // even when the watcher is killed, crashes or fails during startup.
 func (g *Guard) StartWatcher(ctx context.Context, id string) error {
-	return g.startWatcher(ctx, id, false)
+	g.container = id
+	return g.start(ctx, false)
 }
 
-// startWatcher installs the reboot custody before the watcher starts the
+// StartProjectWatcher is StartWatcher for every container of a project, listed
+// in start order. A reviewed start releases every held member.
+func (g *Guard) StartProjectWatcher(ctx context.Context, containers []Container) error {
+	g.containers = containers
+	if err := g.admitContainers(); err != nil {
+		return err
+	}
+	if err := removeFile(controlPath(g.Policy.Network)); err != nil {
+		return err
+	}
+	return g.start(ctx, false)
+}
+
+// start installs the reboot custody before the watcher starts the
 // container: a start that could not survive a reboot does not happen.
 // restoring is true only inside the restore unit, which must not stop itself.
-func (g *Guard) startWatcher(ctx context.Context, id string, restoring bool) error {
-	if !containerID.MatchString(id) || len(g.expected) == 0 || g.workspace == "" {
+func (g *Guard) start(ctx context.Context, restoring bool) error {
+	if g.admitContainers() != nil || len(g.expected) == 0 || g.workspace == "" {
 		return errors.New("own firewall: verified watcher custody required before start")
 	}
 	stop := StopWatcher
@@ -61,7 +77,6 @@ func (g *Guard) startWatcher(ctx context.Context, id string, restoring bool) err
 	if err := stop(ctx, g.Policy.Network, false); err != nil {
 		return err
 	}
-	g.container = id
 	if err := g.verifyContainer(ctx); err != nil {
 		return err
 	}
@@ -85,7 +100,7 @@ func (g *Guard) startWatcher(ctx context.Context, id string, restoring bool) err
 	if err != nil {
 		return err
 	}
-	_, err = Run(ctx, "systemd-run", []string{"--unit=" + WatchUnit(g.Policy.Network), "--collect", "--service-type=notify", "--property=NotifyAccess=main", "--property=Restart=no", "--property=TimeoutStartSec=20s", "--property=TimeoutStopSec=5s", "--property=ExecStopPost=" + dockerPath + " --host " + localDocker + " kill " + id, executable, "--own-egress-watch", watchPath(g.Policy.Network)}, nil)
+	_, err = Run(ctx, "systemd-run", []string{"--unit=" + WatchUnit(g.Policy.Network), "--collect", "--service-type=notify", "--property=NotifyAccess=main", "--property=Restart=no", "--property=TimeoutStartSec=" + g.startTimeout(), "--property=TimeoutStopSec=" + g.stopTimeout(), "--property=ExecStopPost=" + dockerPath + " --host " + localDocker + " kill " + strings.Join(g.containerIDs(), " "), executable, "--own-egress-watch", watchPath(g.Policy.Network)}, nil)
 	if err != nil {
 		return err
 	}
@@ -96,6 +111,22 @@ func (g *Guard) startWatcher(ctx context.Context, id string, restoring bool) err
 	// start leaves the snapshot unmarked, so the restore unit retries it.
 	return g.stampRestore()
 }
+
+// startTimeout is how long systemd waits for the watcher's first complete
+// start; every further member of a project adds its own start.
+func (g *Guard) startTimeout() string {
+	return fmt.Sprintf("%ds", 20+10*max(len(g.containers)-1, 0))
+}
+
+// stopTimeout bounds the final kill. A project may be restarting a service at
+// that moment; Docker answers the kill only after that start.
+func (g *Guard) stopTimeout() string {
+	if len(g.containers) != 0 {
+		return "30s"
+	}
+	return "5s"
+}
+
 func (g *Guard) VerifyWatcher(ctx context.Context) error {
 	if _, err := Run(ctx, "systemctl", []string{"is-active", "--quiet", WatchUnit(g.Policy.Network)}, nil); err != nil {
 		return errors.New("own firewall: kit watcher inactive; application must stay stopped")
@@ -134,7 +165,7 @@ func stopLiveWatcher(ctx context.Context, network string, remove bool) error {
 		}
 	}
 	if remove {
-		if err := os.Remove(watchPath(network)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := errors.Join(removeFile(watchPath(network)), removeMemberControl(network)); err != nil {
 			return err
 		}
 	}
@@ -148,8 +179,11 @@ func Resume(ctx context.Context, network, id, reviewedDigest string) error {
 	if err != nil {
 		return errors.New("own firewall: reviewed watcher snapshot unavailable; reviewed application start required")
 	}
-	if reviewedDigest == "" || g.Policy.Digest() != reviewedDigest || g.Policy.Network != network || g.container != id {
+	if reviewedDigest == "" || g.Policy.Digest() != reviewedDigest || g.Policy.Network != network || !g.watches(id) {
 		return errors.New("own firewall: backup watcher identity differs")
+	}
+	if len(g.containers) != 0 {
+		return g.resumeMember(ctx, id)
 	}
 	if err = g.Verify(ctx); err != nil {
 		return err
@@ -178,12 +212,19 @@ func loadSnapshot(path string, location func(string) string) (snapshot, error) {
 		return snapshot{}, err
 	}
 	var s watchState
-	if json.Unmarshal(raw, &s) != nil || path != location(s.Policy.Network) || !containerID.MatchString(s.Container) || len(s.Expected) == 0 || s.Workspace == "" {
+	if json.Unmarshal(raw, &s) != nil || path != location(s.Policy.Network) || len(s.Expected) == 0 || s.Workspace == "" {
 		return snapshot{}, errors.New("own firewall: invalid watcher snapshot")
 	}
-	return snapshot{&Guard{Policy: s.Policy, expected: s.Expected, egress: s.Egress, egressAt: s.EgressAt, workspace: s.Workspace, container: s.Container, run: Run}, s.BootID}, nil
+	g := &Guard{Policy: s.Policy, expected: s.Expected, egress: s.Egress, egressAt: s.EgressAt, workspace: s.Workspace, container: s.Container, containers: s.Containers, run: Run}
+	if g.admitContainers() != nil {
+		return snapshot{}, errors.New("own firewall: invalid watcher snapshot")
+	}
+	return snapshot{g, s.BootID}, nil
 }
 func (g *Guard) verifyContainer(ctx context.Context) error {
+	if len(g.containers) != 0 {
+		return g.verifyMembers(ctx)
+	}
 	raw, err := g.run(ctx, "docker", []string{"--host", localDocker, "inspect", g.container}, nil)
 	if err != nil {
 		return err
@@ -279,7 +320,7 @@ func WatchMain(path string) error {
 		return err
 	}
 	// There is no external compose-up race: this unit owns start and lifetime.
-	if _, err = docker(ctx, "start", g.container); err != nil {
+	if err = g.startContainers(ctx); err != nil {
 		return err
 	}
 	if err = check(); err != nil {
@@ -290,6 +331,27 @@ func WatchMain(path string) error {
 	}
 	timer := time.NewTicker(WatchInterval)
 	defer timer.Stop()
+	// Starts run beside this loop: a slow one never delays the next check. The
+	// kill of ExecStopPost waits for a start Docker already carries out.
+	members, started, starting := &memberSupervisor{}, make(chan struct{}, 1), false
+	supervise := func() error {
+		if starting {
+			return nil
+		}
+		due, err := g.dueMembers(members, time.Now())
+		if err != nil || len(due) == 0 {
+			return err
+		}
+		starting = true
+		go func() { g.startMembers(ctx, due); started <- struct{}{} }()
+		return nil
+	}
+	// A project answers a backup's request to start a member within a second.
+	requests := time.NewTicker(time.Second)
+	defer requests.Stop()
+	if len(g.containers) == 0 {
+		requests.Stop()
+	}
 	type answer struct {
 		values []string
 		at     time.Time
@@ -321,8 +383,26 @@ func WatchMain(path string) error {
 			if err = check(); err != nil {
 				return err
 			}
+		case <-started:
+			starting = false
+			if err = check(); err != nil {
+				return err
+			}
+		case <-requests.C:
+			if starting || !g.memberRequested() {
+				continue
+			}
+			if err = check(); err != nil {
+				return err
+			}
+			if err = supervise(); err != nil {
+				return err
+			}
 		case <-timer.C:
 			if err = check(); err != nil {
+				return err
+			}
+			if err = supervise(); err != nil {
 				return err
 			}
 			if !g.Policy.IngressOnly && !time.Now().Before(refreshAt) {
@@ -351,7 +431,7 @@ func VerifyRunning(ctx context.Context, network, id, reviewedDigest string) (err
 	if err != nil {
 		return err
 	}
-	if reviewedDigest == "" || g.Policy.Digest() != reviewedDigest || g.Policy.Network != network || g.container != id {
+	if reviewedDigest == "" || g.Policy.Digest() != reviewedDigest || g.Policy.Network != network || !g.watches(id) {
 		return errors.New("own firewall: runtime differs from signed ruleset")
 	}
 	return g.VerifyWatcher(ctx)
@@ -361,7 +441,7 @@ func (g *Guard) saveWatcher() error {
 	return g.writeSnapshot(watchRoot, watchPath(g.Policy.Network), "")
 }
 func (g *Guard) writeSnapshot(root, path, boot string) error {
-	raw, err := json.Marshal(watchState{g.Policy, g.expected, g.egress, g.egressAt, g.workspace, g.container, boot})
+	raw, err := json.Marshal(watchState{g.Policy, g.expected, g.egress, g.egressAt, g.workspace, g.container, boot, g.containers})
 	if err != nil {
 		return err
 	}

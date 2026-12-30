@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/guardenrollment"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/spf13/cobra"
@@ -20,7 +19,9 @@ var errPhotoFactsUnavailable = errors.New("the Photos facts access is not availa
 // runIdentityPhotoFacts tells the paired host connector where this node's
 // Immich listens right now and gives it a key that reads household counts. The
 // loopback port changes with every container start, so nothing is written to a
-// file. The answer goes to a private pipe and never to a terminal.
+// file. The answer goes to a private pipe and never to a terminal. app-access
+// answers the same for every application; this command stays until the host
+// programs in the field ask there.
 func runIdentityPhotoFacts(cmd *cobra.Command, _ []string) error {
 	if out, ok := cmd.OutOrStdout().(*os.File); ok && term.IsTerminal(int(out.Fd())) {
 		return errPhotoFactsUnavailable
@@ -40,29 +41,12 @@ func runIdentityPhotoFacts(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 12*time.Second)
 	defer cancel()
-	answer := struct {
-		Origin string `json:"origin"`
-		Token  string `json:"token"`
-	}{}
-	err := withAppliedOwnerImmich(ctx, root, func(current *nativeV2AppliedAuthority) bool {
-		return current.Lineage.PocketIDSubject == account
-	}, func(library appliedOwnerImmich) error {
-		key, keyErr := appsetup.EnsurePhotoFactsKey(ctx, library.client, library.origin, library.email, library.password, library.workspace)
-		if keyErr != nil {
-			return keyErr
-		}
-		defer clear(key)
-		answer.Origin, answer.Token = library.origin, string(key)
-		return nil
-	})
-	if err != nil || ctx.Err() != nil {
-		return errPhotoFactsUnavailable
-	}
+	answer, err := readAppAccess(ctx, root, account, "photos", "immich", nil)
 	// The link may have been removed while the key was read.
-	if still, linked := photoFactsAccount(root, request.ServerID); !linked || still != account {
+	if still, linked := photoFactsAccount(root, request.ServerID); err != nil || !linked || still != account {
 		return errPhotoFactsUnavailable
 	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(answer)
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"origin": answer.Origin, "token": answer.Credential})
 }
 
 // photoFactsAccount names the linked owner's local account while this server

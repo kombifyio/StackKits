@@ -2,12 +2,15 @@ package ownapplication
 
 import (
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -23,6 +26,8 @@ type composeService struct {
 	service       string
 	field         string
 	svc           contract.Service
+	version       string
+	dataUsers     map[string]string
 }
 
 func (o *composeProject) observeService(m *observedComposeMember) {
@@ -36,6 +41,8 @@ func (o *composeProject) observeService(m *observedComposeMember) {
 		service:       m.service,
 		field:         m.service,
 		svc:           contract.Service{Name: m.service},
+		version:       o.version,
+		dataUsers:     o.dataUsers,
 	}
 	if s.field == "" {
 		s.field = s.containerName
@@ -69,6 +76,7 @@ func (o *composeService) observe(project *composeProject) {
 		Running:       o.container.State.Running,
 		RestartPolicy: restartPolicy(o.container),
 		DataSource:    o.member.dataRef,
+		Data:          o.member.data,
 	})
 }
 
@@ -168,7 +176,7 @@ func (o *composeService) observeHostOverrides() {
 		o.p.row("cgroupns_daemon_default", o.field+".cgroupns", RowChanged, "host", "daemon default", "own applications take the daemon default cgroup namespace", "service", o.service)
 	}
 	if len(o.container.HostConfig.CapDrop) != 0 {
-		o.p.row("capabilities_fixed_policy", o.field+".cap-drop", RowChanged, strings.Join(o.container.HostConfig.CapDrop, ","), "ALL, then CHOWN, SETUID, SETGID, NET_BIND_SERVICE", "own applications use the fixed capability policy", "dropped", strings.Join(o.container.HostConfig.CapDrop, ","), "service", o.service)
+		o.p.row("capabilities_fixed_policy", o.field+".cap-drop", RowChanged, strings.Join(o.container.HostConfig.CapDrop, ","), "ALL, then "+strings.Join(architecturev2renderer.OwnApplicationCapabilities, ", "), "own applications use the fixed capability policy", "dropped", strings.Join(o.container.HostConfig.CapDrop, ","), "service", o.service)
 	}
 	for _, ov := range []struct {
 		field string
@@ -190,15 +198,21 @@ func (o *composeService) observeHostOverrides() {
 	}
 }
 
-// observeData keeps at most one named volume or bind below an admitted data
-// root per service.
+// observeData keeps every named volume and every bind below an admitted data
+// root: at most one per service in a v3 project, several in a v5 project.
 func (o *composeService) observeData() {
-	data := o.dataMounts()
-	if len(data) > 1 {
-		o.p.refuse("refused_multiple_data_mounts", o.field+".data", strconv.Itoa(len(data))+" data mounts", "more than one data mount per service is not admitted; each v3 service keeps at most one named volume", "count", strconv.Itoa(len(data)), "service", o.service)
-	}
-	if len(data) == 1 {
-		o.keepData(data[0])
+	o.reportOtherMounts()
+	data := dataMounts(o.container)
+	switch {
+	case len(data) > contract.MaxServiceVolumes:
+		o.p.refuse("refused_multiple_data_mounts", o.field+".data", strconv.Itoa(len(data))+" data mounts", fmt.Sprintf("a service keeps at most %d data mounts", contract.MaxServiceVolumes), "count", strconv.Itoa(len(data)), "service", o.service)
+	case o.version == contract.APIVersionV5:
+		names := volumeNames(o.container, data)
+		for i, index := range data {
+			o.keepData(index, names[i])
+		}
+	case len(data) == 1:
+		o.keepData(data[0], "")
 	}
 	declaredVols := make([]string, 0, len(o.image.Config.Volumes))
 	for declared := range o.image.Config.Volumes {
@@ -206,17 +220,55 @@ func (o *composeService) observeData() {
 	}
 	sort.Strings(declaredVols)
 	for _, declared := range declaredVols {
-		if o.svc.Volume == nil || declared != o.svc.Volume.MountPath {
+		if !slices.ContainsFunc(o.svc.VolumeList(), func(kept contract.NamedVolume) bool { return contract.KeepsImageVolume(kept.MountPath, declared) }) {
 			o.p.refuse("refused_image_volume", o.field+".image volume "+declared, declared, "the image declares a volume the service does not keep as its one named volume", "mountPath", declared, "service", o.service)
 		}
 	}
 }
 
-// dataMounts returns the indexes of the mounts that hold application data and
-// reports every other mount.
-func (o *composeService) dataMounts() []int {
+// dataMounts returns the indexes of the mounts that hold application data,
+// ordered by their container path.
+func dataMounts(c observedContainer) []int {
 	var data []int
-	for i, mt := range o.container.Mounts {
+	for i, mt := range c.Mounts {
+		switch {
+		case strings.HasSuffix(mt.Source, "docker.sock") || strings.HasSuffix(mt.Destination, "docker.sock"),
+			mt.Type == "bind" && !mt.RW && (mt.Source == "/etc/localtime" || mt.Source == "/etc/timezone"),
+			mt.Type == "bind" && (mt.Source == "/" || !contract.AdoptableBindSource(mt.Source)):
+		case mt.Type == "bind" || mt.Type == "volume":
+			data = append(data, i)
+		}
+	}
+	slices.SortStableFunc(data, func(a, b int) int { return strings.Compare(c.Mounts[a].Destination, c.Mounts[b].Destination) })
+	return data
+}
+
+// volumeNames names each data mount of a v5 service: data for the only one,
+// otherwise the last part of its container path, made unique.
+func volumeNames(c observedContainer, data []int) []string {
+	if len(data) == 1 {
+		return []string{"data"}
+	}
+	names, used := make([]string, 0, len(data)), map[string]bool{}
+	for _, index := range data {
+		base := deriveAdoptedName("", path.Base(c.Mounts[index].Destination))
+		if base == "" {
+			base = "data"
+		}
+		name := base
+		for n := 2; used[name]; n++ {
+			suffix := "-" + strconv.Itoa(n)
+			name = strings.TrimRight(base[:min(len(base), 40-len(suffix))], "-") + suffix
+		}
+		used[name] = true
+		names = append(names, name)
+	}
+	return names
+}
+
+// reportOtherMounts reports every mount that is not application data.
+func (o *composeService) reportOtherMounts() {
+	for _, mt := range o.container.Mounts {
 		switch {
 		case strings.HasSuffix(mt.Source, "docker.sock") || strings.HasSuffix(mt.Destination, "docker.sock"):
 			o.p.refuse("refused_docker_socket", o.field+".mount "+mt.Destination, mt.Source, "the Docker socket is never mounted into an own application", "mountPath", mt.Destination, "service", o.service)
@@ -227,30 +279,45 @@ func (o *composeService) dataMounts() []int {
 		case mt.Type == "bind" && (mt.Source == "/" || !contract.AdoptableBindSource(mt.Source)):
 			o.p.refuse("refused_bind_outside_data_roots", o.field+".mount "+mt.Destination, mt.Source, "a bind mount outside "+strings.Join(contract.AdoptedDataRoots, ", ")+" is not admitted", "mountPath", mt.Destination, "source", mt.Source, "dataRoots", strings.Join(contract.AdoptedDataRoots, ","), "service", o.service)
 		case mt.Type == "bind" || mt.Type == "volume":
-			data = append(data, i)
 		default:
 			o.p.refuse("refused_mount_type", o.field+".mount "+mt.Destination, mt.Type, "unsupported mount type", "mountPath", mt.Destination, "type", mt.Type, "service", o.service)
 		}
 	}
-	return data
 }
 
-func (o *composeService) keepData(index int) {
+// keepData copies one data mount into the named volume name of the service; an
+// empty name is the one volume of a v3 service.
+func (o *composeService) keepData(index int, name string) {
 	mt := o.container.Mounts[index]
 	source := nativehost.OwnAdoptionMount{Type: mt.Type, Source: mt.Source}
 	ref := "bind:" + mt.Source
 	if mt.Type == "volume" {
 		source.Source, ref = mt.Name, "volume:"+mt.Name
 	}
-	o.member.dataRef = ref
-	o.p.serviceSources[o.service] = source
-	o.svc.Volume = &contract.Volume{MountPath: mt.Destination}
+	data := AdoptionData{Service: o.service, Name: name, Source: ref, MountPath: mt.Destination}
+	if name == "" {
+		o.member.dataRef = ref
+		o.svc.Volume = &contract.Volume{MountPath: mt.Destination}
+	} else {
+		// Each mount gets its own copy, so storage two mounts share, also one
+		// directory inside the other, would silently become diverging copies.
+		for _, used := range slices.Sorted(maps.Keys(o.dataUsers)) {
+			if used == ref || strings.HasPrefix(used, ref+"/") || strings.HasPrefix(ref, used+"/") {
+				o.p.refuse("refused_shared_data_mount", data.field(), ref, "service "+o.dataUsers[used]+" already keeps this data; own applications share no storage between mounts", "source", ref, "mountPath", mt.Destination, "service", o.service)
+				return
+			}
+		}
+		o.dataUsers[ref] = o.service
+		o.member.data = append(o.member.data, AdoptionOriginalData{Name: name, Source: ref})
+		o.svc.Volumes = append(o.svc.Volumes, contract.NamedVolume{Name: name, MountPath: mt.Destination})
+	}
+	o.p.serviceSources[data.key()] = source
 	reason := "copied into the service's named volume; the original stays untouched"
 	if !mt.RW {
 		reason += "; the mount becomes writable"
 	}
-	o.p.row("volume_copied_checksummed", o.field+".data", RowKept, ref+" at "+mt.Destination, "named volume at "+mt.Destination, reason, "source", ref, "mountPath", mt.Destination, "madeWritable", strconv.FormatBool(!mt.RW), "service", o.service)
-	o.p.result.ServiceData = append(o.p.result.ServiceData, AdoptionData{Service: o.service, Source: ref, MountPath: mt.Destination})
+	o.p.row("volume_copied_checksummed", strings.Replace(data.field(), o.service, o.field, 1), RowKept, ref+" at "+mt.Destination, "named volume at "+mt.Destination, reason, "source", ref, "mountPath", mt.Destination, "madeWritable", strconv.FormatBool(!mt.RW), "service", o.service)
+	o.p.result.ServiceData = append(o.p.result.ServiceData, data)
 }
 
 // observeEnvironment moves every value the container adds to its image into
@@ -359,7 +426,7 @@ func (o *composeService) observePorts() {
 			address = "*"
 		}
 		observed := address + ":" + b.host + "->" + b.spec
-		o.p.row("port_dropped_v3_project", o.field+".port "+b.spec, RowChanged, observed, "dropped (routed via https://own-<name>.<domain>)", "homelab.own-application/v3 projects keep all services on an isolated private network without host port bindings", "binding", observed, "service", o.service)
+		o.p.row("port_dropped_v3_project", o.field+".port "+b.spec, RowChanged, observed, "dropped (routed via https://own-<name>.<domain>)", o.version+" projects keep all services on an isolated private network without host port bindings", "binding", observed, "service", o.service)
 	}
 }
 

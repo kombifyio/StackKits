@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,13 +22,15 @@ const ImageUpdateVersion = "stackkit.own-application-update/v1"
 // tests catalog releases, never the image of an own application.
 const TargetNotChecked = "not_checked_by_kombify"
 
-// ImageUpdateRequest updates a one-container own application to a newer tag
-// of its own image repository. The dry run resolves the tag to its registry
+// ImageUpdateRequest updates a one-container own application, or the one
+// Service of a v5 application, to a newer tag of its own image repository. The
+// dry run resolves the tag to its registry
 // digest and returns the review digest; the execution names both again.
 // HelperImage (the installed digest-pinned backup helper) and PlanHash (the
 // applied plan) bind the data checkpoint of an application with a volume.
 type ImageUpdateRequest struct {
 	Name          string
+	Service       string
 	Tag           string
 	AllowMajor    bool
 	DryRun        bool
@@ -69,8 +72,10 @@ type ImageUpdateCheckpoint struct {
 // rolled_back, rollback_failed) and the reason code of every other outcome.
 // rolled_back means both the prior image and the checkpoint data are back.
 type ImageUpdateResult struct {
-	APIVersion   string                 `json:"apiVersion"`
-	Name         string                 `json:"name"`
+	APIVersion string `json:"apiVersion"`
+	Name       string `json:"name"`
+	// Service is the updated service of a v5 application.
+	Service      string                 `json:"service,omitempty"`
 	Outcome      string                 `json:"outcome"`
 	Reason       string                 `json:"reasonCode,omitempty"`
 	Message      string                 `json:"message,omitempty"`
@@ -101,6 +106,8 @@ const (
 
 	ReasonNotFound           = "application_not_found"
 	ReasonProject            = "project_unsupported"
+	ReasonServiceRequired    = "service_required"
+	ReasonServiceUnknown     = "service_unknown"
 	ReasonPending            = "operation_pending"
 	ReasonTagInvalid         = "tag_not_versioned"
 	ReasonVariantChange      = "variant_change"
@@ -229,6 +236,50 @@ func RestoreCommand(name, operationID string) []string {
 	}
 }
 
+// updatedImage is the one image a tag update replaces: the image of a
+// one-container application, or of the named service of a v5 application.
+type updatedImage struct {
+	service, image, resolved, imageID string
+}
+
+// selectUpdatedImage finds the image a tag update replaces. A v5 application
+// with one service needs no service name; every other use names it exactly.
+func selectUpdatedImage(b contract.Bundle, service string) (updatedImage, string, error) {
+	switch {
+	case !b.Application.IsProject():
+		if service != "" {
+			return updatedImage{}, ReasonServiceUnknown, errors.New("a one-container application has no named service; omit --service")
+		}
+		return updatedImage{image: b.Application.Image, resolved: b.ResolvedImage, imageID: b.ImageID}, "", nil
+	case b.Application.APIVersion != contract.APIVersionV5:
+		return updatedImage{}, ReasonProject, errors.New("a tag update covers one-container and homelab.own-application/v5 applications; update a v3 project through its reviewed document")
+	case service == "" && len(b.Application.Services) == 1:
+		service = b.Application.Services[0].Name
+	case service == "":
+		return updatedImage{}, ReasonServiceRequired, errors.New("this application has several services; name the one to update with --service: " + strings.Join(serviceNames(b.Application), ", "))
+	}
+	s, ok := b.Application.Service(service)
+	if !ok {
+		return updatedImage{}, ReasonServiceUnknown, errors.New("the application declares no such service; it has " + strings.Join(serviceNames(b.Application), ", "))
+	}
+	return updatedImage{service: s.Name, image: s.Image, resolved: b.ResolvedImages[s.Name], imageID: b.ImageIDs[s.Name]}, "", nil
+}
+
+// replaced is the application with only this image changed.
+func (u updatedImage) replaced(a contract.Application, image string) contract.Application {
+	if u.service == "" {
+		a.Image = image
+		return a
+	}
+	a.Services = slices.Clone(a.Services)
+	for index := range a.Services {
+		if a.Services[index].Name == u.service {
+			a.Services[index].Image = image
+		}
+	}
+	return a
+}
+
 // UpdateImage reviews or runs a tag update: the same repository, a newer
 // version with the same major (unless AllowMajor) and the same variant suffix.
 // The execution re-resolves the tag and refuses a moved tag before anything
@@ -250,9 +301,11 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	if !exists || current.State == "removed" {
 		return refuse(ReasonNotFound, "own application is absent")
 	}
-	if current.Bundle.Application.IsProject() {
-		return refuse(ReasonProject, "a tag update covers one-container applications; update a project through its reviewed document")
+	running, reason, err := selectUpdatedImage(current.Bundle, req.Service)
+	if err != nil {
+		return refuse(reason, err.Error())
 	}
+	out.Service = running.service
 	if current.Operation.ID != "" && current.Operation.ID == req.OperationID && !req.DryRun {
 		if current.Operation.Status == "succeeded" && current.Operation.Action == "update" {
 			out.Outcome = UpdateUpdated
@@ -274,8 +327,8 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 		out.Checkpoint = checkpointReport(req.Name, *current.Checkpoint)
 		return refuse(ReasonCheckpointBlocks, "the data checkpoint of "+current.Checkpoint.OperationID+" is "+current.Checkpoint.State+" and still holds the only intact data; restore it (--action rollback --checkpoint) or discard it (--action discard-checkpoint) first")
 	}
-	repo, currentTag := imageRepositoryTag(current.Bundle.Application.Image)
-	out.Prior = ImageUpdateImage{Image: current.Bundle.Application.Image, Resolved: current.Bundle.ResolvedImage}
+	repo, currentTag := imageRepositoryTag(running.image)
+	out.Prior = ImageUpdateImage{Image: running.image, Resolved: running.resolved}
 	target, ok := parseImageVersion(req.Tag)
 	if !ok {
 		return refuse(ReasonTagInvalid, "the target must be a version tag such as 1.27.3 or v2.4.0-alpine")
@@ -286,7 +339,9 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	}
 	priorVersion := currentTag
 	if priorVersion == "" {
-		if priorVersion, err = imageVersionLabel(ctx, workspace, current.Bundle); err != nil {
+		labelled := current.Bundle
+		labelled.ImageID = running.imageID
+		if priorVersion, err = imageVersionLabel(ctx, workspace, labelled); err != nil {
 			priorVersion = ""
 		}
 	}
@@ -304,10 +359,12 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	case known && !resolvedplan.SameReleaseMajor(target.parts[0], prior.parts[0]) && !req.AllowMajor:
 		return refuse(ReasonMajorChange, "the target changes the major version; confirm it with --allow-major")
 	}
-	next := current.Bundle.Application
-	next.Image = out.Target.Image
+	next := running.replaced(current.Bundle.Application, out.Target.Image)
 	hasVolume := current.Bundle.Application.HasVolume()
-	update := Request{Action: "update", Name: req.Name, Application: &next, ImageTag: req.Tag, AllowMajor: req.AllowMajor}
+	update := Request{Action: "update", Name: req.Name, Application: &next, ImageTag: req.Tag, Service: running.service, AllowMajor: req.AllowMajor}
+	if req.ImageIdentity != nil && running.service != "" {
+		return refuse(ReasonIdentityRefused, "an image identity admission covers one stateless one-container update; this application is a project")
+	}
 
 	if req.DryRun {
 		if req.ResolvedImage != "" || req.ReviewDigest != "" || req.OperationID != "" {
@@ -328,6 +385,9 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 		out.Outcome = UpdateReviewed
 		out.ReviewDigest = reviewed.ReviewDigest
 		out.Target.Resolved = reviewed.Record.Bundle.ResolvedImage
+		if running.service != "" {
+			out.Target.Resolved = reviewed.Record.Bundle.ResolvedImages[running.service]
+		}
 		out.Admission = reviewed.Record.Admission
 		if hasVolume {
 			out.Checkpoint = &ImageUpdateCheckpoint{State: "planned", Volumes: applicationVolumes(current.Bundle)}
@@ -385,6 +445,9 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 			}
 		}
 		c, e := takeDataCheckpoint(ctx, workspace, current.Bundle, req.OperationID, req.HelperImage, req.PlanHash)
+		if running.service != "" {
+			c.Service, c.Image, c.ResolvedImage = running.service, running.image, running.resolved
+		}
 		if e == nil {
 			if e = recordDataCheckpoint(ctx, workspace, req.Name, c); e != nil {
 				// An unrecorded copy is never kept; the recorded one is untouched.
@@ -414,14 +477,19 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	}
 
 	run := update
-	run.ResolvedImage, run.OperationID, run.ReviewDigest, run.OwnerApproved = req.ResolvedImage, req.OperationID, req.ReviewDigest, true
+	run.OperationID, run.ReviewDigest, run.OwnerApproved = req.OperationID, req.ReviewDigest, true
+	if running.service != "" {
+		run.ResolvedImages = map[string]string{running.service: req.ResolvedImage}
+	} else {
+		run.ResolvedImage = req.ResolvedImage
+	}
 	run.ImageIdentity = req.ImageIdentity
 	updated, err := executeOwnApplication(ctx, workspace, installation, run)
 	out.Update = &updated
 	if updated.Record.Admission != nil {
 		out.Admission = updated.Record.Admission
 	}
-	reason := ReasonUpdateFailed
+	reason = ReasonUpdateFailed
 	if err != nil && !errors.Is(err, ErrPending) {
 		// Nothing of the update ran; a stopped application starts again with
 		// its unchanged image and data.
@@ -546,13 +614,17 @@ func RollbackWithCheckpoint(ctx context.Context, workspace string, installation 
 	if c == nil || c.OperationID != req.Checkpoint || c.State == CheckpointDiscarded {
 		return refuse(ReasonCheckpointMissing, "this application holds no data checkpoint of operation "+req.Checkpoint)
 	}
-	if current.Bundle.ResolvedImage != c.ResolvedImage && current.PreviousResolvedImage != c.ResolvedImage {
+	imageBack := c.takenWith(current.Bundle.ResolvedImage, current.Bundle.ResolvedImages)
+	if !imageBack && !c.takenWith(current.PreviousResolvedImage, current.PreviousResolvedImages) {
 		return refuse(ReasonCheckpointMissing, "the checkpoint belongs to an image this application no longer records")
 	}
 	out.Target = ImageUpdateImage{Image: c.Image, Resolved: c.ResolvedImage}
+	out.Service = c.Service
 	out.Prior = ImageUpdateImage{Image: current.Bundle.Application.Image, Resolved: current.Bundle.ResolvedImage}
+	if service, ok := current.Bundle.Application.Service(c.Service); ok {
+		out.Prior = ImageUpdateImage{Image: service.Image, Resolved: current.Bundle.ResolvedImages[c.Service]}
+	}
 	out.Checkpoint = checkpointReport(req.Name, *c)
-	imageBack := current.Bundle.ResolvedImage == c.ResolvedImage
 	review := Request{Action: "rollback", Name: req.Name, Checkpoint: req.Checkpoint, DryRun: true}
 	if imageBack {
 		// The image is back already (an earlier rollback restored it): the

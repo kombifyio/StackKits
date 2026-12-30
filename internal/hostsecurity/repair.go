@@ -37,6 +37,9 @@ const (
 // RepairOptions select what to repair. Without Apply nothing is changed.
 type RepairOptions struct {
 	Options
+	// BaselineApply is set only by the local Home installer's full baseline.
+	// Its explicit list of enforced controls is not a targeted repair.
+	BaselineApply bool
 	// Controls restricts the repair to the named controls. Empty repairs every
 	// drifted control that can be restored automatically.
 	Controls []string

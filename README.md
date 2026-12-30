@@ -44,7 +44,8 @@ use-case selection and starts the services.
 **The result:** services running on your hardware, automatic remote access on
 `<base>.kombify.me` (verified HTTPS), and a clickable one-time passkey link so
 you can sign in from home or on the go without typing another command. If you
-explicitly choose local-only mode (`--local-only` / `STACKKIT_LOCAL_ONLY=1`),
+explicitly choose local-only mode
+(`curl -sSL https://install.stackkit.cc | STACKKIT_LOCAL_ONLY=1 sh`),
 the installer prints a **Second device** address for a phone or laptop on the
 same home network instead.
 
@@ -62,7 +63,7 @@ unless you provide an explicit domain or `STACKKIT_PLACEMENT=cloud`.
 | --- | --- | --- |
 | Remote access (default) | `<service>.<zone>.kombify.me` | Home-server default. The installer enrolls with kombify Me using your owner email, waits for one verification click, enables tunnel reach, and verifies HTTPS before finishing. |
 | Custom domain (Preview) | `*.example.com` | Pass `DOMAIN=example.com` with your own domain and DNS. Kit-Traefik requests public ACME certificates. |
-| Local only (explicit) | `*.lab.home` | Pass `--local-only` or `STACKKIT_LOCAL_ONLY=1`. Uses a local owner CA and resolver with no outbound registration, no tunnel, and no remote access. |
+| Local only (explicit) | `*.lab.home` | Run `curl -sSL https://install.stackkit.cc \| STACKKIT_LOCAL_ONLY=1 sh`. Uses a local owner CA and resolver with no outbound registration, no tunnel, and no remote access. |
 
 Three use cases are selected by default:
 
@@ -130,8 +131,9 @@ kombify-Konto. Der Installer registriert dein Homelab mit deiner E-Mail-Adresse
 bei kombify Me, wartet auf deinen einen Klick auf den Bestätigungslink, aktiviert
 den Tunnel-Fernzugriff, prüft das öffentliche HTTPS-Zertifikat und gibt deinen
 einmaligen Passkey-Link aus. Für einen ausdrücklichen Nur-lokal-Betrieb ohne
-Fernzugriff starte mit `--local-only` oder `STACKKIT_LOCAL_ONLY=1`
-(`*.lab.home`). Auf einem erkannten öffentlichen VPS (Preview) stoppt die
+Fernzugriff (`*.lab.home`) starte mit
+`curl -sSL https://install.stackkit.cc | STACKKIT_LOCAL_ONLY=1 sh`.
+Auf einem erkannten öffentlichen VPS (Preview) stoppt die
 Installation ohne ausdrückliche Auswahl: setze `DOMAIN=example.com` für deine
 eigene Domain (ACME Preview) oder `STACKKIT_PLACEMENT=cloud` für Cloud Kit
 Preview.

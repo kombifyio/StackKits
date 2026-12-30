@@ -3,6 +3,9 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/appsetup"
@@ -213,6 +216,19 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 	default:
 		return errors.New("the declared application setup action is not implemented")
 	}
+}
+
+// privateRouteOrigin is the address a private application knows itself by.
+// Papra refuses to close a session for any other origin.
+func privateRouteOrigin(descriptor architecturev2renderer.SingleContainerWorkloadBundleDescriptor) string {
+	host := strings.TrimSpace(descriptor.Route.Host)
+	if host == "" {
+		return ""
+	}
+	if descriptor.Route.Port != 0 && descriptor.Route.Port != 443 {
+		host = net.JoinHostPort(host, strconv.Itoa(descriptor.Route.Port))
+	}
+	return "https://" + host
 }
 
 func parsePrivateSetupBundle(slug string, data []byte) (architecturev2renderer.SingleContainerWorkloadBundleDescriptor, error) {

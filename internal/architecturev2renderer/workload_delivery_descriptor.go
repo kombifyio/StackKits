@@ -3,6 +3,7 @@ package architecturev2renderer
 import (
 	"strings"
 
+	"github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
@@ -80,6 +81,10 @@ type ApplicationDeliveryComponentDescriptor struct {
 	// keep the image's own stop signal and PID 1).
 	StopSignal string
 	Init       bool
+	// OwnConfigFiles are the reviewed configuration files of one service of an
+	// own application (homelab.own-application/v5), mounted read-only. Their
+	// secret references resolve through SecretEnvironment.
+	OwnConfigFiles []ownapplication.ConfigFile
 }
 
 // ApplicationDeliverySecretFile is one custody secret slot delivered as a
@@ -123,6 +128,13 @@ type ApplicationDeliveryOwnEgressTarget struct {
 	Protocol string
 }
 
+// ApplicationDeliveryOwnRoute is one web address of an own application and the
+// component that serves it.
+type ApplicationDeliveryOwnRoute struct {
+	Component string
+	Route     ApplicationDeliveryRouteDescriptor
+}
+
 // ApplicationDeliveryDevice is one owner-chosen host device passthrough.
 type ApplicationDeliveryDevice struct {
 	HostPath string
@@ -135,6 +147,8 @@ type ApplicationDeliveryResourcesDescriptor struct {
 	MemoryLimit       string
 	MemoryReservation string
 	CPUs              float64
+	// PidsLimit is the process ceiling of an own application's container.
+	PidsLimit int `json:",omitempty"`
 }
 
 func resourcesDescriptor(limits *selectedPaaSRuntimeLimits) *ApplicationDeliveryResourcesDescriptor {
@@ -172,6 +186,9 @@ func (v ApplicationDeliveryVolumeDescriptor) ComposeName(componentID string) str
 // workload graph used by the StackKits-owned standalone adapter.
 type ApplicationDeliveryBundleDescriptor struct {
 	OwnApplication bool
+	// OwnApplicationProject is an own application of several declared services
+	// (homelab.own-application/v3 and v5); each has its own container identity.
+	OwnApplicationProject bool
 	// OwnApplicationFirewalled puts an own application on its managed host
 	// firewall bridge (fixed MAC, IPv6 off, restore unit and watcher) instead of
 	// an internal-only network. It holds with outbound Internet, published
@@ -185,9 +202,12 @@ type ApplicationDeliveryBundleDescriptor struct {
 	// OwnApplicationEgressAllowlist are explicit IPv4 host:port/protocol
 	// destinations the firewalled application may initiate connections to.
 	OwnApplicationEgressAllowlist []ApplicationDeliveryOwnEgressTarget
-	LocalNetwork                  *runtimeprofile.LocalNetwork
-	DataProfile                   runtimeprofile.DataProfile
-	OfflineBundle                 *runtimeprofile.OfflineBundleRef
+	// OwnApplicationRoutes are the further web addresses of an own application
+	// (homelab.own-application/v5) beside Route, each on its own component.
+	OwnApplicationRoutes []ApplicationDeliveryOwnRoute
+	LocalNetwork         *runtimeprofile.LocalNetwork
+	DataProfile          runtimeprofile.DataProfile
+	OfflineBundle        *runtimeprofile.OfflineBundleRef
 	// RequiredPrivilege is the verified catalog service endpoint admission.
 	RequiredPrivilege string
 	WorkloadRef       string
@@ -214,6 +234,12 @@ type ApplicationDeliveryBundleDescriptor struct {
 type ApplicationDeliveryConfigFileDescriptor struct {
 	Path string
 	Body string
+}
+
+// OwnRoutes lists every web address of an own application, the one on the
+// application's own hostname first.
+func (bundle ApplicationDeliveryBundleDescriptor) OwnRoutes() []ApplicationDeliveryOwnRoute {
+	return append([]ApplicationDeliveryOwnRoute{{Component: bundle.EntryComponent, Route: bundle.Route}}, bundle.OwnApplicationRoutes...)
 }
 
 // StandaloneComposeConfigRelPath is the portable owner-workspace path used by
