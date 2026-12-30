@@ -203,7 +203,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "0.24.0", Ref: "ghcr.io/immich-power-tools/immich-power-tools:0.24.0", Digest: "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"},
 	}},
 	"stackkits-immich-public-proxy-runtime": {Component: "immich-public-proxy", Images: []workloadReleaseImage{
-		{Release: "3.4.0", Ref: "ghcr.io/alangrainger/immich-public-proxy:3.4.0", Digest: "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"},
+		{Release: "4.3.2", Ref: "ghcr.io/alangrainger/immich-public-proxy:4.3.2", Digest: "sha256:1bbdd76edbd5de6ae93c8eea0c5297f1764ff7e0afad21f22585f944f0404eeb"},
 	}},
 	"stackkits-immich-runtime": {Component: "immich-server", Images: []workloadReleaseImage{
 		{Release: "v3.4.3", Ref: "ghcr.io/immich-app/immich-server:v3.4.3", Digest: "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"},

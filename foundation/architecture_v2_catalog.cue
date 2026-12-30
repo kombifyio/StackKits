@@ -12241,8 +12241,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "immich-public-proxy", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/alangrainger/immich-public-proxy:3.4.0"
-					digest: "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"
+					ref:    "ghcr.io/alangrainger/immich-public-proxy:4.3.2"
+					digest: "sha256:1bbdd76edbd5de6ae93c8eea0c5297f1764ff7e0afad21f22585f944f0404eeb"
 				}
 				dependsOn: []
 				networkRefs: ["immich-public-proxy-internal"]
@@ -12259,7 +12259,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-public-proxy/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:bf0974ecb0434362ce7b039c1d2e52abbeb556c15daaa76b2f460e8ff5dac038"
+			contractHash: "sha256:60253e846ec02fb3e6fb162b1acdd59fd4922494f2261902c89eef04c473e99d"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

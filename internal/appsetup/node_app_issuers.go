@@ -3,6 +3,8 @@ package appsetup
 import (
 	"bytes"
 	"context"
+	"crypto/md5" //nolint:gosec // the Subsonic protocol names MD5
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -521,6 +523,119 @@ func issueAudiobookshelfAccess(ctx context.Context, r NodeAppAccessRequest, _ no
 		return result, errors.New("Audiobookshelf issued no key for the separate account")
 	}
 	return nodeAppCredential{Secret: issued.APIKey.Secret}, nil
+}
+
+// Navidrome: a separate account without administration. Navidrome issues no
+// keys, so the account's own random password signs in. Its music interface
+// (Subsonic) takes a salted token of it and never the password itself.
+
+// navidromeAccessDisplayName marks the account as StackKits' own.
+const navidromeAccessDisplayName = "kombify Connect"
+
+// navidromeAccessWorks reads the account's own rights over the music interface:
+// Navidrome admits only a few sign-ins a minute, and every request checks.
+func navidromeAccessWorks(ctx context.Context, r NodeAppAccessRequest, c nodeAppCredential) (bool, error) {
+	salt, err := nodeAppPassword()
+	if err != nil {
+		return false, err
+	}
+	token := md5.Sum([]byte(c.Secret + salt)) //nolint:gosec // the Subsonic protocol names MD5
+	form := url.Values{"u": {c.Username}, "t": {hex.EncodeToString(token[:])}, "s": {salt}, "v": {"1.16.1"}, "c": {"stackkit"}, "f": {"json"}, "username": {c.Username}}
+	var answer struct {
+		Response struct {
+			Status string `json:"status"`
+			Error  struct {
+				Code int `json:"code"`
+			} `json:"error"`
+			User struct {
+				Username  string `json:"username"`
+				AdminRole bool   `json:"adminRole"`
+			} `json:"user"`
+		} `json:"subsonic-response"`
+	}
+	// The sign-in travels in the body: an address ends up in logs.
+	if works, err := credentialTaken(r.call(ctx, http.MethodPost, "/rest/getUser.view", "the credential check", form, &answer)); !works || err != nil {
+		return works, err
+	}
+	const wrongCredential = 40
+	if answer.Response.Error.Code == wrongCredential {
+		return false, nil
+	}
+	if answer.Response.Status != "ok" {
+		return false, ErrNodeAppNotReady
+	}
+	// An account somebody made an administrator is no longer used.
+	return answer.Response.User.Username == c.Username && !answer.Response.User.AdminRole, nil
+}
+
+func issueNavidromeAccess(ctx context.Context, r NodeAppAccessRequest, _ nodeAppCredential) (result nodeAppCredential, returnErr error) {
+	// Navidrome has no sign-out: the owner's session is discarded with this call.
+	var session struct {
+		IsAdmin bool   `json:"isAdmin"`
+		Token   string `json:"token"`
+	}
+	if err := r.call(ctx, http.MethodPost, "/auth/login", "the sign-in", map[string]string{"username": r.Owner.Username, "password": r.Owner.Password}, &session); err != nil {
+		return result, err
+	}
+	if !session.IsAdmin || session.Token == "" || strings.ContainsAny(session.Token, "\r\n") {
+		return result, errors.New("Navidrome returned no administrator session")
+	}
+	owner := nodeAppHeader("X-ND-Authorization", "Bearer "+session.Token)
+	var users []struct {
+		ID       string `json:"id"`
+		UserName string `json:"userName"`
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		IsAdmin  bool   `json:"isAdmin"`
+	}
+	if err := r.call(ctx, http.MethodGet, "/api/user", "the account list", nil, &users, owner); err != nil {
+		return result, err
+	}
+	for _, user := range users {
+		// Navidrome compares account names without regard to case.
+		if !strings.EqualFold(user.UserName, NodeAppAccessName) {
+			continue
+		}
+		// Only an account as this function creates it is replaced. Somebody else's keeps its playlists and its rights.
+		if user.IsAdmin || user.Email != "" || user.UserName != NodeAppAccessName || user.Name != navidromeAccessDisplayName {
+			return result, ErrNodeAppAccountTaken
+		}
+		if err := r.call(ctx, http.MethodDelete, "/api/user/"+url.PathEscape(user.ID), "the earlier account", nil, nil, owner); err != nil {
+			return result, err
+		}
+	}
+	password, err := nodeAppPassword()
+	if err != nil {
+		return result, err
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := r.call(ctx, http.MethodPost, "/api/user", "the new account", map[string]any{
+		"userName": NodeAppAccessName, "name": navidromeAccessDisplayName, "password": password, "isAdmin": false,
+	}, &created, owner); err != nil {
+		return result, err
+	}
+	if created.ID == "" {
+		return result, errors.New("Navidrome created no account")
+	}
+	// A new account sees only the libraries marked as default.
+	if slices.Contains(r.Permissions, "library.read") {
+		var libraries []struct {
+			ID int `json:"id"`
+		}
+		if err := r.call(ctx, http.MethodGet, "/api/library", "the library list", nil, &libraries, owner); err != nil {
+			return result, err
+		}
+		ids := make([]int, 0, len(libraries))
+		for _, library := range libraries {
+			ids = append(ids, library.ID)
+		}
+		if err := r.call(ctx, http.MethodPut, "/api/user/"+url.PathEscape(created.ID)+"/library", "the account's libraries", map[string]any{"libraryIds": ids}, nil, owner); err != nil {
+			return result, err
+		}
+	}
+	return nodeAppCredential{Username: NodeAppAccessName, Secret: password}, nil
 }
 
 // Coolify: a second token beside the one that can deploy.

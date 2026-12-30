@@ -380,9 +380,6 @@ func (e Engine) reloadSSHD(ctx context.Context) error {
 }
 
 func (e Engine) testSSHD(ctx context.Context) error {
-	if err := e.Host.MkdirAll("/run/sshd", 0o755); err != nil {
-		return fmt.Errorf("create the sshd privilege separation directory: %w", err)
-	}
 	output, err := e.run(ctx, sshdBinary, "-t")
 	if err != nil {
 		return fmt.Errorf("sshd -t could not run: %w", err)

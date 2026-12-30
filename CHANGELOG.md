@@ -903,6 +903,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.67 (2026-12-30)
+
+### Added
+
+* **homelab:** removing an own application names the data it leaves behind
+* **use-cases:** the paired host gets its own access to Navidrome
+
+### Fixed
+
+* backup and network watcher survive a StackKits update
+* **security:** updates work on a home nobody reached over SSH since its start
+
 ## 0.72.66 (2026-12-30)
 
 ### Added

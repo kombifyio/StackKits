@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/clibinding"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
@@ -348,7 +349,7 @@ func nativeWorkloadSpec(moduleRef string, prepared nativehost.NativeWorkloadComp
 const SecretExecBinaryEnv = "STACKKIT_SECRET_EXEC_BINARY"
 
 // SecretExecBinary is the host path a native root mounts as the governed
-// entrypoint shim: SecretExecBinaryEnv, else the running stackkit binary,
+// entrypoint shim: SecretExecBinaryEnv, else the installed stackkit binary,
 // else a stackkit binary beside the running executable (stackkit-server).
 // It is empty when none exists; a root that needs the shim then fails
 // closed in the renderer.
@@ -356,11 +357,8 @@ func SecretExecBinary() string {
 	if path := os.Getenv(SecretExecBinaryEnv); path != "" {
 		return path
 	}
-	executable, err := os.Executable()
+	executable, err := clibinding.Installed()
 	if err != nil {
-		return ""
-	}
-	if executable, err = filepath.EvalSymlinks(executable); err != nil {
 		return ""
 	}
 	if filepath.Base(executable) != "stackkit" {

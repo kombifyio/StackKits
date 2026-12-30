@@ -11,6 +11,7 @@ import (
 	"runtime"
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/clibinding"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 )
@@ -113,7 +114,7 @@ func withVerifiedPublicUpgradeExecutable(
 		if !reflect.DeepEqual(verifiedReceipt, receipt) {
 			return errors.New("verified installed target receipt changed before execution")
 		}
-		tempRoot, err := os.MkdirTemp("", "stackkit-upgrade-target-")
+		tempRoot, err := os.MkdirTemp("", clibinding.UpgradeCopyPrefix)
 		if err != nil {
 			return fmt.Errorf("create private target executable directory: %w", err)
 		}

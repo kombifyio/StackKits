@@ -342,7 +342,9 @@ import (
 // on this node and what its dedicated credential may do. The credential is
 // never the owner's or an administrator's password.
 #UseCaseNodeAccess: {
-	auth: close({kind: "none"}) | close({kind: "basic"}) | close({
+	// subsonic: username and credential sign each request as the Subsonic
+	// interface asks for it, with a salted token.
+	auth: close({kind: "none"}) | close({kind: "basic"}) | close({kind: "subsonic"}) | close({
 		kind:       "header"
 		headerName: =~"^[A-Za-z][A-Za-z0-9-]*$"
 		prefix:     "" | "Bearer" | "Token" | "ApiKey"

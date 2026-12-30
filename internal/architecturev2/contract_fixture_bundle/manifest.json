@@ -23,7 +23,7 @@
     "foundation/architecture_v2_adguard_home.cue": "sha256:8f0d15c66d9f8c41c33ac1963629ab6275df391e28a2d70c267913759078bd1a",
     "foundation/architecture_v2_application_choices.cue": "sha256:5c6335ec08c2b0bb85f5c6f5aa7159387fa9cb7e6e14870570697ff755ab1854",
     "foundation/architecture_v2_backup.cue": "sha256:b2fd5aa8bf7b97f7e5e8bd46172f87c28ab79ac7fd60fbce98cf9d4b2484a83c",
-    "foundation/architecture_v2_catalog.cue": "sha256:a737e49a99bfd5ba7a3507f88a06b35505152e2cf09a32c3ad4307ce3bfa4333",
+    "foundation/architecture_v2_catalog.cue": "sha256:37a20e19f7058e302ea04b9e42a9f0c8154c9be8a061c7ea4aaeb89a3aeadde9",
     "foundation/architecture_v2_cloud_core.cue": "sha256:2626d226c8a5c94f4ee318e6b153a3bc5ae3e5468388c01f1787b934bf2a8212",
     "foundation/architecture_v2_definition_binding.cue": "sha256:a4af8adb34097cbdf1c6f034937ec9b94b8f253aa5ed4e93c8d071e7a6e8c2cd",
     "foundation/architecture_v2_dev_ci.cue": "sha256:326bc139561b332ead31805705f4b6c4161abecab9ddbd271534d642889b0aa6",

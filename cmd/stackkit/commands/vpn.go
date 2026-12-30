@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/clibinding"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -434,12 +435,9 @@ func clearHomeOverlayPeers(root string) error {
 }
 
 func installVPNService(ctx context.Context, root string) error {
-	binary, err := os.Executable()
+	binary, err := clibinding.Installed()
 	if err != nil {
 		return fmt.Errorf("vpn: locate the stackkit executable: %w", err)
-	}
-	if resolved, resolveErr := filepath.EvalSymlinks(binary); resolveErr == nil {
-		binary = resolved
 	}
 	absolute, err := filepath.Abs(root)
 	if err != nil {

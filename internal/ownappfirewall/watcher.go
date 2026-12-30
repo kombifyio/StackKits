@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/clibinding"
 )
 
 const watchRoot = "/run/stackkit-own-egress"
@@ -93,7 +95,11 @@ func (g *Guard) start(ctx context.Context, restoring bool) error {
 	if err != nil {
 		return err
 	}
-	if err = g.installRestore(ctx, executable); err != nil {
+	installed, err := clibinding.Installed()
+	if err != nil {
+		return err
+	}
+	if err = g.installRestore(ctx, installed); err != nil {
 		return err
 	}
 	dockerPath, err := exec.LookPath("docker")

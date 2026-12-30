@@ -208,6 +208,14 @@ func (e Engine) run(ctx context.Context, name string, args ...string) (Output, e
 	if !ok {
 		return Output{}, fmt.Errorf("%s: %w", name, errToolMissing)
 	}
+	if name == sshdBinary && e.isRoot() {
+		// Ubuntu starts ssh with the first login, and only that creates this
+		// folder. Until then sshd reads no configuration at all, so an update of a
+		// home nobody signed in to since its start failed and could not go back.
+		if err := e.Host.MkdirAll("/run/sshd", 0o755); err != nil {
+			return Output{}, fmt.Errorf("create the sshd privilege separation directory: %w", err)
+		}
+	}
 	return e.Host.Run(ctx, path, args...)
 }
 

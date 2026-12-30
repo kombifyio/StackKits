@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -145,17 +144,12 @@ func nativeBackupScheduleInputs(ctx context.Context, authority nativeV2BackupAut
 	if (authority.AppliedAuthority == nil && authority.Retained == nil) || authority.Policy.Schedule == nil {
 		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, errors.New("local scheduling requires a signed native Apply with CUE backup schedule intent")
 	}
-	cliPath, err := clibinding.Sibling()
+	// After an update this still is the release before. Homelab or the person
+	// replaces the file, and the first run of the timer carries its new version and
+	// checksum forward before it takes the snapshot.
+	cli, err := clibinding.BindInstalled(ctx, version, gitCommit)
 	if err != nil {
 		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, err
-	}
-	cli, err := clibinding.Bind(ctx, cliPath, version, gitCommit)
-	if err != nil {
-		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, err
-	}
-	currentExecutable, err := os.Executable()
-	if err != nil || filepath.Clean(currentExecutable) != cli.Path() {
-		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, errors.New("backup schedule must be controlled by its bound packaged CLI")
 	}
 	specPath, _, _, err := config.NewLoader(authority.WorkspaceRoot).ResolveStackSpecPathForRead(specFile)
 	if err != nil {

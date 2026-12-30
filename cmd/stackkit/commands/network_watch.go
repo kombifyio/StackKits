@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/clibinding"
 	"github.com/kombifyio/stackkits/internal/netmove"
 	"github.com/spf13/cobra"
 )
@@ -30,12 +30,9 @@ run "stackkit network watch disable" to opt out.`,
 }
 
 func networkWatchConfig(wd string) (netmove.WatchConfig, error) {
-	binary, err := os.Executable()
+	binary, err := clibinding.Installed()
 	if err != nil {
 		return netmove.WatchConfig{}, fmt.Errorf("resolve the stackkit executable: %w", err)
-	}
-	if resolved, resolveErr := filepath.EvalSymlinks(binary); resolveErr == nil {
-		binary = resolved
 	}
 	return netmove.WatchConfig{Binary: binary, Workspace: wd, Spec: specFile, Home: os.Getenv("HOME"), Path: os.Getenv("PATH")}, nil
 }
@@ -135,7 +132,11 @@ func runAutomaticNetworkWatch(ctx context.Context, wd string) error {
 		return nil
 	}
 	cfg, err := networkWatchConfig(wd)
-	if err != nil || strings.HasSuffix(cfg.Binary, ".test") {
+	if err != nil {
+		printWarning("network watcher was not enabled: %v", err)
+		return err
+	}
+	if strings.HasSuffix(cfg.Binary, ".test") {
 		return nil // a test binary must never become a system service
 	}
 	if ctx == nil {

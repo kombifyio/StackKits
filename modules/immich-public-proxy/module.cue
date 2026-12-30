@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "immich-public-proxy"
 		type:     "application"
 		image:    "ghcr.io/alangrainger/immich-public-proxy"
-		tag:      "3.4.0@sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"
+		tag:      "4.3.2@sha256:1bbdd76edbd5de6ae93c8eea0c5297f1764ff7e0afad21f22585f944f0404eeb"
 		required: false
 		status:   "implemented"
 

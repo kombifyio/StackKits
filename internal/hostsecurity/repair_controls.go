@@ -159,9 +159,6 @@ func (r *repairer) repairSSH(ctx context.Context) error {
 	if !r.apply {
 		return r.write(sshdDropIn, []byte(content), 0o600)
 	}
-	if err := r.engine.Host.MkdirAll("/run/sshd", 0o755); err != nil {
-		return fmt.Errorf("create the sshd privilege separation directory: %w", err)
-	}
 	restore := func() {
 		if hadPrevious {
 			_ = r.engine.Host.WriteFile(sshdDropIn, previous, 0o600)

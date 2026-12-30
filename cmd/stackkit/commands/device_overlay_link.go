@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/clibinding"
 	"github.com/kombifyio/stackkits/internal/identity"
 )
 
@@ -508,12 +509,9 @@ func homeOverlayResyncUnits(root, binary string) (service, path string) {
 }
 
 func installHomeOverlayResync(ctx context.Context, root string) error {
-	binary, err := os.Executable()
+	binary, err := clibinding.Installed()
 	if err != nil {
 		return fmt.Errorf("device overlay up: locate the stackkit executable for the resync unit: %w", err)
-	}
-	if resolved, resolveErr := filepath.EvalSymlinks(binary); resolveErr == nil {
-		binary = resolved
 	}
 	if strings.ContainsAny(root+binary, " \t\n\"'%$") {
 		return errors.New("device overlay up: the workspace or stackkit path holds characters a systemd unit cannot carry; move it to a plain path")

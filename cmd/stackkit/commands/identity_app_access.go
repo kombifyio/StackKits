@@ -147,6 +147,9 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 		case errors.Is(err, appsetup.ErrNodeAppNotReady), ctx.Err() != nil:
 			return appAccessNotReady
 		case err != nil:
+			if errors.Is(err, appsetup.ErrNodeAppAccountTaken) && notes != nil {
+				_, _ = fmt.Fprintln(notes, err)
+			}
 			return appAccessCredentialFailed
 		}
 		if access.Incomplete && notes != nil {

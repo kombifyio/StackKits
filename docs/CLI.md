@@ -1953,7 +1953,8 @@ and is what Homelab runs through the pinned CLI (`--mode advanced`). The
 baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline).
 
 - `host security verify [--json] [--mode standard|advanced] [--site-kind home|cloud] [--freshness 15m] [--exceptions <file>] [--resolved-plan <plan> --local-node <node>] [--declared-port tcp/443] [--management-source <cidr>] [--fail-on-drift [--drift-scope all|enforced]] [--no-record]`
-  observes every control and never changes the host. Each control reports
+  observes every control and changes nothing except that it creates the empty
+  runtime folder of sshd (`/run/sshd`) if it is missing. Each control reports
   `state` (`compliant`, `drifted`, `unknown`, `exception`), `expected`,
   `observed`, `observed_at` and `remediation.capability`. The controls are
   `firewall.default_inbound`, `ssh.password_authentication`, `ssh.root_login`,
@@ -1998,7 +1999,8 @@ baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline
   login on this server and changes nothing else; see
   [Security](SECURITY.md#host-security-baseline).
 - `host security repair [--apply] [--control <id>]... [--management-source <cidr>]...`
-  plans by default and changes the host only with `--apply`. It restores the
+  plans by default and changes the host only with `--apply`, except that it
+  creates the empty runtime folder of sshd (`/run/sshd`) if it is missing. It restores the
   named or drifted controls that can be restored automatically, records each
   control before and after, and is idempotent. It refuses, before making the
   change, a firewall that would cut an ssh session in use or a

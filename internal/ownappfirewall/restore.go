@@ -101,12 +101,13 @@ func requireSystemd(ctx context.Context) error {
 	return errors.New("own firewall: systemd_too_old: the boot-time restore needs systemd " + strconv.Itoa(MinimumSystemd) + " or newer; application must stay stopped")
 }
 
-// kitExecutable is the path the restore unit and the watcher run. On Linux
+// kitExecutable is the path the watcher of the running boot runs. On Linux
 // os.Executable reads /proc/self/exe and already strips the " (deleted)" the
 // kernel appends once the running file was replaced or removed, so after an
 // in-place upgrade (a new file renamed over the old path) it is the stable
-// installed path, which now names the new kit; the unit runs that kit. A path
-// whose file is gone fails admitExecutable, so the start is refused rather
+// installed path, which now names the new kit. The restore unit runs
+// at a later boot and names the installed kit instead (clibinding.Installed). A
+// path whose file is gone fails admitExecutable, so the start is refused rather
 // than bound to a missing binary.
 func kitExecutable() (string, error) {
 	path, err := os.Executable()

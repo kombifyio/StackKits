@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,11 +37,94 @@ func Sibling() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve current executable: %w", err)
 	}
-	name := "stackkit"
+	return explicitPath(filepath.Join(filepath.Dir(executable), commandName()))
+}
+
+func commandName() string {
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		return "stackkit.exe"
 	}
-	return explicitPath(filepath.Join(filepath.Dir(executable), name))
+	return "stackkit"
+}
+
+// UpgradeCopyPrefix starts the name of the folder an update runs the target
+// release from. The folder is gone once the update ends.
+const UpgradeCopyPrefix = "stackkit-upgrade-target-"
+
+// Installed returns the stackkit command that stays on this server. Whatever
+// outlives this process, such as a systemd unit, must name it. That is the
+// running command, except for the last steps of an update: those run from a copy
+// of the target release, started by the installed command. Homelab or the person
+// replaces the file at that path afterwards.
+func Installed() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve current executable: %w", err)
+	}
+	if resolved, resolveErr := filepath.EvalSymlinks(executable); resolveErr == nil {
+		executable = resolved
+	}
+	if !upgradeCopy(executable) {
+		return executable, nil
+	}
+	for process := os.Getppid(); process > 1; process = parentOf(process) {
+		path, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", process))
+		path = strings.TrimSuffix(path, " (deleted)")
+		if err == nil && filepath.Base(path) == commandName() && !upgradeCopy(path) {
+			return explicitPath(path)
+		}
+	}
+	return "", fmt.Errorf("the installed stackkit command that runs this update was not found")
+}
+
+func upgradeCopy(path string) bool {
+	return strings.HasPrefix(filepath.Base(filepath.Dir(path)), UpgradeCopyPrefix)
+}
+
+// parentOf reads the parent of a process, 0 when it is gone.
+func parentOf(process int) int {
+	status, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", process)) // #nosec G304 -- the process list of this host.
+	for line := range strings.Lines(string(status)) {
+		if parent, ok := strings.CutPrefix(line, "PPid:"); ok {
+			number, _ := strconv.Atoi(strings.TrimSpace(parent))
+			return number
+		}
+	}
+	return 0
+}
+
+// BindInstalled binds the command [Installed] names. The running command is
+// bound to its own version and commit. From the copy of an update the installed
+// file is bound to what it says about itself, because it is still the release
+// before.
+func BindInstalled(ctx context.Context, version, commit string) (*Binding, error) {
+	path, err := Installed()
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Base(path) != commandName() {
+		return nil, fmt.Errorf("only the packaged stackkit CLI can be bound, not %s", filepath.Base(path))
+	}
+	if running, err := os.Executable(); err != nil || upgradeCopy(running) {
+		if version, commit, err = readIdentity(ctx, path); err != nil {
+			return nil, err
+		}
+	}
+	return Bind(ctx, path, version, commit)
+}
+
+func readIdentity(parent context.Context, path string) (version, commit string, err error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, path, "version").CombinedOutput() // #nosec G204 -- explicit packaged CLI; no PATH lookup or shell.
+	if err != nil {
+		return "", "", fmt.Errorf("read bound stackkit CLI identity: %w", err)
+	}
+	version, commit = parseIdentity(string(output))
+	return version, commit, nil
 }
 
 func Bind(parent context.Context, path, version, commit string) (*Binding, error) {
@@ -55,16 +139,10 @@ func Bind(parent context.Context, path, version, commit string) (*Binding, error
 	if err != nil {
 		return nil, err
 	}
-	if parent == nil {
-		parent = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, path, "version").CombinedOutput() // #nosec G204 -- explicit packaged CLI; no PATH lookup or shell.
+	actualVersion, actualCommit, err := readIdentity(parent, path)
 	if err != nil {
-		return nil, fmt.Errorf("read bound stackkit CLI identity: %w", err)
+		return nil, err
 	}
-	actualVersion, actualCommit := parseIdentity(string(output))
 	if actualVersion != version || actualCommit != commit {
 		return nil, fmt.Errorf("stackkit CLI identity mismatch: got version=%q commit=%q, want version=%q commit=%q", actualVersion, actualCommit, version, commit)
 	}

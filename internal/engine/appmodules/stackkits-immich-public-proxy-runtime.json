@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-immich-public-proxy-runtime",
   "workloadRef": "photos-share",
   "alternativeRef": "immich-public-proxy",
-  "release": "3.4.0",
+  "release": "4.3.2",
   "entryComponent": "immich-public-proxy",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -131,8 +131,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/alangrainger/immich-public-proxy:3.4.0",
-        "digest": "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"
+        "ref": "ghcr.io/alangrainger/immich-public-proxy:4.3.2",
+        "digest": "sha256:1bbdd76edbd5de6ae93c8eea0c5297f1764ff7e0afad21f22585f944f0404eeb"
       },
       "settingVariants": [
         {

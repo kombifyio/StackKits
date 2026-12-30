@@ -279,6 +279,13 @@ Package: foundation.#UseCasePackage & {
 				limit:     "The separate account sees the libraries, not the owner's own listening progress."
 				household: false
 			}
+			navidrome: {
+				auth: kind: "subsonic"
+				credential: "restricted-account"
+				permissions: ["library.read"]
+				limit:     "Navidrome issues no keys and has no read-only account: the separate account could also keep playlists, favourites and shares of its own. It sees the libraries and shared playlists, not the owner's favourites."
+				household: false
+			}
 		}
 		configBaseline: {
 			status: "omitted"

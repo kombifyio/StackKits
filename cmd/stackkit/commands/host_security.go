@@ -67,7 +67,8 @@ func newHostSecurityCommand() *cobra.Command {
 		Long: `Observe this node against the StackKits host security baseline, and restore what
 drifted without cutting the management path.
 
-'verify' never changes the host. It produces stackkit.host-security-evidence/v1
+'verify' changes nothing but this: it creates the empty runtime folder of sshd
+(/run/sshd) if it is missing. It produces stackkit.host-security-evidence/v1
 for the firewall, sshd, brute-force protection, automatic and pending security
 updates, reboot state, kernel parameters, exposed listeners and certificate
 expiry, and for the SSH CA trust and host certificate delivered to this node
@@ -393,7 +394,8 @@ func newHostSecurityVerifyCommand() *cobra.Command {
 		Use:   "verify",
 		Short: "Observe the host security baseline and write versioned evidence",
 		Long: `Observe every baseline control on this node and produce
-stackkit.host-security-evidence/v1. Nothing on the host is changed.
+stackkit.host-security-evidence/v1. Nothing on the host is changed, except that
+the empty runtime folder of sshd (/run/sshd) is created if it is missing.
 
 Most controls need root to be observed; one that cannot be observed is reported
 unknown with the reason, not as a failure. The evidence is written to
@@ -536,7 +538,8 @@ func newHostSecurityRepairCommand() *cobra.Command {
 		Short: "Restore drifted baseline controls without cutting the management path",
 		Long: `Plan, or with --apply carry out, the restoration of drifted controls.
 
-Without --apply nothing is changed: the command measures the host and prints
+Without --apply nothing is changed, except that the empty runtime folder of sshd
+(/run/sshd) is created if it is missing: the command measures the host and prints
 what each repair would do. With --apply only the named (--control) or drifted
 controls are touched, and every change is checked first:
 

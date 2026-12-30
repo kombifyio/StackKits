@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -25,6 +26,9 @@ var (
 	ErrNodeAppNotReady = errors.New("the application does not answer yet")
 	// ErrNodeAppOwnerMissing reports an application without its first owner.
 	ErrNodeAppOwnerMissing = errors.New("the application has no owner yet")
+	// ErrNodeAppAccountTaken reports an account of the paired host's name that
+	// StackKits did not create or that somebody changed. It is never replaced.
+	ErrNodeAppAccountTaken = errors.New("the application already has an account with the paired host's name that StackKits did not create or that was changed; rename or remove it there, then try again")
 	// ErrNodeAppUnsupported reports an application without an issuer.
 	ErrNodeAppUnsupported = errors.New("the application has no access for the paired host")
 )
@@ -104,6 +108,7 @@ func nodeAppIssuers() map[string]nodeAppIssuer {
 		"stackkits-jellyfin-runtime":            {workloadRef: "media", slot: "jellyfin-token", ownerAction: "jellyfin-owner-bootstrap", works: jellyfinAccessWorks, issue: issueJellyfinAccess},
 		"stackkits-emby-runtime":                {workloadRef: "media", slot: "emby-token", ownerAction: EmbyOwnerBootstrapAction, works: embyAccessWorks, issue: issueEmbyAccess},
 		"stackkits-audiobookshelf-runtime":      {workloadRef: "media-audiobooks", slot: "audiobookshelf-api-key", ownerAction: AudiobookshelfOwnerBootstrapAction, works: audiobookshelfAccessWorks, issue: issueAudiobookshelfAccess},
+		"stackkits-navidrome-runtime":           {workloadRef: "media-music", slot: "navidrome-password", ownerAction: NavidromeOwnerBootstrapAction, works: navidromeAccessWorks, issue: issueNavidromeAccess},
 		"stackkits-marketplace-coolify-runtime": {workloadRef: "marketplace", slot: "coolify-token", works: coolifyAccessWorks, issue: issueCoolifyAccess},
 	}
 }
@@ -222,10 +227,16 @@ func nodeAppHeader(name, value string) nodeAppAuth {
 // errors, which never carry an address, a credential or a response body.
 func (r NodeAppAccessRequest) call(ctx context.Context, method, path, step string, payload, out any, auth ...nodeAppAuth) error {
 	var body io.Reader
+	contentType := "application/json"
 	if payload != nil {
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("cannot encode %s", step)
+		var raw []byte
+		if form, ok := payload.(url.Values); ok {
+			raw, contentType = []byte(form.Encode()), "application/x-www-form-urlencoded"
+		} else {
+			var err error
+			if raw, err = json.Marshal(payload); err != nil {
+				return fmt.Errorf("cannot encode %s", step)
+			}
 		}
 		defer clear(raw)
 		body = bytes.NewReader(raw)
@@ -236,7 +247,7 @@ func (r NodeAppAccessRequest) call(ctx context.Context, method, path, step strin
 	}
 	request.Header.Set("Accept", "application/json")
 	if payload != nil {
-		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Type", contentType)
 	}
 	for _, apply := range auth {
 		apply(request)
@@ -264,7 +275,12 @@ func (r NodeAppAccessRequest) call(ctx context.Context, method, path, step strin
 // probe reads path with the stored credential. Only a refusal means the
 // credential is gone; every other failure leaves it alone.
 func (r NodeAppAccessRequest) probe(ctx context.Context, path string, out any, auth ...nodeAppAuth) (bool, error) {
-	err := r.call(ctx, http.MethodGet, path, "the credential check", nil, out, auth...)
+	return credentialTaken(r.call(ctx, http.MethodGet, path, "the credential check", nil, out, auth...))
+}
+
+// credentialTaken reads the outcome of a credential check: false means that the
+// application refused the credential, every other failure costs nothing.
+func credentialTaken(err error) (bool, error) {
 	var refused *nodeAppStatusError
 	if errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusForbidden) {
 		return false, nil
