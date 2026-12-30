@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -280,6 +281,20 @@ func (u updatedImage) replaced(a contract.Application, image string) contract.Ap
 	return a
 }
 
+// imported is the bundle of the updated application next as far as importing
+// its images needs it: every other image stays the local one that runs.
+func (u updatedImage) imported(b contract.Bundle, next contract.Application, resolved string) contract.Bundle {
+	b.Application = next
+	if u.service == "" {
+		b.ResolvedImage, b.ImageID = resolved, ""
+		return b
+	}
+	b.ResolvedImages, b.ImageIDs = maps.Clone(b.ResolvedImages), maps.Clone(b.ImageIDs)
+	b.ResolvedImages[u.service] = resolved
+	delete(b.ImageIDs, u.service)
+	return b
+}
+
 // UpdateImage reviews or runs a tag update: the same repository, a newer
 // version with the same major (unless AllowMajor) and the same variant suffix.
 // The execution re-resolves the tag and refuses a moved tag before anything
@@ -431,10 +446,17 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 		if !helperImagePattern.MatchString(req.HelperImage) || req.PlanHash == "" {
 			return refuse(ReasonCheckpoint, "the data checkpoint needs the installed digest-pinned backup helper image and the applied plan; nothing changed")
 		}
-		if _, e := preflightDataCheckpoint(ctx, current.Bundle, req.HelperImage); e != nil {
+		bytes, e := preflightDataCheckpoint(ctx, current.Bundle, req.HelperImage)
+		if e != nil {
 			reason := ReasonCheckpoint
 			if errors.Is(e, errCheckpointSpace) {
 				reason = ReasonCheckpointSpace
+			}
+			return refuse(reason, e.Error()+"; nothing changed")
+		}
+		if e = importUpdateImage(ctx, workspace, running.imported(current.Bundle, next, req.ResolvedImage), checkpointFree(bytes)); e != nil {
+			if reason = refusalCode(e); reason == "" {
+				reason = ReasonUpdateRefused
 			}
 			return refuse(reason, e.Error()+"; nothing changed")
 		}
@@ -502,7 +524,10 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 		if settleErr := settle(CheckpointRetained); settleErr != nil {
 			err = errors.Join(err, settleErr)
 		}
-		return refuse(ReasonUpdateRefused, err.Error())
+		if reason = refusalCode(err); reason == "" {
+			reason = ReasonUpdateRefused
+		}
+		return refuse(reason, err.Error())
 	}
 	if err == nil {
 		if err = verifyRunning(ctx, workspace, installation, req.Name); err == nil {

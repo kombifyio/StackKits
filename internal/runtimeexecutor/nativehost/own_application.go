@@ -366,7 +366,7 @@ func (o *osStandaloneComposeWorkloadOperations) renderEarlierOwnApplication(bund
 type OwnApplicationRuntime struct {
 	ops *osStandaloneComposeWorkloadOperations
 	// imports holds the archive of an image while it is imported; empty uses
-	// the temporary directory.
+	// the workspace.
 	imports string
 }
 

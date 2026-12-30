@@ -357,8 +357,23 @@ func preflightCheckpoint(ctx context.Context, b contract.Bundle, helperImage str
 	return total, nil
 }
 
+// importReviewedImage brings the approved images of b to the node before the
+// application stops. They have to leave room for the checkpoint, and an image
+// that does not fit then costs no downtime.
+func importReviewedImage(ctx context.Context, workspace string, b contract.Bundle, checkpoint int64) error {
+	return lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
+		runtime, err := nativehost.NewOwnApplicationRuntime(workspace)
+		if err != nil {
+			return err
+		}
+		_, err = runtime.AdmitImageBeside(ctx, b, uint64(max(checkpoint, 0))) // #nosec G115 -- not negative
+		return err
+	})
+}
+
 var (
-	measureVolume = func(ctx context.Context, helperImage, label string, source nativehost.OwnAdoptionMount) (int64, int64, int64, error) {
+	importUpdateImage = importReviewedImage
+	measureVolume     = func(ctx context.Context, helperImage, label string, source nativehost.OwnAdoptionMount) (int64, int64, int64, error) {
 		return nativehost.NewOwnAdoptionDocker().Measure(ctx, helperImage, label, source)
 	}
 	preflightDataCheckpoint = preflightCheckpoint

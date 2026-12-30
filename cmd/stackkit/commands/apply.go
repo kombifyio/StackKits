@@ -196,7 +196,7 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 			}
 		}
 		if pendingResult != nil {
-			writeErr := writeCommandResult(cmd, cmd.CommandPath(), *pendingResult)
+			writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), commandStatus(err), *pendingResult)
 			machineResultWritten = writeErr == nil
 			if err == nil {
 				return writeErr

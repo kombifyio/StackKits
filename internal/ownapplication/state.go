@@ -148,19 +148,27 @@ func executedOutcome(action string) string {
 	return "observed"
 }
 
+// refusalCode is the reason code a refused image or trial names itself.
+func refusalCode(err error) string {
+	var image *nativehost.ImageRefusal
+	var trial *nativehost.TrialRefusal
+	switch {
+	case errors.As(err, &image):
+		return image.Code
+	case errors.As(err, &trial):
+		return trial.Code
+	}
+	return ""
+}
+
 // OutcomeFor is the result a failed call reports: pending (reasonCode
 // operation_pending) when signed custody already records the mutation as
 // started, refused with the given reason code when nothing changed. Without
 // one a refused image or trial names its own.
 func OutcomeFor(action, code string, err error) Result {
 	outcome := "refused"
-	var image *nativehost.ImageRefusal
-	if code == "" && errors.As(err, &image) {
-		code = image.Code
-	}
-	var trial *nativehost.TrialRefusal
-	if code == "" && errors.As(err, &trial) {
-		code = trial.Code
+	if code == "" {
+		code = refusalCode(err)
 	}
 	if errors.Is(err, ErrPending) {
 		outcome, code = "pending", ReasonPending

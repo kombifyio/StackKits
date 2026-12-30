@@ -164,11 +164,11 @@ func writeRetryAppSetupResult(cmd *cobra.Command, outputJSON bool, workload stri
 		}
 	}
 
+	cause := degradedAppSetup(outcomes, result.DegradedCount)
 	if outputJSON {
-		if err := writeCommandResult(cmd, cmd.CommandPath(), result); err != nil {
-			return err
-		}
-	} else if len(outcomes) == 0 {
+		return errors.Join(cause, writeCommandResultStatus(cmd, cmd.CommandPath(), commandStatus(cause), result))
+	}
+	if len(outcomes) == 0 {
 		if onlyDegraded {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No applications are currently in bootstrap_degraded state.")
 		} else {
@@ -194,15 +194,20 @@ func writeRetryAppSetupResult(cmd *cobra.Command, outputJSON bool, workload stri
 		}
 	}
 
-	if result.DegradedCount > 0 && !slices.ContainsFunc(outcomes, func(outcome automaticOwnerSetupOutcome) bool {
+	return cause
+}
+
+// degradedAppSetup is the failure of a retry that left something undone.
+func degradedAppSetup(outcomes []automaticOwnerSetupOutcome, degraded int) error {
+	if degraded == 0 {
+		return nil
+	}
+	if !slices.ContainsFunc(outcomes, func(outcome automaticOwnerSetupOutcome) bool {
 		return outcome.Category != applyledger.PostApplyCategoryPersonalization && (outcome.ManualRecovery || outcome.Isolated || bootstrapOutcomeDegraded(outcome.Status))
 	}) {
-		return fmt.Errorf("%d application(s) could not be set up for this household; they keep working as they are", result.DegradedCount)
+		return fmt.Errorf("%d application(s) could not be set up for this household; they keep working as they are", degraded)
 	}
-	if result.DegradedCount > 0 {
-		return fmt.Errorf("%d application Tier-2 setup(s) remain in %s state; apps stay private behind Access Gate until resolved", result.DegradedCount, automaticSetupBootstrapDegraded)
-	}
-	return nil
+	return fmt.Errorf("%d application Tier-2 setup(s) remain in %s state; apps stay private behind Access Gate until resolved", degraded, automaticSetupBootstrapDegraded)
 }
 
 func validateRetryWorkload(setup *automaticOwnerSetup, workload string) error {

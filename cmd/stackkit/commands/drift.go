@@ -780,6 +780,15 @@ func failStandardDriftReconcile(
 	return cause
 }
 
+// commandStatus is the status of a result that is printed although the command
+// may end with err: the document says what the exit code says.
+func commandStatus(err error) string {
+	if err != nil {
+		return "failed"
+	}
+	return "success"
+}
+
 func writeCommandResultStatus(
 	cmd *cobra.Command,
 	commandName string,

@@ -1053,6 +1053,8 @@ the runtime has already converged. Run that command without a workload
 argument to finish the pending setup and global hooks. It checks the signed
 Apply result, preserves the selected bootstrap levels and reconciles an
 interrupted invitation with the application before recording success.
+An application that stays degraded makes it exit 1, with `status: failed` and
+every outcome in the JSON result.
 Retry runs owner setup before the outstanding global hooks. A successful
 full retry retires the matching ordinary runtime checkpoint. If status
 shows `setupRetryUnavailable`, verify the current plan and signed result
@@ -2280,6 +2282,12 @@ JSON value. Early failures and authorization denials retain a non-zero exit and
 emit `stackkit.command-result/v1` with `stackkit.actionable-error/v1`; human
 banner/status text is suppressed. `--progress-jsonl -` cannot share stdout with
 these single-document modes.
+
+Some commands still print their result when they end with an error: Apply once
+the runtime has converged, `retry-appsetup` when an application stays degraded,
+and `break-glass setup` and `setup identity` when a later step failed. Then
+`status` is `failed`, the exit code is not zero, and `data` carries the result,
+such as the outcome of every application.
 
 For typed Architecture v2 and generated-artifact failures, `reasonCode` retains
 the registered product code, preferring the nested artifact cause. Recognized

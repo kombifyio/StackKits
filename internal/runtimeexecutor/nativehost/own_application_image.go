@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"os/exec"
 	"path"
 	"runtime"
@@ -155,7 +155,8 @@ func (t *ownRegistryTransport) RoundTrip(r *http.Request) (*http.Response, error
 
 // admitManifest refuses an image whose manifest declares sizes no real image
 // has, before anything it names is read, and returns the size of its layers. A
-// size below zero means "unknown" to the library, which then reads without end.
+// size below zero means "unknown" to the library, which then reads without end;
+// one of zero is a manifest that names none, because no layer is empty.
 func (t *ownRegistryTransport) admitManifest(manifest *v1.Manifest) (uint64, error) {
 	if size := manifest.Config.Size; size <= 0 || size > ownRegistryAnswerLimit {
 		return 0, fmt.Errorf("the image declares a configuration of %d bytes; at most %d MiB are read", size, ownRegistryAnswerLimit>>20)
@@ -167,7 +168,10 @@ func (t *ownRegistryTransport) admitManifest(manifest *v1.Manifest) (uint64, err
 		if _, repeated := t.layers[digest]; repeated {
 			continue
 		}
-		if layer.Size < 0 || layer.Size > ownImageLayerLimit {
+		if layer.Size <= 0 {
+			return 0, errors.New("the registry names no size for a layer of the image, so nobody can tell whether it fits on the disk")
+		}
+		if layer.Size > ownImageLayerLimit {
 			return 0, fmt.Errorf("the image declares a layer of %d bytes", layer.Size)
 		}
 		t.layers[digest] = layer.Size
@@ -226,7 +230,16 @@ func publicRegistryAddress(ip netip.Addr) bool {
 //
 // A local-build image is never fetched: it must already exist in the local
 // engine with the exact pinned image ID, under mandatory firewall confinement.
+//
+// An image that does not fit on the disk is refused before the engine gets it.
 func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication.Bundle) (ownapplication.Bundle, error) {
+	return r.AdmitImageBeside(ctx, b, 0)
+}
+
+// AdmitImageBeside is AdmitImage for a caller that next writes that many bytes
+// to the volumes of the engine; they have to fit as well.
+func (r *OwnApplicationRuntime) AdmitImageBeside(ctx context.Context, b ownapplication.Bundle, bytes uint64) (ownapplication.Bundle, error) {
+	room := &importRoom{runtime: r, bundle: b, beside: bytes}
 	if e := ownApplicationLocalBuildAdmitted(b); e != nil {
 		return b, e
 	}
@@ -243,7 +256,7 @@ func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication
 				identities[s.Name] = kept
 				continue
 			}
-			id, e := r.admitImage(ctx, image, func(metadata []byte) error {
+			id, e := r.admitImage(ctx, image, room, func(metadata []byte) error {
 				return s.AdmitImageConfiguration(metadata)
 			})
 			if e != nil {
@@ -259,7 +272,7 @@ func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication
 		}
 		return b, nil
 	}
-	id, e := r.admitImage(ctx, b.ResolvedImage, b.Application.AdmitImageConfiguration)
+	id, e := r.admitImage(ctx, b.ResolvedImage, room, b.Application.AdmitImageConfiguration)
 	if e != nil {
 		return b, e
 	}
@@ -284,6 +297,8 @@ const (
 	// ImageRefusalUnsupported: the image keeps data the document does not name,
 	// carries router labels or declares sizes no image has.
 	ImageRefusalUnsupported = "image_unsupported"
+	// ImageRefusalDisk: the image does not fit on the disk of the node.
+	ImageRefusalDisk = TrialDiskInsufficient
 )
 
 // ownImportRepository names the images this node imported for own applications.
@@ -301,7 +316,7 @@ func (e *ImageRefusal) Unwrap() error { return e.Err }
 
 // admitImage imports one approved image and returns its local image identity.
 // It refuses anything that is not already pinned by digest.
-func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string, admit func([]byte) error) (string, error) {
+func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string, room *importRoom, admit func([]byte) error) (string, error) {
 	phase := "reference"
 	fail := func() (string, error) {
 		return "", &ImageRefusal{Code: ImageRefusalImport, Err: errors.New("secure import of approved own application image failed at " + phase)}
@@ -364,21 +379,41 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	if e != nil {
 		return fail()
 	}
-	archive, e := os.CreateTemp(r.imports, "stackkit-own-image-*.tar")
-	if e != nil {
-		return fail()
-	}
-	defer os.Remove(archive.Name())
-	defer archive.Close()
 	tag, e := name.NewTag(ownImportRepository+":"+id.Hex, name.StrictValidation)
 	if e != nil {
 		return fail()
 	}
+	stored := false
+	if trial == nil {
+		// An image that is here already is not fetched again: the way back of an
+		// update must not depend on free space.
+		var identity string
+		if identity, stored = storedImage(ctx, tag.String(), id.String(), resolved, config); identity != "" {
+			return identity, nil
+		}
+		phase = "local engine"
+		if e = room.prepare(ctx); e != nil {
+			return fail()
+		}
+		if e = room.admitDownload(compressed); e != nil {
+			return "", e
+		}
+	}
+	archive, e := r.importArchive()
+	if e != nil {
+		return fail()
+	}
+	defer archive.Close()
 	phase = "archive"
 	if e = tarball.Write(tag, image, archive); e != nil {
 		return fail()
 	}
 	load := ctx
+	if trial == nil && !stored {
+		if e = room.admitImport(ctx, archive, manifest, compressed, room.mounts[resolved]); e != nil {
+			return "", e
+		}
+	}
 	if trial != nil {
 		if e = trial.admitImport(ctx, archive, manifest, compressed, trial.mounts[resolved]); e != nil {
 			return "", e
@@ -389,11 +424,13 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 		load, loaded = context.WithTimeout(context.WithoutCancel(ctx), TrialLimit)
 		defer loaded()
 	}
-	if e = archive.Close(); e != nil {
+	phase = "local archive load"
+	if _, e = archive.Seek(0, io.SeekStart); e != nil {
 		return fail()
 	}
-	phase = "local archive load"
-	if e = ownDocker(load, "image", "load", "--input", archive.Name()).Run(); e != nil {
+	loading := ownDocker(load, "image", "load")
+	loading.Stdin = archive
+	if e = loading.Run(); e != nil {
 		return fail()
 	}
 	phase = "local image identity"

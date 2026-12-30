@@ -209,11 +209,54 @@ is never replaced. The run attaches these assets to the public release
 | `kombify-golden-image-<tag>-ubuntu-<version>-amd64.qcow2` | the compressed image both clones booted; above 1.9 GiB it is published as `.qcow2.part-000`, `.qcow2.part-001`, … |
 | `kombify-golden-image-<tag>-ubuntu-<version>-amd64.manifest.json` | OS image, Guard and StackKits pins, image digest |
 | `kombify-golden-image-<tag>-ubuntu-<version>-amd64.receipt.json` | the passed bake, sanitation and clone receipt |
+| `kombify-golden-image-<tag>-ubuntu-26.04-amd64.clean-start.json` | what a clean start downloads: digests of the files below and of every 32 MiB block of the image |
+| `kombify-golden-image-<tag>-ubuntu-26.04-amd64.clean-start.sigstore.json` | the signature of that manifest; uploaded after everything else, a release without it offers no clean start |
+| `kombify-golden-image-<tag>-ubuntu-26.04-amd64.clean-start.vmlinuz`, `.clean-start.initrd` | the kernel and the system in memory that writes the image |
 | `kombify-golden-image-<tag>-proxmox-import.sh` | the Proxmox VE import below |
-| `kombify-golden-image-<tag>-SHA256SUMS` | SHA-256 of every asset and of the whole image; written last, so a release carries an image only once this file exists |
+| `kombify-golden-image-<tag>-SHA256SUMS` | SHA-256 of every asset except the signature and of the whole image; written last, so a release carries an image only once this file exists |
 
 The images are downloaded from the GitHub release; the R2 mirror of the
 installers leaves them out.
+
+## Start with a clean system
+
+The connect command keeps the system it finds. With `--clean-start` it replaces
+that system by the Ubuntu 26.04 release image, without a USB stick, and connects
+the machine afterwards. This is a choice for the person, never the default
+(D-2026-12-30-10):
+
+```sh
+curl -fsSL "<KOMBI_SERVER>/install.sh" | KOMBI_SERVER="<KOMBI_SERVER>" KOMBI_TOKEN="<KOMBI_TOKEN>" bash -s -- --clean-start
+```
+
+1. The installer downloads the Guard program of that control plane. It checks
+   the machine, the signature of the newest release image and the disk the
+   running system lies on.
+2. It shows that disk with everything on it and asks the person to type its
+   name. `--erase-disk <name>` answers in advance and must name the same disk.
+3. The running Linux ends its services and starts a small system in memory with
+   kexec. No boot entry changes: until the erase begins, every failure and every
+   power cut brings the old system back.
+4. The system in memory finds the confirmed disk again by its size, partition
+   table and serial number, takes over the network address, connects the machine
+   to kombify and downloads the whole image, checking every block against the
+   signed manifest. Only then does it erase the disk and write the image. With
+   too little memory to hold the image it downloads each block again to write it
+   and checks it again.
+5. The machine restarts with the same host name, time zone, network settings and
+   administrator logins with their SSH keys and passwords. Its SSH host key is new.
+   A router that assigns the address recognises the network card by its MAC.
+
+Everything else on that disk is lost. From the start of the erase to the restart
+the machine must keep its power and network; an interruption there leaves it
+without a system, and the USB installer above is the way back.
+
+The clean start is refused, with the reason and without a change, on: ARM
+machines, less than 2 GB of memory, a disk smaller than the image (15 GB; common 16 GB disks fit),
+Wi-Fi, a second network card in use, a bridge, bond or VLAN on a network card, a
+system in a storage group (RAID, multipath, ZFS, or LVM and btrfs over several disks), a Proxmox VE host, a container, a system that
+forbids kexec (often with Secure Boot), and a machine on which no administrator
+has an SSH key, because the image accepts SSH logins with a key only.
 
 ## Import into Proxmox VE
 
@@ -234,7 +277,7 @@ The script then fetches what is missing in the `--from` directory, checks every
 file against SHA256SUMS, reassembles a split image and checks the whole image
 against SHA256SUMS, its manifest and its passed receipt. It then creates VM 9100 (q35, host CPU, 2 cores,
 4 GiB, VirtIO SCSI, DHCP on `vmbr0`, serial console), imports the disk with a
-cloud-init drive and turns the VM into a template. It refuses a VM id that
+cloud-init drive, grows the disk to 100 GB and turns the VM into a template. It refuses a VM id that
 exists. `--from <dir>` imports files that were downloaded before; `--ubuntu 24.04`
 selects the compatibility image; `--vmid` defaults to the next free id. Give each
 clone the CPU, memory and disk the kits need (`qm set`, `qm resize`).

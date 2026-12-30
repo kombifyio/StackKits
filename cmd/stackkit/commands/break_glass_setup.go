@@ -77,7 +77,7 @@ confirmed one.`,
 				if writeErr != nil {
 					data["setError"] = writeErr.Error()
 				}
-				if err := writeCommandResult(cmd, cmd.CommandPath(), data); err != nil {
+				if err := writeCommandResultStatus(cmd, cmd.CommandPath(), commandStatus(writeErr), data); err != nil {
 					return err
 				}
 				return writeErr

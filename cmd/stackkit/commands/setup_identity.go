@@ -76,12 +76,10 @@ after an interruption. The recovery key and code are never shown again.`,
 				// A failed step after the recovery key and code were created
 				// still hands them over (they are shown only once), with the
 				// result marked as failed.
-				status := "success"
 				if err != nil {
-					status = "failed"
 					result.Error = err.Error()
 				}
-				if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), status, result); writeErr != nil {
+				if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), commandStatus(err), result); writeErr != nil {
 					return writeErr
 				}
 			}

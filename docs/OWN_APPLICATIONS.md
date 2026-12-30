@@ -897,6 +897,28 @@ free space, so when they fill it, the trial ends as well.
 
 A trial proves the start, not the application: no sign-in, no data, no journey.
 
+### What a new image takes of the disk
+
+`create`, `update` and `rollback` measure every image they fetch the same way
+and refuse one that does not fit with `disk_insufficient`, before Docker gets it
+and before anything of the application changes. The message names what the image
+needs, what is free and what has to stay free: 2 GiB and 50,000 files on every
+disk that is used, for the other applications and the backup. That is less than
+a trial asks for, so a disk that held the trial also takes the creation.
+
+- The archive of an image needs its compressed size in the workspace. Docker
+  needs that once more and the unpacked image, plus the copy a new volume gets of
+  the image content under its mount path. A volume that is there already gets
+  none.
+- An image this node imported before is used again without a download, so the way
+  back of an update does not depend on free space. A secret rotation does not
+  either.
+- A registry that names no size for a layer is refused with `image_unsupported`:
+  nobody could tell whether the image fits. No layer is ever read beyond the size
+  the registry declared for it.
+
+This covers the import, not what an application writes later.
+
 ## Author and review
 
 A Homelab installation with an authenticated StackKits release pin can admit
@@ -994,7 +1016,8 @@ a stable `reasonCode` (`invalid_request`, `decision_receipt_refused`,
 `installation_unavailable`, `name_collision`, `custody_unavailable`,
 `backup_coverage_missing`, `image_import_failed` (the image could not be
 fetched or loaded), `image_unsupported` (it keeps data the document does not
-name, carries router labels, or declares a configuration above 4 MiB), `operation_pending`, `action_refused` or an
+name, carries router labels, declares a configuration above 4 MiB or no size of
+a layer), `disk_insufficient` (it does not fit on the disk), `operation_pending`, `action_refused` or an
 `advanced_capability_*` denial) and the message in `reason`.
 
 ### Tag update
@@ -1038,7 +1061,9 @@ The execution resolves the tag again and refuses a moved tag (`tag_moved`)
 before anything stops. For an application with a volume it measures the data
 and the free space of the Docker volume filesystem first (the copy needs its
 size plus 10 % and 64 MiB; otherwise `checkpoint_space_insufficient`, nothing
-changed), then stops the application and takes an **application-scoped data
+changed). It fetches the new image next, while the application still runs, and
+refuses it with `disk_insufficient` when it does not fit beside that copy. Only
+then it stops the application and takes an **application-scoped data
 checkpoint**: an operation-bound copy of each of its named volumes, made with
 the installed backup helper and read back by a digest over file contents and
 the type, mode, owner (uid:gid) and path of every entry, every symlink target
@@ -1117,7 +1142,8 @@ The result (`stackkit.own-application-update/v1`) carries `outcome`
 `approval_missing`, `update_refused`, `update_failed`, `verify_failed`,
 `stop_failed`, `data_restore_failed`, `image_rollback_failed`,
 `rollback_verify_failed`, `checkpoint_unrestored`,
-`checkpoint_space_insufficient`, or a reason code of the call's admission),
+`checkpoint_space_insufficient`, `disk_insufficient`,
+`image_import_failed`, `image_unsupported`, or a reason code of the call's admission),
 `allowMajor`, the prior and target image and version, `checkpoint`
 (`operationId`, `volumes`, `state`, `retainedBytes`, `restoreCommand`,
 `discardCommand`) and the inner update and rollback results; a discard answers
@@ -1177,7 +1203,7 @@ Each v1 or outbound-disabled application without published ports joins one inter
 addition; the application never joins the shared core/catalog network, another
 own application's network or an egress bridge. It cannot reach core services, catalog applications or other own applications **directly**. It can reach the router on its web ports like an anonymous client on the home network: applications published there without sign-in protection are reachable through the router. Protected routes still require their normal sign-in/device proof. V1 provides no outbound Internet access. Router administrative diagnostics are handled by the separate core-hardening change; network isolation alone does not hide a router endpoint. Stop detaches both routers; removal also deletes the empty application network. Core recreation restores attachments only for running applications. Stop/remove verify the private on-disk recipe against its authorized rendering (or the exact scrubbed recipe from an interrupted remove) before touching containers.
 Named volumes and writable image layers have **no disk quota**: a created
-application can fill the node's disk. Only a trial is watched and stopped. Logs have their existing rotation bounds. Use trusted
+application can fill the node's disk with what it writes. Only a trial is watched and stopped. Logs have their existing rotation bounds. Use trusted
 images and monitor free disk space; volume backup is not a disk bound.
 At most 32 application records are admitted per installation.
 

@@ -70,16 +70,32 @@ func (r *OwnApplicationRuntime) trialDisks(ctx context.Context) (trialDisks, err
 	return disks, nil
 }
 
+// trialKept is what has to be free for a trial to go on.
+var trialKept = trialSpace{trialFreeDisk + trialDiskHeadroom, trialFreeFiles + trialFilesHeadroom}
+
 // admit refuses to go on when less than needed is left above the point at which
 // a trial ends.
 func (d trialDisks) admit(needed trialSpace) error {
+	if short := d.shortage(trialKept, needed); short != nil {
+		return trialDiskFull(short.disk, short.unit, short.free, short.kept, short.needed)
+	}
+	return nil
+}
+
+// diskShortage is a disk that cannot take needed and still keep kept free.
+type diskShortage struct {
+	disk, unit         string
+	free, kept, needed uint64
+}
+
+func (d trialDisks) shortage(kept, needed trialSpace) *diskShortage {
 	for _, disk := range d {
-		if free, ok := hostpreflight.FreeBytes(disk); !ok || free < trialFreeDisk+trialDiskHeadroom+needed.bytes {
-			return trialDiskFull(disk, "MiB of free disk", free>>20, (trialFreeDisk+trialDiskHeadroom)>>20, needed.bytes>>20)
+		if free, ok := hostpreflight.FreeBytes(disk); !ok || free < kept.bytes+needed.bytes {
+			return &diskShortage{disk, "MiB of free disk", free >> 20, kept.bytes >> 20, needed.bytes >> 20}
 		}
 		// A file system that makes inodes as it needs them reports none.
-		if free, ok := hostpreflight.FreeFiles(disk); ok && free < trialFreeFiles+trialFilesHeadroom+needed.files {
-			return trialDiskFull(disk, "free inodes", free, trialFreeFiles+trialFilesHeadroom, needed.files)
+		if free, ok := hostpreflight.FreeFiles(disk); ok && free < kept.files+needed.files {
+			return &diskShortage{disk, "free inodes", free, kept.files, needed.files}
 		}
 	}
 	return nil
