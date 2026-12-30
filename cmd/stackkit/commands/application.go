@@ -20,9 +20,9 @@ import (
 )
 
 type applicationOptions struct {
-	workload                                                string
-	containerID, planDigest, operationID, ownerFile, action string
-	approved, json                                          bool
+	workload                                                            string
+	containerID, planDigest, operationID, adoptionID, ownerFile, action string
+	approved, json                                                      bool
 }
 
 func newApplicationCommand() *cobra.Command {
@@ -60,6 +60,9 @@ func newApplicationCommand() *cobra.Command {
 		}
 		if verb == "adopt" {
 			child.Flags().StringVar(&o.planDigest, "plan-digest", "", "Exact reviewed source-bound adoption plan digest")
+		}
+		if verb == "release" {
+			child.Flags().StringVar(&o.adoptionID, "adoption-id", "", "Exact adoption operation ID to release")
 		}
 		if verb == "adopt" || verb == "release" || verb == "control" {
 			child.Flags().BoolVar(&o.approved, "owner-approve", false, "Approve this exact owner-bound application operation")
@@ -307,6 +310,11 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		return inspectApplicationPlan(ctx, workspace, contract, o)
 	}
 	if verb == "verify" {
+		if _, pending, err := store.PendingAdoptionRelease(workload); err != nil {
+			return nil, err
+		} else if pending {
+			return nil, errors.New("operation_conflict: an interrupted application release is pending; complete release before verifying")
+		}
 		receipt, bound, err := store.AdoptionBinding(workload)
 		if err != nil {
 			return nil, err
@@ -338,6 +346,9 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 	if !o.approved {
 		return nil, errors.New("owner_approval_required: application operation requires --owner-approve")
 	}
+	if verb == "release" && strings.TrimSpace(o.adoptionID) == "" {
+		return nil, errors.New("stale_revision: application release requires --adoption-id")
+	}
 	if verb == "control" && o.action != "start" && o.action != "stop" && o.action != "restart" {
 		return nil, errors.New("unsupported application power action")
 	}
@@ -354,11 +365,34 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		if err != nil {
 			return err
 		}
+		if verb != "release" {
+			if _, pending, err := store.PendingAdoptionRelease(workload); err != nil {
+				return err
+			} else if pending {
+				return errors.New("operation_conflict: an interrupted application release is pending; complete release before any other application operation")
+			}
+		}
+		grantID := ""
+		if verb == "release" {
+			grantID, err = store.AdoptionGrantID(workload)
+			if err != nil {
+				return err
+			}
+			if grantID == "" {
+				return errors.New("application has no verified adoption binding")
+			}
+			if grantID != o.adoptionID {
+				return errors.New("stale_revision: adoption binding belongs to a different adoption grant")
+			}
+		}
 		for _, op := range state.Operations {
 			if o.operationID != "" && op.ID == o.operationID && op.Status == applicationlifecycle.StatusSucceeded {
 				receipt, _, err := store.AdoptionBinding(workload)
 				if err != nil {
 					return err
+				}
+				if (verb == "release" || verb == "control") && o.containerID != "" && receipt.Result.Source.ContainerID != o.containerID {
+					return errors.New("source_identity_conflict: requested source differs from adoption binding")
 				}
 				if receipt.Result.OperationID != o.operationID || op.OperationRef != "stackkit.application."+verb || (verb == "adopt" && (receipt.Result.PlanDigest != o.planDigest || receipt.Result.Source.ContainerID != o.containerID)) || (verb == "control" && receipt.Result.Action != o.action) {
 					return errors.New("operation_conflict: idempotency key belongs to different application intent")
@@ -371,7 +405,8 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		if err != nil {
 			return err
 		}
-		if bound && verb != "adopt" && o.containerID != "" && o.containerID != binding.Result.Source.ContainerID {
+		alreadyReleased := !bound && binding.Result.Status == "released"
+		if (bound || (verb == "release" && alreadyReleased)) && verb != "adopt" && o.containerID != "" && o.containerID != binding.Result.Source.ContainerID {
 			return errors.New("source_identity_conflict: requested source differs from adoption binding")
 		}
 		var adopted applicationlifecycle.AdoptionResult
@@ -400,7 +435,7 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 			}
 			adopted = applicationlifecycle.AdoptionResult{APIVersion: "stackkit.application-adoption-result/v1", Authority: plan.Authority, WorkloadRef: workload, ProfileRef: plan.ProfileRef, Mode: plan.Mode, ContentsDigest: plan.ContentsDigest, PlanDigest: plan.PlanDigest, Source: plan.Source, OwnedFields: plan.OwnedFields, PreservedFields: plan.PreservedFields, AdmittedOperations: plan.AdmittedOperations, VerifiedOwnerRef: plan.VerifiedOwnerRef, Notices: plan.Notices, Status: "verified"}
 		} else {
-			if !bound {
+			if !bound && !(verb == "release" && alreadyReleased) {
 				return errors.New("application has no verified adoption binding")
 			}
 			adopted = binding.Result
@@ -408,8 +443,9 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 			case "release":
 				// The signed receipt alone names what ends, and a release changes
 				// nothing on the source. It must stay possible after another
-				// StackKits version resolves a new plan: every fresh apply asks
-				// for it first. The receipt records the authority that ended it.
+				// StackKits version resolves a new plan, and repeating it for an
+				// already-released container confirms release without touching
+				// the installation. The receipt records the authority that ended it.
 				adopted.Status = "released"
 				adopted.Authority = authority
 			case "control":
@@ -444,7 +480,7 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 		resumed := false
 		dispatched := false
 		var dispatchStarted time.Time
-		intent, err := applicationlifecycle.AdoptionIntentDigest(verb, o.action, adopted)
+		intent, err := applicationlifecycle.AdoptionIntentDigest(verb, o.action, o.adoptionID, adopted)
 		if err != nil {
 			return err
 		}
@@ -454,6 +490,9 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 					return errors.New("operation_conflict: operation belongs to another application action")
 				}
 				if op.Status == applicationlifecycle.StatusFailed {
+					if state.CurrentOperation != op.ID {
+						return errors.New("operation_conflict: operation was superseded by a newer application action")
+					}
 					// A refused restart stays refused for this ID even if the
 					// native owner has brought the container back up since.
 					if verb == "control" && o.action == "restart" && !op.Dispatched && strings.HasPrefix(op.LastError, nativehost.AdoptedApplicationNotRunning+":") {

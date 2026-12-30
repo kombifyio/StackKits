@@ -11,6 +11,9 @@ func applicationOperations() []Operation {
 		if verb == "adopt" {
 			argv = append(argv, "--plan-digest", "{planDigest}")
 		}
+		if verb == "release" {
+			argv = append(argv, "--adoption-id", "{adoptionId}")
+		}
 		if verb == "control" {
 			argv = append(argv, "--action", "{applicationAction}")
 		}

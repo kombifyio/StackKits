@@ -903,6 +903,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.61 (2026-12-30)
+
+### Added
+
+* **identity:** your assistant works in OpenCloud Files with its own separate account
+
+### Fixed
+
+* **identity:** accept the household in the server's Guard identity
+* **own-app:** check documents, plain settings and registry answers more strictly
+* **release:** publish StackKits OSS release automatically in ordinary Delivery (D-2026-12-30-11)
+* **restore:** bind the recovery record to every copied volume
+* **backup:** copy the volumes of a completed backup together
+* **homelab:** bind release to the exact adoption from confirmation to the node
+
 ## 0.72.60 (2026-12-30)
 
 ### Fixed

@@ -6,11 +6,14 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
+	"path"
 	"runtime"
 	"slices"
 	"strings"
@@ -50,12 +53,9 @@ func ResolveOwnApplicationImage(ctx context.Context, image string) (string, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // A proxy must not bypass address admission.
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.DialContext = dialOwnRegistry
-	defer transport.CloseIdleConnections()
-	manifest, e := remote.Get(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(ownRegistryTransport{transport}))
+	registry := newOwnRegistryTransport()
+	defer registry.next.CloseIdleConnections()
+	manifest, e := remote.Get(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(registry))
 	if e != nil {
 		return "", errors.New("public HTTPS registry manifest resolution failed; supply an accessible image or its immutable digest")
 	}
@@ -89,12 +89,9 @@ func VerifyOwnApplicationImageDigest(ctx context.Context, image string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil // A proxy must not bypass address admission.
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.DialContext = dialOwnRegistry
-	defer transport.CloseIdleConnections()
-	descriptor, e := remote.Head(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(ownRegistryTransport{transport}))
+	registry := newOwnRegistryTransport()
+	defer registry.next.CloseIdleConnections()
+	descriptor, e := remote.Head(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(registry))
 	if e != nil {
 		return errors.New("the public HTTPS registry does not serve this image digest; a local-only or built image cannot be adopted")
 	}
@@ -104,15 +101,76 @@ func VerifyOwnApplicationImageDigest(ctx context.Context, image string) error {
 	return nil
 }
 
-type ownRegistryTransport struct{ next http.RoundTripper }
+// ownRegistryAnswerLimit bounds every answer of a registry that is read into
+// memory: manifests, tokens, errors and image configurations. Real ones are far
+// smaller, and registries accept no larger manifest themselves.
+const ownRegistryAnswerLimit = 4 << 20
 
-func (t ownRegistryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+// ownRegistryTransport reaches public HTTPS registries only and reads no answer
+// beyond its bound. A registry is as untrusted as the image it serves.
+type ownRegistryTransport struct {
+	next *http.Transport
+	// layers holds the size of each layer the manifest declares, by digest. Only
+	// layers are larger than an answer; they are streamed to disk.
+	layers map[string]int64
+}
+
+func newOwnRegistryTransport() *ownRegistryTransport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil // A proxy must not bypass address admission.
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	transport.DialContext = dialOwnRegistry
+	// Nothing unpacks an answer on the way: the bytes counted are those sent.
+	transport.DisableCompression = true
+	return &ownRegistryTransport{next: transport}
+}
+
+func (t *ownRegistryTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	// Applies to manifests, bearer-token realms and every redirect; the library's
 	// automatic plain HTTP fallback is rejected before any dial.
 	if r.URL.Scheme != "https" || r.URL.User != nil || ownapplication.ValidateRegistry(r.URL.Host) != nil {
 		return nil, errors.New("registry transport requires public DNS over HTTPS port 443")
 	}
-	return t.next.RoundTrip(r)
+	response, e := t.next.RoundTrip(r)
+	if e != nil {
+		return nil, e
+	}
+	limit := int64(ownRegistryAnswerLimit)
+	if response.StatusCode == http.StatusOK {
+		// A registry redirects a layer to its storage, whose URL names no digest.
+		asked := r
+		for asked.Response != nil && asked.Response.Request != nil {
+			asked = asked.Response.Request
+		}
+		if size, layer := t.layers[path.Base(asked.URL.Path)]; layer {
+			limit = size
+		}
+	}
+	response.Body = http.MaxBytesReader(nil, response.Body, limit)
+	return response, nil
+}
+
+// admitManifest refuses an image whose manifest declares sizes no real image
+// has, before anything it names is read, and returns the size of its layers. A
+// size below zero means "unknown" to the library, which then reads without end.
+func (t *ownRegistryTransport) admitManifest(manifest *v1.Manifest) (int64, error) {
+	if size := manifest.Config.Size; size <= 0 || size > ownRegistryAnswerLimit {
+		return 0, fmt.Errorf("the image declares a configuration of %d bytes; at most %d MiB are read", size, ownRegistryAnswerLimit>>20)
+	}
+	total := int64(0)
+	t.layers = map[string]int64{}
+	for _, layer := range manifest.Layers {
+		digest := layer.Digest.String()
+		if _, repeated := t.layers[digest]; repeated {
+			continue
+		}
+		if layer.Size < 0 || layer.Size > math.MaxInt64-total {
+			return 0, fmt.Errorf("the image declares a layer of %d bytes", layer.Size)
+		}
+		t.layers[digest] = layer.Size
+		total += layer.Size
+	}
+	return total, nil
 }
 
 func dialOwnRegistry(ctx context.Context, network, address string) (net.Conn, error) {
@@ -221,7 +279,7 @@ const (
 	// ImageRefusalImport: the image could not be fetched or loaded.
 	ImageRefusalImport = "image_import_failed"
 	// ImageRefusalUnsupported: the image keeps data the document does not name,
-	// or carries router labels.
+	// carries router labels or declares sizes no image has.
 	ImageRefusalUnsupported = "image_unsupported"
 )
 
@@ -253,19 +311,23 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.DialContext = dialOwnRegistry
-	defer transport.CloseIdleConnections()
+	registry := newOwnRegistryTransport()
+	defer registry.next.CloseIdleConnections()
 	ref, e := name.ParseReference(resolved, name.StrictValidation)
 	if e != nil {
 		return fail()
 	}
 	phase = "manifest"
-	image, e := remote.Image(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(ownRegistryTransport{transport}), remote.WithPlatform(v1.Platform{OS: runtime.GOOS, Architecture: runtime.GOARCH}))
+	image, e := remote.Image(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(registry), remote.WithPlatform(v1.Platform{OS: runtime.GOOS, Architecture: runtime.GOARCH}))
 	if e != nil {
 		return fail()
+	}
+	manifest, e := image.Manifest()
+	if e != nil {
+		return fail()
+	}
+	if _, e = registry.admitManifest(manifest); e != nil {
+		return "", &ImageRefusal{Code: ImageRefusalUnsupported, Err: e}
 	}
 	phase = "config"
 	config, e := image.ConfigFile()

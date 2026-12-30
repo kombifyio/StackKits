@@ -1,11 +1,15 @@
 package ownapplication
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"reflect"
+	"slices"
+	"strings"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -188,14 +192,31 @@ func firewallNotice(a contract.Application) string {
 	const reboot = "IPv6 disabled; after a host reboot it starts again only once the reviewed rules are restored and verified"
 	if !a.OutboundEnabled() {
 		if len(a.EgressAllowlist) > 0 {
-			return fmt.Sprintf("no general outbound Internet; explicit IPv4 egress allowlist (%d target(s)) and inbound replies only, through verified host firewall; %s", len(a.EgressAllowlist), reboot)
+			return fmt.Sprintf("no general outbound Internet; explicit IPv4 egress allowlist (%s) and inbound replies only, through verified host firewall; %s", egressTargets(a), reboot)
 		}
 		return "no outbound Internet; published ports and its hostname only answer connections made to it, through verified host firewall; " + reboot
 	}
 	if len(a.EgressAllowlist) > 0 {
-		return fmt.Sprintf("public IPv4 Internet plus explicit IPv4 egress allowlist (%d target(s)) through verified host firewall; no other home, host or special-use destinations; %s", len(a.EgressAllowlist), reboot)
+		return fmt.Sprintf("public IPv4 Internet plus explicit IPv4 egress allowlist (%s) through verified host firewall; no other home, host or special-use destinations; %s", egressTargets(a), reboot)
 	}
 	return "public IPv4 Internet only through verified host firewall; no home, host or special-use destinations; " + reboot
+}
+
+// egressTargets names every target of the allowlist in the order of its
+// address. The contract admits at most MaxEgressAllowlist targets, each an exact
+// IPv4 address with port and protocol, so the text stays short.
+func egressTargets(a contract.Application) string {
+	targets := slices.Clone(a.EgressAllowlist)
+	slices.SortFunc(targets, func(left, right contract.EgressTarget) int {
+		l, _ := netip.ParseAddr(left.Host)
+		r, _ := netip.ParseAddr(right.Host)
+		return cmp.Or(l.Compare(r), cmp.Compare(left.Port, right.Port), cmp.Compare(left.Protocol, right.Protocol))
+	})
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		names = append(names, fmt.Sprintf("%s:%d/%s", target.Host, target.Port, target.Protocol))
+	}
+	return strings.Join(names, ", ")
 }
 
 func stoppedRecord(r Record) Record {

@@ -124,12 +124,14 @@ func storeHomeRecord(ctx context.Context, repo repository, copied OffsiteCopy, r
 
 // homesOf joins the data of a place with the records that name one of its
 // copies. A record that names every snapshot of its copy makes a home only when
-// all of them are there, and only from them.
+// all of them are there, and only from them. The newest whole record of a copy
+// decides alone: an earlier one of the same copy may not name its snapshots.
 func homesOf(data, records []offsiteSnapshot) []StoredHome {
 	newestFirst := func(a, b offsiteSnapshot) int { return b.StartTime.Compare(a.StartTime) }
 	slices.SortStableFunc(data, newestFirst)
 	slices.SortStableFunc(records, newestFirst)
 	var homes []StoredHome
+	var decided []string
 	for _, record := range records {
 		// One that was cut off is none. Those of an earlier release name no size.
 		if size := record.Tags["tag:bytes"]; size != "" && size != strconv.FormatInt(record.RootEntry.Summary.Size, 10) {
@@ -138,9 +140,10 @@ func homesOf(data, records []offsiteSnapshot) []StoredHome {
 		copyID := record.Tags["tag:copy"]
 		index := slices.IndexFunc(data, func(s offsiteSnapshot) bool { return s.ID == copyID })
 		// The data of an older copy can be gone while a newer one is kept.
-		if index < 0 || slices.ContainsFunc(homes, func(h StoredHome) bool { return h.CopyID == copyID }) {
+		if index < 0 || slices.Contains(decided, copyID) {
 			continue
 		}
+		decided = append(decided, copyID)
 		folders := foldersAt(data, data[index].StartTime)
 		if members := record.Tags["tag:members"]; members != "" {
 			ids := strings.Split(members, ",")

@@ -127,6 +127,10 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 			if request.Nextcloud, err = nativehost.NewStandaloneComposeNextcloud(ctx, app.workspace, app.deployment); err != nil {
 				return appAccessNotReady
 			}
+		case "stackkits-opencloud-runtime":
+			if request.OpenCloud, err = nativehost.NewStandaloneComposeOpenCloud(ctx, app.workspace, app.deployment); err != nil {
+				return appAccessNotReady
+			}
 		case "stackkits-papra-runtime":
 			descriptor, err := parsePrivateSetupBundle("papra", app.deployment.Bundle)
 			if err != nil {

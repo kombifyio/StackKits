@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -650,4 +651,210 @@ func (r NodeAppAccessRequest) papraSignIn(ctx context.Context, origin string) (s
 		return "", errors.New("Papra opened no session for the owner")
 	}
 	return session, nil
+}
+
+// OpenCloud: an app token of a separate account with the declared role.
+
+// OpenCloudAppTokenHost is the closed app-token boundary inside the admitted
+// OpenCloud container.
+type OpenCloudAppTokenHost interface {
+	// IssueAppToken issues a token of one account that expires after
+	// expiration.
+	IssueAppToken(ctx context.Context, username, expiration string) (string, error)
+}
+
+const (
+	// OpenCloudAdmin is the administrator `opencloud init` creates.
+	OpenCloudAdmin = "admin"
+	// The administrator's token lives only while the account is set up and is
+	// revoked right after.
+	opencloudSetupTokenLifetime = "5m"
+	// An expired token is refused, so it is replaced on the next request.
+	opencloudAccessTokenLifetime = "168h"
+)
+
+var (
+	opencloudExpirationPattern = regexp.MustCompile(`^[1-9][0-9]{0,3}[mh]$`)
+	opencloudAppTokenPattern   = regexp.MustCompile(`^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*){5,11}$`)
+)
+
+// ValidateOpenCloudAppTokenRequest admits only the administrator and the
+// separate account, for at most 30 days.
+func ValidateOpenCloudAppTokenRequest(username, expiration string) error {
+	if username != OpenCloudAdmin && username != NodeAppAccessName {
+		return errors.New("OpenCloud app tokens are issued only for the administrator and the separate account")
+	}
+	lifetime, err := time.ParseDuration(expiration)
+	if !opencloudExpirationPattern.MatchString(expiration) || err != nil || lifetime > 30*24*time.Hour {
+		return errors.New("OpenCloud app token lifetime is invalid")
+	}
+	return nil
+}
+
+// ParseOpenCloudAppToken reads the token from the output of `opencloud
+// auth-app create`. Its errors never carry the output.
+func ParseOpenCloudAppToken(raw []byte, username string) (string, error) {
+	var confirmed bool
+	var token []byte
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if string(line) == "App token created for "+username {
+			confirmed = true
+		} else if value, found := bytes.CutPrefix(line, []byte("token: ")); found {
+			if token != nil {
+				return "", errors.New("OpenCloud returned more than one app token")
+			}
+			token = value
+		}
+	}
+	if !confirmed || !opencloudAppTokenPattern.Match(token) {
+		return "", errors.New("OpenCloud returned no app token")
+	}
+	return string(token), nil
+}
+
+func opencloudAccessWorks(ctx context.Context, r NodeAppAccessRequest, c nodeAppCredential) (bool, error) {
+	if c.Username != NodeAppAccessName {
+		return false, nil
+	}
+	return r.probe(ctx, "/graph/v1.0/me", nil, nodeAppBasic(c.Username, c.Secret))
+}
+
+type opencloudUser struct {
+	ID    string `json:"id"`
+	Name  string `json:"onPremisesSamAccountName"`
+	Roles []struct {
+		AppRoleID string `json:"appRoleId"`
+	} `json:"appRoleAssignments"`
+}
+
+func opencloudTokenPath(token string) string {
+	return "/auth-app/tokens?" + url.Values{"token": {token}}.Encode()
+}
+
+func issueOpenCloudAccess(ctx context.Context, r NodeAppAccessRequest, _ nodeAppCredential) (result nodeAppCredential, returnErr error) {
+	if r.OpenCloud == nil || len(r.Permissions) != 1 {
+		return result, errors.New("OpenCloud access needs its container and exactly one declared role")
+	}
+	setup, err := r.OpenCloud.IssueAppToken(ctx, OpenCloudAdmin, opencloudSetupTokenLifetime)
+	if err != nil {
+		return result, err
+	}
+	admin := nodeAppBasic(OpenCloudAdmin, setup)
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := r.call(cleanup, http.MethodDelete, opencloudTokenPath(setup), "the end of the setup token", nil, nil, admin); err != nil && returnErr == nil {
+			result, returnErr = nodeAppCredential{}, err
+		}
+	}()
+	var applications struct {
+		Value []struct {
+			ID       string `json:"id"`
+			AppRoles []struct {
+				ID          string `json:"id"`
+				DisplayName string `json:"displayName"`
+			} `json:"appRoles"`
+		} `json:"value"`
+	}
+	if err := r.call(ctx, http.MethodGet, "/graph/v1.0/applications", "the role list", nil, &applications, admin); err != nil {
+		return result, err
+	}
+	var resourceID, roleID string
+	for _, application := range applications.Value {
+		for _, role := range application.AppRoles {
+			if role.DisplayName == r.Permissions[0] && role.ID != "" && application.ID != "" {
+				if roleID != "" {
+					return result, errors.New("OpenCloud lists the declared role more than once")
+				}
+				resourceID, roleID = application.ID, role.ID
+			}
+		}
+	}
+	if roleID == "" {
+		return result, errors.New("OpenCloud has no role of the declared name")
+	}
+	var users struct {
+		Value []opencloudUser `json:"value"`
+	}
+	if err := r.call(ctx, http.MethodGet, "/graph/v1.0/users?%24expand=appRoleAssignments", "the account list", nil, &users, admin); err != nil {
+		return result, err
+	}
+	var account opencloudUser
+	for _, user := range users.Value {
+		if user.Name == NodeAppAccessName {
+			account = user
+		}
+	}
+	if account.ID == "" {
+		// No password: the account signs in with its app token only.
+		if err := r.call(ctx, http.MethodPost, "/graph/v1.0/users", "the new account", map[string]any{
+			"onPremisesSamAccountName": NodeAppAccessName, "displayName": NodeAppAccessName, "accountEnabled": true,
+		}, &account, admin); err != nil {
+			return result, err
+		}
+		if account.ID == "" || account.Name != NodeAppAccessName {
+			return result, errors.New("OpenCloud created no account")
+		}
+		if err := r.call(ctx, http.MethodGet, "/graph/v1.0/users/"+url.PathEscape(account.ID)+"?%24expand=appRoleAssignments", "the new account's role", nil, &account, admin); err != nil {
+			return result, err
+		}
+	}
+	for _, role := range account.Roles {
+		if role.AppRoleID != roleID {
+			// An administrator or any other role is never handed out.
+			return result, errors.New("OpenCloud's separate account holds another role than the declared one")
+		}
+	}
+	if len(account.Roles) == 0 {
+		if err := r.call(ctx, http.MethodPost, "/graph/v1.0/users/"+url.PathEscape(account.ID)+"/appRoleAssignments", "the account's role", map[string]string{
+			"principalId": account.ID, "resourceId": resourceID, "appRoleId": roleID,
+		}, nil, admin); err != nil {
+			return result, err
+		}
+	}
+	secret, err := r.OpenCloud.IssueAppToken(ctx, NodeAppAccessName, opencloudAccessTokenLifetime)
+	if err != nil {
+		return result, err
+	}
+	viewer := nodeAppBasic(NodeAppAccessName, secret)
+	defer func() {
+		if returnErr != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			returnErr = errors.Join(returnErr, r.call(cleanup, http.MethodDelete, opencloudTokenPath(secret), "the unfinished token", nil, nil, viewer))
+		}
+	}()
+	// The token must not administer: OpenCloud refuses it the account list.
+	var refused *nodeAppStatusError
+	if err := r.call(ctx, http.MethodGet, "/graph/v1.0/users", "the administration check", nil, nil, viewer); !errors.As(err, &refused) || refused.status != http.StatusForbidden {
+		return result, errors.New("OpenCloud did not refuse the separate account its administration")
+	}
+	// Earlier tokens of the account are withdrawn; the newest is this one.
+	var tokens []struct {
+		ID      string `json:"token"`
+		Created string `json:"created_date"`
+	}
+	if err := r.call(ctx, http.MethodGet, "/auth-app/tokens", "the token list", nil, &tokens, viewer); err != nil {
+		return result, err
+	}
+	created := make([]time.Time, len(tokens))
+	var newest time.Time
+	for i, token := range tokens {
+		if created[i], err = time.Parse(time.RFC3339, token.Created); err != nil || token.ID == "" {
+			return result, errors.New("OpenCloud listed the account's tokens in an unexpected form")
+		}
+		if created[i].After(newest) {
+			newest = created[i]
+		}
+	}
+	for i, token := range tokens {
+		if !created[i].Before(newest) {
+			continue
+		}
+		if err := r.call(ctx, http.MethodDelete, opencloudTokenPath(token.ID), "an earlier token", nil, nil, viewer); err != nil {
+			return result, err
+		}
+	}
+	return nodeAppCredential{Username: NodeAppAccessName, Secret: secret}, nil
 }

@@ -2,10 +2,8 @@ package nativehost
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -34,12 +32,9 @@ func ResolveApplicationReleaseDigest(ctx context.Context, ref, digest, os, arch 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.DialContext = dialOwnRegistry
-	defer transport.CloseIdleConnections()
-	options := []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(ownRegistryTransport{transport})}
+	registry := newOwnRegistryTransport()
+	defer registry.next.CloseIdleConnections()
+	options := []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain), remote.WithTransport(registry)}
 	descriptor, err := remote.Get(tagged, options...)
 	if err != nil {
 		return fmt.Errorf("resolve %s from its registry: %w", ref, err)
@@ -77,15 +72,12 @@ func ResolvePlatformManifestDigest(ctx context.Context, ref, digest, os, arch st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	transport.DialContext = dialOwnRegistry
-	defer transport.CloseIdleConnections()
+	registry := newOwnRegistryTransport()
+	defer registry.next.CloseIdleConnections()
 	options := []remote.Option{
 		remote.WithContext(ctx),
 		remote.WithAuthFromKeychain(authn.DefaultKeychain),
-		remote.WithTransport(ownRegistryTransport{transport}),
+		remote.WithTransport(registry),
 		remote.WithPlatform(v1.Platform{OS: os, Architecture: arch}),
 	}
 	image, err := remote.Image(pinned, options...)

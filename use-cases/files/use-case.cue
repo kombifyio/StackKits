@@ -381,6 +381,13 @@ Package: foundation.#UseCasePackage & {
 				limit:     "Papra cannot narrow a key to one organization: it reads the documents and tags of every organization the owner belongs to, including ones shared with household members. It changes nothing and cannot manage members, keys or the administration."
 				household: false
 			}
+			opencloud: {
+				auth: kind: "basic"
+				credential: "restricted-account"
+				permissions: ["User"]
+				limit:     "The separate account holds only OpenCloud's regular User role and no password. It reads and changes its own space and what is shared with it, not the owner's files until the owner shares them. It cannot administer users, roles or spaces."
+				household: false
+			}
 		}
 		configBaseline: {
 			status: "omitted"

@@ -60,6 +60,13 @@ func (store Store) beginRecorded(contract Contract, request BeginRequest) (State
 				return errors.New("application lifecycle operation ID was already used")
 			}
 		}
+		if request.Stage != "adopt" || request.OperationRef != "stackkit.application.release" {
+			if _, pending, err := pendingAdoptionRelease(*state); err != nil {
+				return err
+			} else if pending {
+				return errors.New("operation_conflict: an interrupted application release is pending; complete release before any other application operation")
+			}
+		}
 		now := normalizedNow(request.Now)
 		if current := currentOperation(*state); current != nil &&
 			(current.Status == StatusRunning || current.Status == StatusRecoveryRequired) &&

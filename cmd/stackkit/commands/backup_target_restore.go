@@ -665,10 +665,18 @@ func (v homeRestoreVolume) accounts() bool {
 }
 
 // homeRestoreFolder returns the folder of the volume to fill. A volume an
-// interrupted restore left behind is replaced, or kept to continue in it.
+// interrupted restore left behind is replaced, or kept to continue in it. Any
+// other one still has to be fresh.
 func homeRestoreFolder(ctx context.Context, volume homeRestoreVolume, replace, keep bool) (string, error) {
-	info, err := docker.NewLocalClient().InspectVolume(ctx, volume.name)
-	exists := err == nil
+	info, exists, err := recoveryVolume(ctx, volume.name)
+	if err != nil {
+		return "", err
+	}
+	if exists && !keep && !replace {
+		if err := requireFreshRecoveryVolume(ctx, identity.RecoverySetVolume{DockerVolume: volume.name}); err != nil {
+			return "", err
+		}
+	}
 	if exists && keep {
 		if err := requireUnusedRecoveryVolume(ctx, info, volume.name); err != nil {
 			return "", err

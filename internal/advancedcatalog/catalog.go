@@ -547,6 +547,7 @@ func placeholders() []Placeholder {
 		{Name: "hostsCsv", Description: "Comma-separated managed kombify.me hostnames.", Pattern: `^[a-z0-9*][a-z0-9.*,-]*$`},
 		{Name: "correlationId", Description: "Caller correlation ID."},
 		{Name: "operationId", Description: "Stable lowercase operation ID.", Pattern: `^[a-z0-9][a-z0-9._-]{7,99}$`},
+		{Name: "adoptionId", Description: "Exact node adoption operation ID to release.", Pattern: `^[a-z0-9][a-z0-9._-]{7,99}$`},
 		{Name: "planHash", Description: "Exact receiving ResolvedPlan hash the destination admission named.", Pattern: sha},
 		{Name: "nodeRef", Description: "Exact node id in this StackSpec.", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
 		{Name: "specHash", Description: "Canonical StackSpec hash the relocation candidate was authored from.", Pattern: sha},

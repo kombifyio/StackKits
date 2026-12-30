@@ -20,6 +20,8 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
+	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/hostcustody"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
@@ -254,13 +256,15 @@ func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativ
 	recordedAt := time.Now().UTC().Truncate(time.Second)
 	record, recordErr := homeRecord(current, recordedAt)
 	defer clear(record)
-	copied, err := hostdrive.CopyRepositoryOffsite(ctx, localRepositoryFolder(current.Policy), local, store, kopiaImage(), cmd.ErrOrStderr())
+	copied, err := hostdrive.CopyRepositoryOffsite(ctx, localRepositoryFolder(current.Policy), local, store, func() ([][]string, error) {
+		return finishedRunOperations(ctx, current.WorkspaceRoot)
+	}, kopiaImage(), cmd.ErrOrStderr())
 	if err != nil {
 		return fail(err)
 	}
 	recoveryKey := outcome.RecoveryKey
 	outcome = offsiteCopyOutcome{State: offsiteCopySucceeded, RecoveryKey: recoveryKey, Time: copied.SnapshotAt, Consistency: offsiteWritersStopped,
-		SnapshotID: copied.SnapshotID, StoreID: copied.StoreID, Bytes: copied.Bytes, Warning: copied.Warning}
+		SnapshotID: copied.SnapshotID, StoreID: copied.StoreID, Bytes: copied.Bytes}
 	if len(attached.Material.Passphrase) == 0 {
 		switch err := keepSealedRepositoryKey(ctx, current.WorkspaceRoot, attached, local); {
 		case err == nil:
@@ -287,7 +291,29 @@ func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativ
 	if isModernCloudMember(current.WorkspaceRoot) {
 		outcome.DoesNotHold = append([]string(nil), identity.MemberCopyOmissions...)
 	}
+	// Only now: until the data and its record are whole in the store, an earlier
+	// copy may be the only one that brings this server back.
+	if err := hostdrive.CleanUpOffsite(ctx, store, copied, kopiaImage(), cmd.ErrOrStderr()); err != nil {
+		if outcome.Warning != "" {
+			outcome.Warning += "; "
+		}
+		outcome.Warning += "older copies in the store were not cleaned up; the next run tries again: " + err.Error()
+	}
 	return outcome
+}
+
+// finishedRunOperations returns the operation tags of the snapshots of every
+// finished backup run of this server.
+func finishedRunOperations(ctx context.Context, workspace string) ([][]string, error) {
+	runs, err := backuplifecycle.FinishedRuns(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	operations := make([][]string, 0, len(runs))
+	for _, run := range runs {
+		operations = append(operations, backupexec.SnapshotOperationIDs(run.OperationID, run.Sources))
+	}
+	return operations, nil
 }
 
 // homeRecord reads what this server knows beside the data of its applications.

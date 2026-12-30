@@ -1657,6 +1657,12 @@
       "examples": [],
       "flags": [
         {
+          "name": "adoption-id",
+          "type": "string",
+          "description": "Exact adoption operation ID to release",
+          "required": false
+        },
+        {
           "name": "container-id",
           "type": "string",
           "description": "Exact immutable 64-character Docker container ID",

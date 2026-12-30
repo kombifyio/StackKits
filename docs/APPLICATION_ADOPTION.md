@@ -210,7 +210,7 @@ stackkit application adopt <workload> --container-id <full-container-id> \
 stackkit application verify <workload> --json
 stackkit application control <workload> --action restart \
   --operation-id <restart-id> --owner-approve --json
-stackkit application release <workload> --operation-id <release-id> --owner-approve --json
+stackkit application release <workload> --adoption-id <adoption-id> --operation-id <release-id> --owner-approve --json
 ```
 
 The existing lifecycle journal holds signed Owner evidence. The adopted scope

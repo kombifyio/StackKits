@@ -108,6 +108,7 @@ func (e *offsiteCopyError) ActionableError() actionableerror.Contract {
 	}
 	return actionableerror.New("stackkit_command_failed", "backup_offsite_copy_failed", e.Error(), []string{
 		"Check the off-site target with `stackkit backup target status`, then run `stackkit backup run` again with the same operation ID; it keeps the local snapshot and copies off site again.",
+		"If the reason is that a part of this server was saved again after that backup, run `stackkit backup run` without an operation ID instead: only a new backup can be copied then.",
 	}, true)
 }
 

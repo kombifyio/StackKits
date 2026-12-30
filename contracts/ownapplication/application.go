@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"strings"
 )
 
 const APIVersion = "homelab.own-application/v1"
@@ -222,7 +224,7 @@ func Decode(raw []byte, target any) error {
 	if len(raw) == 0 || len(raw) > 64<<10 {
 		return errors.New("own application document must be 1..65536 bytes")
 	}
-	if err := uniqueKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
+	if err := closedKeys(json.NewDecoder(bytes.NewReader(raw)), reflect.TypeOf(target)); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -243,7 +245,11 @@ func Parse(raw []byte) (Application, error) {
 	return a, a.Validate()
 }
 
-func uniqueKeys(decoder *json.Decoder) error {
+// closedKeys refuses a repeated object key, and a key that is not exactly the
+// name of a field of t. The decoder itself ignores case: without this check
+// "SignIn" would silently replace the "signIn" beside it. A map takes any key.
+// A type that decodes itself checks its own fields.
+func closedKeys(decoder *json.Decoder, t reflect.Type) error {
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -251,6 +257,19 @@ func uniqueKeys(decoder *json.Decoder) error {
 	delim, container := token.(json.Delim)
 	if !container {
 		return nil
+	}
+	for t != nil && !decodesItself(t) && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	var fields map[string]reflect.Type
+	var element reflect.Type
+	switch {
+	case t == nil || decodesItself(t):
+	case t.Kind() == reflect.Struct:
+		fields = map[string]reflect.Type{}
+		jsonFields(t, fields)
+	case t.Kind() == reflect.Map || t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
+		element = t.Elem()
 	}
 	switch delim {
 	case '{':
@@ -268,13 +287,19 @@ func uniqueKeys(decoder *json.Decoder) error {
 				return errors.New("own application JSON repeats an object key")
 			}
 			seen[key] = true
-			if err = uniqueKeys(decoder); err != nil {
+			next := element
+			if fields != nil {
+				if next, ok = fields[key]; !ok {
+					return fmt.Errorf("unknown field %.80q; field names are case-sensitive", key)
+				}
+			}
+			if err = closedKeys(decoder, next); err != nil {
 				return err
 			}
 		}
 	case '[':
 		for decoder.More() {
-			if err = uniqueKeys(decoder); err != nil {
+			if err = closedKeys(decoder, element); err != nil {
 				return err
 			}
 		}
@@ -283,4 +308,30 @@ func uniqueKeys(decoder *json.Decoder) error {
 	}
 	_, err = decoder.Token()
 	return err
+}
+
+func decodesItself(t reflect.Type) bool {
+	return reflect.PointerTo(t).Implements(reflect.TypeFor[json.Unmarshaler]())
+}
+
+// jsonFields collects the exact JSON names of a struct's fields, those of
+// embedded structs included.
+func jsonFields(t reflect.Type, fields map[string]reflect.Type) {
+	for field := range t.Fields() {
+		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		embedded := field.Type
+		if embedded.Kind() == reflect.Pointer {
+			embedded = embedded.Elem()
+		}
+		switch {
+		case field.Tag.Get("json") == "-":
+		case field.Anonymous && tag == "" && embedded.Kind() == reflect.Struct:
+			jsonFields(embedded, fields)
+		case !field.IsExported():
+		case tag == "":
+			fields[field.Name] = field.Type
+		default:
+			fields[tag] = field.Type
+		}
+	}
 }

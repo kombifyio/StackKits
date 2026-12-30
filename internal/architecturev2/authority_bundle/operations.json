@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:410b00d840cd4a150eac3d4d73f3d34949f2187ec63164848c98f407b572afc5",
+  "contentDigest": "sha256:7a4ce0946941972348daf26d357dbf57b6bc3ea1b4ef1f29d98c06fb5bca9e04",
   "operations": [
     {
       "command": [
@@ -640,6 +640,13 @@
           "description": "exact adopted application workload",
           "kind": "string",
           "name": "workload",
+          "required": true
+        },
+        {
+          "description": "exact adoption operation ID to release",
+          "flag": "--adoption-id",
+          "kind": "string",
+          "name": "adoption_id",
           "required": true
         },
         {

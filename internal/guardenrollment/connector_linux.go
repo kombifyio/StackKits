@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"strings"
 	"syscall"
 )
 
@@ -21,7 +22,7 @@ func readExecutorIdentity() (Enrollment, error) {
 // the executor namespace. Never fall back to a daemon-written login.
 func readPinnedIdentity(dir string) (Enrollment, error) {
 	const file = "guard-identity.json"
-	const limit = 512
+	const limit = 2048 // Homelab reads the same file with this limit.
 	owned := func(info os.FileInfo, mode os.FileMode) bool {
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		return ok && int64(stat.Uid) == int64(os.Geteuid()) && info.Mode() == mode && (info.IsDir() || stat.Nlink == 1)
@@ -53,13 +54,18 @@ func readPinnedIdentity(dir string) (Enrollment, error) {
 		return Enrollment{}, ErrAbsent
 	}
 	raw, err := io.ReadAll(io.LimitReader(opened, limit+1))
-	var id Enrollment
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &id) != nil || !ref.MatchString(id.ServerID) || !ref.MatchString(id.WorkerID) {
+	// Homelab adds the household since 0.65.40; an older pairing names none.
+	var id struct {
+		Enrollment
+		TenantID string `json:"tenant_id,omitempty"`
+	}
+	if err != nil || len(raw) > limit || json.Unmarshal(raw, &id) != nil || !ref.MatchString(id.ServerID) || !ref.MatchString(id.WorkerID) ||
+		len(id.TenantID) > 256 || strings.TrimSpace(id.TenantID) != id.TenantID {
 		return Enrollment{}, ErrAbsent
 	}
 	canonical, err := json.Marshal(id)
 	if err != nil || !bytes.Equal(raw, canonical) {
 		return Enrollment{}, ErrAbsent
 	}
-	return id, nil
+	return id.Enrollment, nil
 }

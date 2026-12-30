@@ -621,12 +621,79 @@ func (store Store) AdoptionBinding(workload string) (AdoptionReceipt, bool, erro
 	return AdoptionReceipt{}, false, nil
 }
 
+// PendingAdoptionRelease reports an uncompleted release operation recorded
+// after the latest completed adoption-stage outcome. While a release is
+// pending or interrupted, AdoptionBinding keeps returning the prior verified
+// binding so fresh apply, generate, setup and removal stay blocked and
+// preserve the original installation, while control, verify and new adoption
+// refuse until release finishes.
+func (store Store) PendingAdoptionRelease(workload string) (Operation, bool, error) {
+	state, exists, err := store.load(workload)
+	if err != nil || !exists {
+		return Operation{}, false, err
+	}
+	if state.StateDigest != stateDigest(state) {
+		return Operation{}, false, errors.New("application lifecycle state digest is invalid")
+	}
+	return pendingAdoptionRelease(state)
+}
+
+func pendingAdoptionRelease(state State) (Operation, bool, error) {
+	for i := len(state.Operations) - 1; i >= 0; i-- {
+		op := state.Operations[i]
+		if op.Stage != "adopt" {
+			continue
+		}
+		if op.Status == StatusSucceeded {
+			return Operation{}, false, nil
+		}
+		if op.OperationRef == "stackkit.application.release" {
+			if op.Digest != operationDigest(op) {
+				return Operation{}, false, errors.New("adoption operation digest is invalid")
+			}
+			return op, true, nil
+		}
+	}
+	return Operation{}, false, nil
+}
+
+// AdoptionGrantID returns the operation ID of the most recent succeeded
+// stackkit.application.adopt operation that established the latest adoption
+// binding (active or released). Re-adopting the same container produces a new
+// distinct grant ID so a stale release cannot target a later adoption.
+func (store Store) AdoptionGrantID(workload string) (string, error) {
+	state, exists, err := store.load(workload)
+	if err != nil || !exists {
+		return "", err
+	}
+	if state.StateDigest != stateDigest(state) {
+		return "", errors.New("application lifecycle state digest is invalid")
+	}
+	for i := len(state.Operations) - 1; i >= 0; i-- {
+		op := state.Operations[i]
+		if op.Stage != "adopt" || op.Status != StatusSucceeded {
+			continue
+		}
+		if op.Digest != operationDigest(op) {
+			return "", errors.New("adoption operation digest is invalid")
+		}
+		if op.OperationRef == "stackkit.application.adopt" {
+			return op.ID, nil
+		}
+	}
+	return "", nil
+}
+
 func adoptionReceiptPath(workload, digest string) string {
 	return filepath.ToSlash(filepath.Join(stateRoot, workload, "adoption", strings.TrimPrefix(digest, "sha256:")+".json"))
 }
 
-func AdoptionIntentDigest(verb, action string, result AdoptionResult) (string, error) {
-	raw, err := resolvedplan.CanonicalJSON(map[string]any{"verb": verb, "action": action, "authority": result.Authority, "source": result.Source, "planDigest": result.PlanDigest})
+func AdoptionIntentDigest(verb, action, adoptionID string, result AdoptionResult) (string, error) {
+	payload := map[string]any{"verb": verb, "action": action, "authority": result.Authority, "source": result.Source, "planDigest": result.PlanDigest}
+	if verb == "release" {
+		payload["adoptionId"] = adoptionID
+	}
+	raw, err := resolvedplan.CanonicalJSON(payload)
 	if err != nil {
 		return "", err
 	}

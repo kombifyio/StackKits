@@ -23,7 +23,9 @@ The desired document belongs to Homelab. The versioned contract is
 StackKits admits it into the same application descriptor, Compose renderer and
 readiness checks as catalog applications. An own application is not part of the
 generated plan, so StackKits starts its Compose project directly and keeps no
-OpenTofu root for it. Do not edit generated Compose files.
+OpenTofu root for it. Do not edit generated Compose files. In every version a
+document is closed: a field its version does not know is refused, and so is a
+known one in another spelling, such as `SignIn`.
 
 ```json
 {
@@ -68,7 +70,9 @@ already runs when the homelab opens takes over the new reach with its next
 only, also on a homelab that opens away from home.** Without a sign-in nobody
 who opens it is identified, and only identified people get anything from
 outside. The command says so in `networkNotice`. To open the application away
-from home, create it with the sign-in.
+from home, create it with the sign-in. Another own application on this server
+counts as the home network here: unless its own firewall rules forbid it, it
+reaches the router and opens such an address like a device at home.
 
 TLS remains required. The container's HTTP port is never published on the host,
 including loopback.
@@ -83,6 +87,8 @@ without returning values. Create requires every declared secret; update can
 rotate declared secrets without changing the image. No secret values belong in
 the desired document or MCP arguments. The operation stores values in existing
 encrypted issued-secret custody, and MCP confines the file to its workspace.
+A document that spells out a supplied secret value of 8 or more characters in a plain
+environment value, a start command or a configuration file is refused.
 
 Runtime delivery uses a YAML-serialized Compose environment mapping in the
 owner-only 0600 recipe, with Compose dollar escaping. It uses no dotenv quoting:
@@ -565,8 +571,7 @@ the image declares must match one of the admitted paths.
 each, 32 KiB in the whole application), mounted read-only at an exact path. The
 review digest binds their content. A file never contains a secret: write
 `{{secret:VARIABLE}}` for a variable of the same service's `secretRefs`, and the
-node inserts the value from its custody when it writes the file. A document
-whose file contains a supplied secret value is refused. A file cannot sit on a
+node inserts the value from its custody when it writes the file. A file cannot sit on a
 volume's own path, below `/run`, `/proc`, `/sys` or `/dev`, or on the account,
 name-resolution and loader files of `/etc`. Every user of the container can
 read the file, because images run under their own user; on the node only the
@@ -605,15 +610,18 @@ its own sign-in there. A prefix covers itself and everything below it
 
 An exception means that everyone on the home network reaches these paths and
 only the application's own sign-in protects them. The review shows them for
-that reason.
+that reason. That includes the other own applications on this server: one without
+outbound Internet or an `egressAllowlist` shares its bridge with the router, so
+it can call an excepted path like a device at home. Except only paths where the
+application really asks for its own sign-in.
 
 **Outbound Internet.** `"outboundInternet": true` gives every service of the
 application ordinary public IPv4 destinations, with the prerequisites, the
 destination rules, the watcher, the boot-time restore and the refusals of
 [v2](#optional-outbound-internet-v2). `egressAllowlist` names up to 16 exact
 IPv4 targets with port and protocol, on the home network or beyond, with or
-without general outbound Internet. Omit both and the application stays on an
-internal bridge without any outbound connection, like v3.
+without general outbound Internet; `networkNotice` names each of them. Omit both
+and the application stays on an internal bridge without any outbound connection, like v3.
 
 A project with either grant runs on one managed bridge. Every service has its
 own fixed MAC address, and the rules name each of them:
@@ -957,7 +965,7 @@ a stable `reasonCode` (`invalid_request`, `decision_receipt_refused`,
 `installation_unavailable`, `name_collision`, `custody_unavailable`,
 `backup_coverage_missing`, `image_import_failed` (the image could not be
 fetched or loaded), `image_unsupported` (it keeps data the document does not
-name, or carries router labels), `operation_pending`, `action_refused` or an
+name, carries router labels, or declares a configuration above 4 MiB), `operation_pending`, `action_refused` or an
 `advanced_capability_*` denial) and the message in `reason`.
 
 ### Tag update

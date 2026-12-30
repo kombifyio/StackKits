@@ -338,6 +338,11 @@
       "pattern": "^[a-z0-9][a-z0-9._-]{7,99}$"
     },
     {
+      "name": "adoptionId",
+      "description": "Exact node adoption operation ID to release.",
+      "pattern": "^[a-z0-9][a-z0-9._-]{7,99}$"
+    },
+    {
       "name": "planHash",
       "description": "Exact receiving ResolvedPlan hash the destination admission named.",
       "pattern": "^sha256:[0-9a-f]{64}$"
@@ -2056,7 +2061,9 @@
         "--json",
         "--operation-id",
         "{operationId}",
-        "--owner-approve"
+        "--owner-approve",
+        "--adoption-id",
+        "{adoptionId}"
       ],
       "optionalArgs": [],
       "mutates": true,

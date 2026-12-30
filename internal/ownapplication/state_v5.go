@@ -3,6 +3,7 @@ package ownapplication
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -82,19 +83,40 @@ func admitAddresses(s State, next contract.Application) error {
 // shorter one would match ordinary words.
 const minSecretLiteral = 8
 
-// refuseSecretText refuses a start command or configuration file that spells
-// out a secret handed in beside the document. The document is stored, printed
-// and digested, so a secret belongs into it only as a reference.
+// refuseSecretText refuses a start command, configuration file or plain
+// environment value that spells out a secret handed in beside the document. The
+// document is stored, printed and digested, so a secret belongs into it only as
+// a reference.
 func refuseSecretText(a contract.Application, material map[string]string) error {
+	spelled := func(text string) bool {
+		for _, value := range material {
+			if len(value) >= minSecretLiteral && strings.Contains(text, value) {
+				return true
+			}
+		}
+		return false
+	}
+	environment := func(owner string, variables map[string]string) error {
+		for _, key := range slices.Sorted(maps.Keys(variables)) {
+			if spelled(variables[key]) {
+				return fmt.Errorf("the plain environment variable %s of %s contains the value of a secret; declare the variable in secretRefs, or choose another value for the secret", key, owner)
+			}
+		}
+		return nil
+	}
+	if err := environment("the application", a.Environment); err != nil {
+		return err
+	}
 	for _, s := range a.Services {
+		if err := environment("service "+s.Name, s.Environment); err != nil {
+			return err
+		}
 		texts := append(slices.Clone(s.Command), s.Entrypoint...)
 		for _, file := range s.ConfigFiles {
 			texts = append(texts, file.Content)
 		}
-		for _, value := range material {
-			if len(value) >= minSecretLiteral && slices.ContainsFunc(texts, func(text string) bool { return strings.Contains(text, value) }) {
-				return fmt.Errorf("a start command or configuration file of service %s contains a secret; refer to it as {{secret:<VARIABLE>}} in a file, or read its variable", s.Name)
-			}
+		if slices.ContainsFunc(texts, spelled) {
+			return fmt.Errorf("a start command or configuration file of service %s contains a secret; refer to it as {{secret:<VARIABLE>}} in a file, or read its variable", s.Name)
 		}
 	}
 	return nil

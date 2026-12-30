@@ -58,6 +58,8 @@ type NodeAppAccessRequest struct {
 	// Pocket ID subject, which is also their Nextcloud account.
 	Nextcloud    NextcloudAppPasswordHost
 	OwnerSubject string
+	// OpenCloud issues app tokens inside the container.
+	OpenCloud OpenCloudAppTokenHost
 	// IssueCoolifyKey issues inside the container: Coolify has no API for it.
 	IssueCoolifyKey func(ctx context.Context, name string, abilities []string) (string, error)
 }
@@ -96,6 +98,7 @@ func nodeAppIssuers() map[string]nodeAppIssuer {
 		"stackkits-gitea-runtime":               forge("gitea-token", GiteaOwnerLoginAction),
 		"stackkits-forgejo-runtime":             forge("forgejo-token", ForgejoOwnerLoginAction),
 		"stackkits-nextcloud-runtime":           {workloadRef: "files", slot: "nextcloud-app-password", works: nextcloudAccessWorks, issue: issueNextcloudAccess},
+		"stackkits-opencloud-runtime":           {workloadRef: "files", slot: "opencloud-app-token", works: opencloudAccessWorks, issue: issueOpenCloudAccess},
 		"stackkits-paperless-runtime":           {workloadRef: "documents", slot: "paperless-token", ownerAction: PaperlessOwnerLoginAction, works: paperlessAccessWorks, issue: issuePaperlessAccess, complete: sharePaperlessOwnerDocuments},
 		"stackkits-papra-runtime":               {workloadRef: "documents", slot: "papra-api-key", ownerAction: PapraOwnerBootstrapAction, works: papraAccessWorks, issue: issuePapraAccess},
 		"stackkits-jellyfin-runtime":            {workloadRef: "media", slot: "jellyfin-token", ownerAction: "jellyfin-owner-bootstrap", works: jellyfinAccessWorks, issue: issueJellyfinAccess},

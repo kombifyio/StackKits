@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,13 +61,18 @@ type OffsiteCopy struct {
 	// SnapshotAt is when the copied backup was taken, not when it arrived.
 	SnapshotAt time.Time
 	SnapshotID string
+	// Members names every snapshot of the copy as the store names it. Kopia
+	// gives a copied snapshot a new ID and drops its tags, so nothing else in the
+	// store says which ones belong together.
+	Members []string
 	// Bytes is the size of the data a restore of the newest copy returns.
 	Bytes int64
-	// Warning names a clean-up that did not run; the copy itself is complete.
-	Warning string
 	// StoreID is the name Kopia gave the repository when it was made. A store
 	// that was emptied and filled again has another one under the same address.
 	StoreID string
+	// outdated: the store also holds a newer snapshot of one of the volumes, so
+	// a clean-up could remove a part of this copy.
+	outdated bool
 }
 
 var (
@@ -138,18 +144,60 @@ identity="`+offsiteIdentity+`"
 	return err
 }
 
+// wholeBackup returns the snapshots of the newest finished run in runs, which
+// holds the operation tags of every one. It refuses a run that is no longer the
+// newest state of each of its volumes: only the newest snapshot of a volume is
+// copied, and one of a single application or of a run that did not finish is
+// part of no whole backup.
+func wholeBackup(snapshots []offsiteSnapshot, runs [][]string) ([]offsiteSnapshot, error) {
+	_, members := newestWholeRun(snapshots, runs)
+	if len(members) == 0 {
+		return nil, errors.New("this server has no finished backup to copy yet")
+	}
+	var backup []offsiteSnapshot
+	for _, member := range snapshots {
+		if !slices.Contains(members, member.ID) {
+			continue
+		}
+		if slices.ContainsFunc(snapshots, func(s offsiteSnapshot) bool { return s.Source == member.Source && s.StartTime.After(member.StartTime) }) {
+			return nil, errors.New("a part of this server was saved again after its last finished backup; the next finished backup is copied")
+		}
+		backup = append(backup, member)
+	}
+	return backup, nil
+}
+
 // CopyRepositoryOffsite brings the newest finished backup of the local
 // repository into the store. The backup is already consistent, so nothing is
-// stopped. The store has its own key and keeps its own number of copies.
-func CopyRepositoryOffsite(ctx context.Context, repository string, passphrase []byte, store OffsiteStore, image string, log io.Writer) (OffsiteCopy, error) {
+// stopped. The store has its own key and keeps its own number of copies, which
+// CleanUpOffsite applies. Nothing is removed from the store here.
+// finishedRuns returns the operation tags of every finished run of the home.
+func CopyRepositoryOffsite(ctx context.Context, repository string, passphrase []byte, store OffsiteStore, finishedRuns func() ([][]string, error), image string, log io.Writer) (OffsiteCopy, error) {
+	local, err := driveRepository(repository, passphrase, false, image, log)
+	if err != nil {
+		return OffsiteCopy{}, err
+	}
+	snapshots, err := local.list(ctx)
+	if err != nil {
+		return OffsiteCopy{}, fmt.Errorf("read the backup: %w", err)
+	}
+	// Read after the snapshots, so that a run that just finished is known.
+	runs, err := finishedRuns()
+	if err != nil {
+		return OffsiteCopy{}, fmt.Errorf("read the finished backups: %w", err)
+	}
+	backup, err := wholeBackup(snapshots, runs)
+	if err != nil {
+		return OffsiteCopy{}, err
+	}
 	mount, err := bindMount(repository, "/repository", true)
 	if err != nil {
 		return OffsiteCopy{}, err
 	}
 	kopia := kopiaRun{image: image, passphrase: passphrase, mounts: []string{mount}, log: log, online: true,
 		secrets: append([][]byte{store.Passphrase}, store.secrets()...)}
-	// Kopia reports a source it could not copy only in its log, so both lists
-	// are compared afterwards.
+	// Kopia reports a source it could not copy only in its log, so the store is
+	// searched for every part of the backup afterwards.
 	const script = `IFS= read -r OFFSITE_PASSWORD
 identity="` + offsiteIdentity + `"
 ` + offsiteConnect + `here() { kopia --config-file=` + keysFolder + `/here.config "$@"; }
@@ -157,11 +205,7 @@ here repository connect filesystem --path /repository --readonly --persist-crede
   --cache-directory /work/here-cache --content-cache-size-mb 200 --metadata-cache-size-mb 500 >&2
 offsite policy set --global $keep >&2
 offsite snapshot migrate --source-config=` + keysFolder + `/here.config --all --latest-only --no-policies --persist-credentials --no-use-keyring >&2
-clean=true
-offsite snapshot expire --all --delete >&2 && offsite maintenance run --full >&2 || clean=false
-here snapshot list --all --json
 offsite snapshot list --all --json
-echo "$clean"
 offsite repository status --json`
 	out, err := kopia.run(ctx, script, store.args(store.Prefix)...)
 	if err != nil {
@@ -170,13 +214,28 @@ offsite repository status --json`
 		}
 		return OffsiteCopy{}, err
 	}
-	return compareOffsite(out)
+	return compareOffsite(out, backup)
 }
 
 // StoreHomeRecord puts the settings and keys of this server next to the copy
-// they belong to, in the same repository of the store.
+// they belong to, in the same repository of the store. They name every snapshot
+// of the copy: the store keeps each volume for a time of its own, so a copy can
+// lose one of them.
 func StoreHomeRecord(ctx context.Context, store OffsiteStore, copied OffsiteCopy, record []byte, at time.Time, image string, log io.Writer) error {
-	return storeHomeRecord(ctx, store.recordWriter(image, log), copied, record, at)
+	return storeHomeRecord(ctx, store.recordWriter(image, log), copied, record, at, copied.Members...)
+}
+
+// CleanUpOffsite removes the copies the store no longer keeps and frees their
+// space. It comes after the home record of copied: each volume is cleaned up on
+// its own, so a new copy that lacks a part would cost an earlier whole one the
+// others.
+func CleanUpOffsite(ctx context.Context, store OffsiteStore, copied OffsiteCopy, image string, log io.Writer) error {
+	if copied.outdated {
+		return errors.New("a part of this server was saved again after the copied backup")
+	}
+	return store.connect(ctx, image, log, `attach connect >&2
+offsite snapshot expire --all --delete >&2
+offsite maintenance run --full >&2`)
 }
 
 type offsiteSnapshot struct {
@@ -198,23 +257,12 @@ type offsiteSnapshot struct {
 	} `json:"rootEntry"`
 }
 
-func compareOffsite(out []byte) (OffsiteCopy, error) {
+// compareOffsite describes the copy of backup, the snapshots of one finished run,
+// once each of them is in the store. Nothing else there counts.
+func compareOffsite(out []byte, backup []offsiteSnapshot) (OffsiteCopy, error) {
 	decoder := json.NewDecoder(bytes.NewReader(out))
-	newest := [2]map[string]offsiteSnapshot{{}, {}}
-	for i := range newest {
-		var snapshots []offsiteSnapshot
-		if err := decoder.Decode(&snapshots); err != nil {
-			return OffsiteCopy{}, errors.New("the list of copies could not be read")
-		}
-		for _, snapshot := range snapshots {
-			source := snapshot.Source.User + "@" + snapshot.Source.Host + ":" + snapshot.Source.Path
-			if snapshot.Incomplete == "" && snapshot.StartTime.After(newest[i][source].StartTime) {
-				newest[i][source] = snapshot
-			}
-		}
-	}
-	var clean bool
-	if err := decoder.Decode(&clean); err != nil {
+	var stored []offsiteSnapshot
+	if err := decoder.Decode(&stored); err != nil {
 		return OffsiteCopy{}, errors.New("the list of copies could not be read")
 	}
 	var store struct {
@@ -223,22 +271,23 @@ func compareOffsite(out []byte) (OffsiteCopy, error) {
 	if err := decoder.Decode(&store); err != nil || store.ID == "" {
 		return OffsiteCopy{}, errors.New("the repository in the store does not name itself")
 	}
-	if len(newest[0]) == 0 {
-		return OffsiteCopy{}, errors.New("this server has no finished backup to copy yet")
-	}
 	result := OffsiteCopy{StoreID: store.ID}
-	for source, here := range newest[0] {
-		there, copied := newest[1][source]
-		if !copied || !there.StartTime.Equal(here.StartTime) {
+	for _, here := range backup {
+		index := slices.IndexFunc(stored, func(s offsiteSnapshot) bool {
+			return s.Source == here.Source && s.StartTime.Equal(here.StartTime) && s.Incomplete == "" && s.RootEntry.Summary.Failed == 0
+		})
+		if index < 0 {
 			return OffsiteCopy{}, errors.New("a part of the backup did not arrive in the store")
 		}
+		there := stored[index]
+		result.outdated = result.outdated || slices.ContainsFunc(stored, func(s offsiteSnapshot) bool {
+			return s.Source == there.Source && s.StartTime.After(there.StartTime)
+		})
+		result.Members = append(result.Members, there.ID)
 		result.Bytes += there.RootEntry.Summary.Size
 		if there.StartTime.After(result.SnapshotAt) {
 			result.SnapshotAt, result.SnapshotID = there.StartTime.UTC(), there.ID
 		}
-	}
-	if !clean {
-		result.Warning = "older copies in the store were not cleaned up; the next run tries again"
 	}
 	return result, nil
 }

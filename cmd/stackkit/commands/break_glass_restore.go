@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,9 +154,9 @@ func suspendRestoredAccounts(ctx context.Context, root, pocketIDData string) err
 // requireFreshRecoveryVolume refuses a restore onto a volume that already
 // holds data or that a container mounts; an absent volume is fine.
 func requireFreshRecoveryVolume(ctx context.Context, volume identity.RecoverySetVolume) error {
-	info, err := docker.NewLocalClient().InspectVolume(ctx, volume.DockerVolume)
-	if err != nil {
-		return nil
+	info, exists, err := recoveryVolume(ctx, volume.DockerVolume)
+	if err != nil || !exists {
+		return err
 	}
 	if err := requireUnusedRecoveryVolume(ctx, info, volume.DockerVolume); err != nil {
 		return err
@@ -168,6 +169,24 @@ func requireFreshRecoveryVolume(ctx context.Context, volume identity.RecoverySet
 		return fmt.Errorf("the volume %s already holds data; remove it (docker volume rm %s) and retry", volume.DockerVolume, volume.DockerVolume)
 	}
 	return nil
+}
+
+// recoveryVolume reads a volume and says whether it exists. A failed inspection
+// alone does not mean that it is absent: Docker may be busy, and creating a volume
+// that exists answers with the one a running home may use.
+func recoveryVolume(ctx context.Context, name string) (docker.VolumeInfo, bool, error) {
+	info, inspectErr := docker.NewLocalClient().InspectVolume(ctx, name)
+	if inspectErr == nil {
+		return info, true, nil
+	}
+	names, err := recoveryDocker(ctx, "volume", "ls", "-q")
+	if err == nil && slices.Contains(strings.Fields(string(names)), name) {
+		err = inspectErr
+	}
+	if err != nil {
+		return docker.VolumeInfo{}, false, fmt.Errorf("docker does not say what the volume %s holds; run the command again: %w", name, err)
+	}
+	return docker.VolumeInfo{}, false, nil
 }
 
 // requireUnusedRecoveryVolume accepts a local volume that no container mounts.
