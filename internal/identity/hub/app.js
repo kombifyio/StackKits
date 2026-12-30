@@ -230,6 +230,15 @@ async function enroll(name) {
   const nonce = await sha256('stackkit-device-enrollment/v1\0' + await thumbprint(await deviceKey()) + '\0' + jti);
   await signIn({ action: 'enroll', name, jti }, nonce);
 }
+// The page that saves a person's first passkey leads here with #connect, so
+// setting up a phone is one flow: this browser enrolls under its suggested name
+// without a form. The passkey sign-in still decides, and a browser that is
+// connected or already waits only shows its state.
+async function connectNow() {
+  history.replaceState(null, '', '/device/');
+  if (await stored('credential') || await stored('pending')) return render();
+  return enroll($('#name').value);
+}
 // At home the Hub reaches the Authority's LAN enrollment listener directly;
 // only that listener decides home. Anywhere else (or when the listener
 // refuses), the same sign-in is submitted away. From another network that
@@ -2310,6 +2319,7 @@ async function start() {
   if (location.pathname === '/device/callback') await finishSignIn();
   if (location.pathname === '/device/kombify/callback') return finishKombifySignIn();
   if (location.hash.startsWith('#home=')) return finishAtHome(location.hash.slice('#home='.length));
+  if (location.hash === '#connect') return connectNow();
   if (location.pathname === '/device/launch') {
     const params = new URLSearchParams(location.search);
     return launchInto(params.get('target') || '', params.get('state') || '', location.hash);

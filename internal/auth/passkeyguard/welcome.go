@@ -71,6 +71,10 @@ type welcomeData struct {
 // Step is the progress line of step n.
 func (d welcomeData) Step(n string) string { return strings.Replace(d.Text.Step, "{n}", n, 1) }
 
+// Connect is the Hub, asked to connect this browser at once: the person came to
+// set up this device, so the Hub starts the passkey sign-in without a form.
+func (d welcomeData) Connect() string { return d.Hub + "#connect" }
+
 // Account is PocketID's own account page, the way left when ours fails.
 func (d welcomeData) Account() string { return pocketid.AccountPath }
 
@@ -79,7 +83,7 @@ type welcomeText struct {
 	OneTitle, OneText, OneButton               string
 	TwoTitle, TwoText, TwoButton               string
 	Waiting, Cancelled, Retry                  string
-	ThreeTitle, ThreeText, Apps                string
+	ThreeTitle, ThreeText, Connect, Apps       string
 	AlreadyTitle, AlreadyText                  string
 	UsedTitle, UsedText, UsedApps              string
 	UnsupportedTitle, UnsupportedText          string
@@ -95,7 +99,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "This is your phone", OneText: "You were invited to sign in at home. Use the phone you carry with you. The link works only once.", OneButton: "Yes, continue",
 		TwoTitle: "Save your passkey", TwoText: "Your phone will ask for your face, fingerprint or device code. That becomes your key for signing in at home. There is no password to remember.", TwoButton: "Save passkey",
 		Waiting: "Waiting for your phone…", Cancelled: "Nothing was saved. Try again when you are ready.", Retry: "Try again",
-		ThreeTitle: "Open your apps", ThreeText: "Your passkey is saved. Next time, sign in with your face, fingerprint or device code.", Apps: "Open your apps",
+		ThreeTitle: "Connect this phone", ThreeText: "Your passkey is saved. Confirm it once more and this phone belongs to your home. Then your apps open.", Connect: "Connect this phone", Apps: "Open your apps",
 		AlreadyTitle: "You already have a passkey", AlreadyText: "Your sign-in is ready. Open your apps and sign in with your face, fingerprint or device code.",
 		UsedTitle: "This link no longer works", UsedText: "A link works once and only for a while. Ask the person who invited you for a new link.", UsedApps: "Already saved your passkey? Open your apps",
 		UnsupportedTitle: "This browser cannot save a passkey", UnsupportedText: "Open this link in your phone’s own browser, for example Safari or Chrome. Your link has not been used.",
@@ -110,7 +114,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "Das ist dein Handy", OneText: "Du wurdest zur Anmeldung zu Hause eingeladen. Mach das auf dem Handy, das du bei dir hast. Der Link funktioniert nur einmal.", OneButton: "Ja, weiter",
 		TwoTitle: "Passkey speichern", TwoText: "Dein Handy fragt nach Gesicht, Fingerabdruck oder Gerätecode. Das ist ab jetzt dein Schlüssel für die Anmeldung zu Hause. Du musst dir kein Passwort merken.", TwoButton: "Passkey speichern",
 		Waiting: "Warte auf dein Handy …", Cancelled: "Nichts wurde gespeichert. Versuch es noch einmal, wenn du bereit bist.", Retry: "Noch einmal versuchen",
-		ThreeTitle: "Öffne deine Apps", ThreeText: "Dein Passkey ist gespeichert. Beim nächsten Mal meldest du dich mit Gesicht, Fingerabdruck oder Gerätecode an.", Apps: "Apps öffnen",
+		ThreeTitle: "Verbinde dieses Handy", ThreeText: "Dein Passkey ist gespeichert. Bestätige ihn noch einmal, dann gehört dieses Handy zu deinem Zuhause. Danach öffnen sich deine Apps.", Connect: "Handy verbinden", Apps: "Apps öffnen",
 		AlreadyTitle: "Du hast schon einen Passkey", AlreadyText: "Deine Anmeldung ist fertig. Öffne deine Apps und melde dich mit Gesicht, Fingerabdruck oder Gerätecode an.",
 		UsedTitle: "Dieser Link funktioniert nicht mehr", UsedText: "Ein Link funktioniert nur einmal und nur für kurze Zeit. Bitte die Person, die dich eingeladen hat, um einen neuen Link.", UsedApps: "Passkey schon gespeichert? Apps öffnen",
 		UnsupportedTitle: "Dieser Browser kann keinen Passkey speichern", UnsupportedText: "Öffne den Link im eigenen Browser deines Handys, zum Beispiel Safari oder Chrome. Dein Link wurde noch nicht verbraucht.",
@@ -125,7 +129,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "C’est votre téléphone", OneText: "Vous avez été invité à vous connecter à la maison. Faites-le sur le téléphone que vous gardez avec vous. Le lien ne fonctionne qu’une fois.", OneButton: "Oui, continuer",
 		TwoTitle: "Enregistrez votre clé d’accès", TwoText: "Votre téléphone va demander votre visage, votre empreinte ou le code de l’appareil. Ce sera votre clé pour vous connecter à la maison. Aucun mot de passe à retenir.", TwoButton: "Enregistrer la clé d’accès",
 		Waiting: "En attente de votre téléphone…", Cancelled: "Rien n’a été enregistré. Réessayez quand vous êtes prêt.", Retry: "Réessayer",
-		ThreeTitle: "Ouvrez vos applications", ThreeText: "Votre clé d’accès est enregistrée. La prochaine fois, connectez-vous avec votre visage, votre empreinte ou le code de l’appareil.", Apps: "Ouvrir mes applications",
+		ThreeTitle: "Connectez ce téléphone", ThreeText: "Votre clé d’accès est enregistrée. Confirmez-la encore une fois et ce téléphone fera partie de votre maison. Vos applications s’ouvrent ensuite.", Connect: "Connecter ce téléphone", Apps: "Ouvrir mes applications",
 		AlreadyTitle: "Vous avez déjà une clé d’accès", AlreadyText: "Votre connexion est prête. Ouvrez vos applications et connectez-vous avec votre visage, votre empreinte ou le code de l’appareil.",
 		UsedTitle: "Ce lien ne fonctionne plus", UsedText: "Un lien ne fonctionne qu’une fois et pendant un temps limité. Demandez un nouveau lien à la personne qui vous a invité.", UsedApps: "Clé d’accès déjà enregistrée ? Ouvrez vos applications",
 		UnsupportedTitle: "Ce navigateur ne peut pas enregistrer de clé d’accès", UnsupportedText: "Ouvrez ce lien dans le navigateur de votre téléphone, par exemple Safari ou Chrome. Votre lien n’a pas encore été utilisé.",
@@ -140,7 +144,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "Este es tu móvil", OneText: "Te han invitado a iniciar sesión en casa. Hazlo en el móvil que llevas contigo. El enlace solo funciona una vez.", OneButton: "Sí, continuar",
 		TwoTitle: "Guarda tu clave de acceso", TwoText: "Tu móvil te pedirá tu cara, tu huella o el código del dispositivo. Esa será tu llave para entrar en casa. No hay contraseña que recordar.", TwoButton: "Guardar clave de acceso",
 		Waiting: "Esperando a tu móvil…", Cancelled: "No se ha guardado nada. Inténtalo de nuevo cuando quieras.", Retry: "Intentar de nuevo",
-		ThreeTitle: "Abre tus aplicaciones", ThreeText: "Tu clave de acceso está guardada. La próxima vez inicia sesión con tu cara, tu huella o el código del dispositivo.", Apps: "Abrir mis aplicaciones",
+		ThreeTitle: "Conecta este móvil", ThreeText: "Tu clave de acceso está guardada. Confírmala una vez más y este móvil formará parte de tu casa. Después se abren tus aplicaciones.", Connect: "Conectar este móvil", Apps: "Abrir mis aplicaciones",
 		AlreadyTitle: "Ya tienes una clave de acceso", AlreadyText: "Tu inicio de sesión está listo. Abre tus aplicaciones e inicia sesión con tu cara, tu huella o el código del dispositivo.",
 		UsedTitle: "Este enlace ya no funciona", UsedText: "Un enlace solo funciona una vez y durante un tiempo. Pide un enlace nuevo a la persona que te invitó.", UsedApps: "¿Ya guardaste tu clave? Abre tus aplicaciones",
 		UnsupportedTitle: "Este navegador no puede guardar una clave de acceso", UnsupportedText: "Abre este enlace en el navegador de tu móvil, por ejemplo Safari o Chrome. Tu enlace aún no se ha usado.",
@@ -155,7 +159,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "هذا هاتفك", OneText: "تمت دعوتك لتسجيل الدخول في المنزل. نفّذ ذلك على الهاتف الذي تحمله معك، فالرابط يعمل مرة واحدة فقط.", OneButton: "نعم، تابع",
 		TwoTitle: "احفظ مفتاح المرور", TwoText: "سيطلب هاتفك وجهك أو بصمتك أو رمز الجهاز. سيصبح هذا مفتاحك لتسجيل الدخول في المنزل، ولا توجد كلمة مرور لتتذكرها.", TwoButton: "حفظ مفتاح المرور",
 		Waiting: "بانتظار هاتفك…", Cancelled: "لم يُحفظ أي شيء. حاول مرة أخرى عندما تكون جاهزًا.", Retry: "حاول مرة أخرى",
-		ThreeTitle: "افتح تطبيقاتك", ThreeText: "تم حفظ مفتاح المرور. في المرة القادمة سجّل الدخول بوجهك أو بصمتك أو رمز الجهاز.", Apps: "فتح تطبيقاتي",
+		ThreeTitle: "اربط هذا الهاتف", ThreeText: "تم حفظ مفتاح المرور. أكّده مرة أخرى ليصبح هذا الهاتف جزءًا من منزلك، ثم تُفتح تطبيقاتك.", Connect: "ربط هذا الهاتف", Apps: "فتح تطبيقاتي",
 		AlreadyTitle: "لديك مفتاح مرور بالفعل", AlreadyText: "تسجيل الدخول جاهز. افتح تطبيقاتك وسجّل الدخول بوجهك أو بصمتك أو رمز الجهاز.",
 		UsedTitle: "لم يعد هذا الرابط يعمل", UsedText: "يعمل الرابط مرة واحدة ولمدة محدودة. اطلب رابطًا جديدًا من الشخص الذي دعاك.", UsedApps: "حفظت مفتاح المرور من قبل؟ افتح تطبيقاتك",
 		UnsupportedTitle: "لا يستطيع هذا المتصفح حفظ مفتاح مرور", UnsupportedText: "افتح هذا الرابط في متصفح هاتفك، مثل Safari أو Chrome. لم يُستخدم رابطك بعد.",
@@ -170,7 +174,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "यह आपका फ़ोन है", OneText: "आपको घर पर साइन-इन करने के लिए बुलाया गया है। इसे उसी फ़ोन पर करें जो आपके पास रहता है। यह लिंक केवल एक बार काम करता है।", OneButton: "हाँ, आगे बढ़ें",
 		TwoTitle: "अपनी पासकी सेव करें", TwoText: "आपका फ़ोन आपका चेहरा, फ़िंगरप्रिंट या डिवाइस कोड माँगेगा। वही घर पर साइन-इन करने की आपकी चाबी बनेगी। कोई पासवर्ड याद नहीं रखना।", TwoButton: "पासकी सेव करें",
 		Waiting: "आपके फ़ोन का इंतज़ार…", Cancelled: "कुछ भी सेव नहीं हुआ। जब तैयार हों तो फिर कोशिश करें।", Retry: "फिर कोशिश करें",
-		ThreeTitle: "अपने ऐप खोलें", ThreeText: "आपकी पासकी सेव हो गई है। अगली बार अपने चेहरे, फ़िंगरप्रिंट या डिवाइस कोड से साइन-इन करें।", Apps: "मेरे ऐप खोलें",
+		ThreeTitle: "यह फ़ोन कनेक्ट करें", ThreeText: "आपकी पासकी सेव हो गई है। इसकी एक बार और पुष्टि करें, फिर यह फ़ोन आपके घर से जुड़ जाएगा। इसके बाद आपके ऐप खुलेंगे।", Connect: "यह फ़ोन कनेक्ट करें", Apps: "मेरे ऐप खोलें",
 		AlreadyTitle: "आपके पास पहले से पासकी है", AlreadyText: "आपका साइन-इन तैयार है। अपने ऐप खोलें और चेहरे, फ़िंगरप्रिंट या डिवाइस कोड से साइन-इन करें।",
 		UsedTitle: "यह लिंक अब काम नहीं करता", UsedText: "लिंक केवल एक बार और सीमित समय के लिए काम करता है। जिसने आपको बुलाया है उनसे नया लिंक माँगें।", UsedApps: "पासकी पहले ही सेव कर ली? अपने ऐप खोलें",
 		UnsupportedTitle: "यह ब्राउज़र पासकी सेव नहीं कर सकता", UnsupportedText: "इस लिंक को अपने फ़ोन के ब्राउज़र में खोलें, जैसे Safari या Chrome। आपका लिंक अभी इस्तेमाल नहीं हुआ है।",
@@ -185,7 +189,7 @@ var welcomeTexts = map[string]welcomeText{
 		OneTitle: "这是你的手机", OneText: "有人邀请你在家中登录。请在你随身携带的手机上操作，链接只能使用一次。", OneButton: "是的，继续",
 		TwoTitle: "保存通行密钥", TwoText: "手机会要求验证面容、指纹或设备密码。以后它就是你在家登录的钥匙，无需记任何密码。", TwoButton: "保存通行密钥",
 		Waiting: "正在等待你的手机…", Cancelled: "尚未保存任何内容。准备好后请重试。", Retry: "重试",
-		ThreeTitle: "打开你的应用", ThreeText: "通行密钥已保存。下次用面容、指纹或设备密码登录即可。", Apps: "打开我的应用",
+		ThreeTitle: "连接这部手机", ThreeText: "通行密钥已保存。再确认一次，这部手机就属于你的家了，随后会打开你的应用。", Connect: "连接这部手机", Apps: "打开我的应用",
 		AlreadyTitle: "你已经有通行密钥", AlreadyText: "登录已就绪。打开你的应用，用面容、指纹或设备密码登录。",
 		UsedTitle: "此链接已失效", UsedText: "链接只能使用一次，且有时间限制。请向邀请你的人索要新链接。", UsedApps: "已经保存过通行密钥？打开你的应用",
 		UnsupportedTitle: "此浏览器无法保存通行密钥", UnsupportedText: "请在手机自带的浏览器（例如 Safari 或 Chrome）中打开此链接。链接尚未使用。",
@@ -258,14 +262,14 @@ input{width:100%;margin-bottom:1rem;padding:.6rem;font:inherit;font-size:.85rem;
 {{template "apps"}}
 <h1 tabindex="-1">{{.Text.ThreeTitle}}</h1>
 <p>{{.Text.ThreeText}}</p>
-<a class="button" href="{{.Hub}}">{{.Text.Apps}}</a>
+<a class="button" href="{{.Connect}}">{{.Text.Connect}}</a>
 </section>
 
 <section data-state="already" hidden>
 {{template "apps"}}
 <h1 tabindex="-1">{{.Text.AlreadyTitle}}</h1>
 <p>{{.Text.AlreadyText}}</p>
-<a class="button" href="{{.Hub}}">{{.Text.Apps}}</a>
+<a class="button" href="{{.Connect}}">{{.Text.Apps}}</a>
 </section>
 
 <section data-state="used" hidden>
