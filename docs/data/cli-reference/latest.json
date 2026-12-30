@@ -14154,7 +14154,8 @@
         "stackkit setup home-graph",
         "stackkit setup home-graph-adopt",
         "stackkit setup identity",
-        "stackkit setup smart-home-integrations"
+        "stackkit setup smart-home-integrations",
+        "stackkit setup tailor"
       ]
     },
     {
@@ -14602,6 +14603,48 @@
           "type": "string",
           "default": "smart-home",
           "description": "Exact local workload; only smart-home is admitted",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit setup tailor",
+      "name": "tailor",
+      "parent": "stackkit setup",
+      "aliases": [],
+      "group": "start",
+      "usage": "stackkit setup tailor <workload> [flags]",
+      "short": "Set an applied application up for this household",
+      "description": "Set what an application needs to fit this household, from what the applied\nplan already says: the name of the homelab, its language and country, and the\nfolders that exist. Every apply does this by itself for an application at the\nbootstrap level tailored; run it here to see it first, or to fill in an\napplication somebody already set up by hand.\n\nOnly a setting that still has the application's own default, or the value set\nhere before, is changed. What a person changed in the application stays, and a\nlibrary they removed is not added again. The result names the settings and what\nbecame of them, never their values.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit setup tailor media --dry-run",
+          "description": "Show what would be set in Media; changes nothing"
+        },
+        {
+          "command": "stackkit setup tailor media --owner-approve",
+          "description": "Set it"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "type": "bool",
+          "description": "Show what would be set and change nothing",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the receipt as JSON; it names settings, never values",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve setting it in the application",
           "required": false
         }
       ],

@@ -183,7 +183,7 @@ func bootstrapRecordFromOutcomes(ledger applyledger.Ledger, report *lifecycleTie
 			WorkloadRef: outcome.WorkloadRef, TargetRef: outcome.TargetRef, ActionRef: outcome.ActionRef,
 			Category: outcome.Category, BootstrapLevel: outcome.BootstrapLevel,
 			Status: outcome.Status, Exposure: exposure, Isolated: outcome.Isolated,
-			ManualRecovery: outcome.ManualRecovery, Detail: outcome.Detail,
+			ManualRecovery: outcome.ManualRecovery, Detail: outcome.Detail, Settings: outcome.Settings,
 		})
 	}
 	return record
@@ -210,10 +210,23 @@ func bootstrapRecordOutcomes(record applicationlifecycle.BootstrapRecord) []auto
 		outcomes = append(outcomes, automaticOwnerSetupOutcome{
 			Scope: "target", WorkloadRef: target.WorkloadRef, TargetRef: target.TargetRef, ActionRef: target.ActionRef,
 			Category: target.Category, BootstrapLevel: target.BootstrapLevel, Status: status,
-			Detail: target.Detail, Isolated: target.Isolated, ManualRecovery: target.ManualRecovery,
+			Detail: target.Detail, Isolated: target.Isolated, ManualRecovery: target.ManualRecovery, Settings: target.Settings,
 		})
 	}
 	return outcomes
+}
+
+// recordedLifecycleReport is the account of an application setup another release
+// ran for the current Apply. A record this release cannot read has none.
+func recordedLifecycleReport(workspace string) *lifecycleTiersReport {
+	ledger := latestApplyLedger(workspace)
+	record, found, err := (applicationlifecycle.Store{Workspace: workspace}).LoadBootstrapRecord()
+	if ledger == nil || !found || err != nil || !bootstrapRecordMatches(record, *ledger) {
+		return nil
+	}
+	report := buildLifecycleTiersReportWithAuthority(workspace, bootstrapRecordOutcomes(record), nil, nil)
+	report.BootstrapLevel, report.BootstrapLevelSource = record.BootstrapLevel, record.BootstrapLevelSource
+	return report.withoutDetails()
 }
 
 func bootstrapRetryScope(ledger applyledger.Ledger, record applicationlifecycle.BootstrapRecord, found bool) (bool, map[string]bool) {

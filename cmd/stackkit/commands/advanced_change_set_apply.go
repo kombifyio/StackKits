@@ -83,7 +83,7 @@ func runAdvancedChangeSetApply(cmd *cobra.Command, _ []string) error {
 		// A workload the change set added ends with its owner set up and
 		// its data volume in the local backup, as a Standard install does.
 		wd := getWorkDir()
-		_, err = followConvergedApply(cmd.Context(), wd)
+		result.Lifecycle, err = followConvergedApply(cmd.Context(), wd)
 	}
 	if advancedChangeSetApplyJSON {
 		status := "success"

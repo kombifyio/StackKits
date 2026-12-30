@@ -45,6 +45,9 @@ type backupBaselineResult struct {
 	APIVersion string `json:"apiVersion"`
 	Repository string `json:"repository"`
 	Schedule   string `json:"schedule"`
+	// Lifecycle is the account of the application setup this command finished
+	// after an upgrade. It is absent when that was not left to do.
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
 }
 
 func (r backupBaselineResult) changed() bool {
@@ -234,16 +237,19 @@ func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace stri
 // lets the target release set the applications up and names the steps that
 // update the command and start the backup. A change taken back needs the same,
 // because its rollback applied anew.
-func followUpgrade(ctx context.Context, workspace, release string) {
+//
+// It returns the account of the application setup for data.lifecycle.
+func followUpgrade(ctx context.Context, workspace, release string) *lifecycleTiersReport {
 	record, found, err := lifecyclemutation.CompletedUpgrade(workspace)
 	if runningRelease(release) || found && runningRelease(record.Target.Version) {
-		if _, err := followConvergedApply(ctx, workspace); err != nil {
+		lifecycle, err := followConvergedApply(ctx, workspace)
+		if err != nil {
 			printWarning("Upgrade post-apply outcome could not be completed: %v", err)
 		}
-		return
+		return lifecycle
 	}
 	if err == nil && !found {
-		return // taken back; the previous release's command follows it up
+		return nil // taken back; the previous release's command follows it up
 	}
 	pending := latestApplyLedger(workspace)
 	if err == nil {
@@ -261,18 +267,21 @@ func followUpgrade(ctx context.Context, workspace, release string) {
 			err = errors.Join(err, publishErr)
 		}
 		printWarning("the update is complete, but not every application could be set up: %v; update this server's stackkit command and run `stackkit retry-appsetup --all`", err)
+		return nil
 	}
+	return recordedLifecycleReport(workspace)
 }
 
 // followRecoveredUpgrade does the same for an operation that a recovery finished
 // or whose rollback applied the previous release anew.
-func followRecoveredUpgrade(ctx context.Context, workspace string, recovery publicUpgradeTransaction) {
+func followRecoveredUpgrade(ctx context.Context, workspace string, recovery publicUpgradeTransaction) *lifecycleTiersReport {
 	switch {
 	case recovery.Rollback.Status == publicUpgradeRollbackRestored:
-		followUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
+		return followUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
 	case recovery.Status == "succeeded":
-		followUpgrade(ctx, workspace, recovery.Target.ReleaseVersion)
+		return followUpgrade(ctx, workspace, recovery.Target.ReleaseVersion)
 	}
+	return nil
 }
 
 // setUpApplicationsAs runs the application setup of the installed target release.
@@ -363,7 +372,8 @@ func runBackupEnsure(cmd *cobra.Command) error {
 	if result.Repository == backupBaselineCarriedForward {
 		// Nothing followed up the last Apply: a command of the previous release
 		// ran the upgrade. Its person or the Guard runs this one next.
-		if _, setupErr := followConvergedApply(cmd.Context(), getWorkDir()); setupErr != nil {
+		var setupErr error
+		if result.Lifecycle, setupErr = followConvergedApply(cmd.Context(), getWorkDir()); setupErr != nil {
 			return errors.Join(err, setupErr)
 		}
 	}

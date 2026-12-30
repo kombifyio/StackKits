@@ -79,6 +79,15 @@ type releaseCommandResult struct {
 	Policy        *publicUpgradePolicy         `json:"upgradePolicy,omitempty"`
 	DryRun        bool                         `json:"dryRun"`
 	ApplyInvoked  bool                         `json:"applyInvoked"`
+	// Lifecycle is the account of the application setup after the upgrade.
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
+}
+
+// publicUpgradeRecoveryResult is the recovered transaction and the account of
+// the application setup that followed it.
+type publicUpgradeRecoveryResult struct {
+	publicUpgradeTransaction
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
 }
 
 // publicUpgradePolicy is the admitted CUE-owned upgradePolicy of the
@@ -234,14 +243,15 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		if errors.As(recoverErr, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
 			return machineAwareCommandError(cmd, recoverErr)
 		}
+		var lifecycle *lifecycleTiersReport
 		if recoverErr == nil {
-			followRecoveredUpgrade(ctx, workspace, recovery)
+			lifecycle = followRecoveredUpgrade(ctx, workspace, recovery)
 		}
 		if publicUpgradeJSON {
 			if writeErr := writeCommandResultStatus(
 				cmd, cmd.CommandPath(),
 				map[bool]string{true: "success", false: "failed"}[recoverErr == nil],
-				recovery,
+				publicUpgradeRecoveryResult{publicUpgradeTransaction: recovery, Lifecycle: lifecycle},
 			); writeErr != nil {
 				return errors.Join(recoverErr, writeErr)
 			}
@@ -299,7 +309,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			return failPublicUpgrade(cmd, result, resumeErr)
 		}
 		if done {
-			followUpgrade(ctx, workspace, result.Version)
+			result.Lifecycle = followUpgrade(ctx, workspace, result.Version)
 			return reportPublicUpgrade(cmd, result, policy)
 		}
 	}
@@ -575,7 +585,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			reportBackupBaseline(backupBaselineResult{}, closeErr)
 		} else {
 			reportUpgradeStep("Setting up the upgraded applications and local backup.")
-			followUpgrade(ctx, workspace, receipt.Version)
+			result.Lifecycle = followUpgrade(ctx, workspace, receipt.Version)
 		}
 	}
 	return reportPublicUpgrade(cmd, result, policy)

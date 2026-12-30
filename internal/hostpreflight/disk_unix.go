@@ -17,3 +17,13 @@ func FreeBytes(path string) (uint64, bool) {
 	}
 	return stat.Bavail * uint64(stat.Bsize), true // #nosec G115 -- stat.Bsize > 0 is checked above
 }
+
+// FreeFiles returns how many more files (inodes) fit at path. It reports
+// nothing for a file system that makes inodes as it needs them.
+func FreeFiles(path string) (uint64, bool) {
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(path, &stat); err != nil || stat.Files == 0 {
+		return 0, false
+	}
+	return stat.Ffree, true
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stackkits.dev/schemas/stackkit-lifecycle-tiers-v1.schema.json",
+  "title": "StackKit lifecycle tiers v1",
+  "description": "The two-tier account of an Apply (ADR-0055) under `data.lifecycle`: the mandatory rollout and the application setup after it. `stackkit apply` reports it, and so does every command whose Apply is followed by the setup: `advanced change-set apply`, `drift reconcile`, `use-cases upgrade`, `upgrade` and `backup ensure`. It carries no value, account or address. Only `stackkit apply` adds `detail`, the words of an application or the host; elsewhere they stay on the server, where `stackkit status` shows them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "bootstrapLevel", "tier1", "tier2"],
+  "properties": {
+    "schemaVersion": { "const": "stackkit.lifecycle-tiers/v1" },
+    "bootstrapLevel": { "enum": ["clean", "identity", "tailored", "unresolved"] },
+    "bootstrapLevelSource": { "type": "string" },
+    "tier1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": { "status": { "type": "string" } }
+    },
+    "tier2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "applications"],
+      "properties": {
+        "status": { "type": "string" },
+        "global": { "type": "array", "items": { "$ref": "#/$defs/global" } },
+        "applications": { "type": "array", "items": { "$ref": "#/$defs/application" } },
+        "personalization": { "type": "array", "items": { "$ref": "#/$defs/personalization" } }
+      }
+    }
+  },
+  "$defs": {
+    "global": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "status"],
+      "properties": {
+        "scope": { "type": "string" },
+        "actionRef": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string" },
+        "manualRecovery": { "type": "boolean" },
+        "detail": { "type": "string" },
+        "retryAction": { "type": "string" }
+      }
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["application", "status", "exposure"],
+      "properties": {
+        "application": { "type": "string" },
+        "personalization": { "type": "string" },
+        "bootstrapLevel": { "type": "string" },
+        "status": { "type": "string" },
+        "exposure": { "type": "string" },
+        "isolated": { "type": "boolean" },
+        "manualRecovery": { "type": "boolean" },
+        "detail": { "type": "string" },
+        "retryAction": { "type": "string" }
+      }
+    },
+    "personalization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "status"],
+      "properties": {
+        "target": { "type": "string" },
+        "workloadRef": { "type": "string" },
+        "bootstrapLevel": { "type": "string" },
+        "status": {
+          "description": "passed, skipped, personalization_degraded or recovery-required.",
+          "type": "string"
+        },
+        "detail": { "type": "string" },
+        "retryAction": { "type": "string" },
+        "settings": {
+          "description": "Receipt of an application set up for its household.",
+          "type": "array",
+          "items": { "$ref": "stackkit-setup-tailoring-v1.schema.json#/$defs/setting" }
+        }
+      }
+    }
+  }
+}

@@ -40,6 +40,9 @@ type advancedMutationResult struct {
 	// coordinated rollback a failed change set ran for a Terramate-target
 	// checkpoint.
 	RollbackResult *advancedrollback.Report `json:"rollbackResult,omitempty"`
+	// Lifecycle is the stackkit.lifecycle-tiers/v1 account of the application
+	// setup that followed the converged Apply. It is absent when none ran.
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
 	// ReleaseAuthority names the release authority that executed the
 	// target: the running executable or the workspace release cache.
 	ReleaseAuthority *releaseAuthorityRecord `json:"releaseAuthority,omitempty"`

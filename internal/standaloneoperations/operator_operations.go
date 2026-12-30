@@ -609,6 +609,24 @@ var operatorOperations = []Contract{
 		},
 	},
 
+	// What the tailored level sets in an application, from facts the applied
+	// plan already holds. The receipt names settings, never values.
+	{
+		ID: "stackkit.setup.tailor", ToolName: "stackkit_setup_tailor", Title: "Set an application up for the household",
+		Description: "Use after stackkit_setup_tailor_preview, when the owner wants it. Sets the application's name, language, country and libraries from the applied plan; a value a person changed stays.",
+		Command:     []string{"setup", "tailor", "--json", "--owner-approve"}, Mutation: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{positionalArg("workload_ref", "applied workload at the bootstrap level tailored, such as media")},
+	},
+	{
+		ID: "stackkit.setup.tailor.preview", ToolName: "stackkit_setup_tailor_preview", Title: "Preview the household setup",
+		Description: "Use to see what an application would be set to for this household, and which settings a person already chose. Reads the application only; changes nothing.",
+		Command:     []string{"setup", "tailor", "--json"}, Idempotent: true,
+		Arguments: []Argument{
+			positionalArg("workload_ref", "applied workload, such as media"),
+			requiredFlagArg("dry_run", ArgumentBoolean, "--dry-run", "must be true; without it the command refuses"),
+		},
+	},
+
 	// Household users in local PocketID. Setup and activation URLs never cross MCP.
 	{ID: "stackkit.user.list", ToolName: "stackkit_user_list", Title: "List users", Description: "Use before adding or removing a household member. Lists household users in local PocketID; reads only.", Command: []string{"user", "list", "--json"}, Idempotent: true},
 	{ID: "stackkit.user.owner.status", ToolName: "stackkit_user_owner_status", Title: "Owner activation status", Description: "Use when the owner cannot sign in. Reads the owner passkey activation status without its activation link; changes nothing.", Command: []string{"user", "owner", "status", "--json"}, Idempotent: true},

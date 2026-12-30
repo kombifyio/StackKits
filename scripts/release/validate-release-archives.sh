@@ -182,6 +182,8 @@ check_archive_contents() {
     schemas/stackkit-advanced-change-set-v2.schema.json \
     schemas/stackkit-advanced-change-set-create-result-v2.schema.json \
     schemas/stackkit-advanced-mutation-v1.schema.json \
+    schemas/stackkit-lifecycle-tiers-v1.schema.json \
+    schemas/stackkit-setup-tailoring-v1.schema.json \
     schemas/stackkit-change-set-result-v1.schema.json \
     schemas/stackkit-drift-report-v1.schema.json \
     schemas/stackkit-restore-drill-report-v1.schema.json \

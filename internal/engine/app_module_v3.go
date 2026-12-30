@@ -174,12 +174,13 @@ const (
 
 // AppModuleV3Lifecycle is the three-tier lifecycle.
 type AppModuleV3Lifecycle struct {
-	MinFunctionalLevel         string   `json:"minFunctionalLevel,omitempty"`
-	RequiredSafetyInit         []string `json:"requiredSafetyInit"`
-	OptionalAppsetupRef        string   `json:"optionalAppsetupRef,omitempty"`
-	OptionalPersonalizationRef string   `json:"optionalPersonalizationRef,omitempty"`
-	SetupMode                  string   `json:"setupMode,omitempty"`
-	SetupActionRefs            []string `json:"setupActionRefs,omitempty"`
+	MinFunctionalLevel         string                `json:"minFunctionalLevel,omitempty"`
+	RequiredSafetyInit         []string              `json:"requiredSafetyInit"`
+	OptionalAppsetupRef        string                `json:"optionalAppsetupRef,omitempty"`
+	OptionalPersonalizationRef string                `json:"optionalPersonalizationRef,omitempty"`
+	SetupMode                  string                `json:"setupMode,omitempty"`
+	SetupActionRefs            []string              `json:"setupActionRefs,omitempty"`
+	Tailoring                  *AppModuleV3Tailoring `json:"tailoring,omitempty"`
 }
 
 // AppModuleV3Route is the governed service endpoint of the entry component.

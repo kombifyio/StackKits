@@ -90,12 +90,15 @@ type automaticOwnerSetupOutcome struct {
 	// Personalization is "unavailable" when the applied level asks for
 	// personalization and the released module has none.
 	Personalization string `json:"personalization,omitempty"`
+	// Settings is the receipt of a personalization that reports one.
+	Settings []engine.PersonalizedSetting `json:"settings,omitempty"`
 }
 
 const lifecycleTiersSchemaVersion = "stackkit.lifecycle-tiers/v1"
 
 // lifecycleTiersReport is the secret-free ADR-0055 two-tier rollout summary
-// emitted under `data.lifecycle` by `stackkit apply --json`.
+// emitted under `data.lifecycle` by `stackkit apply --json` and, without its
+// free text, by every other command whose Apply it follows.
 type lifecycleTiersReport struct {
 	SchemaVersion        string               `json:"schemaVersion"`
 	BootstrapLevel       string               `json:"bootstrapLevel"`
@@ -140,12 +143,36 @@ type lifecycleTier2AppReport struct {
 }
 
 type lifecycleTier2TargetReport struct {
-	Target         string `json:"target"`
-	WorkloadRef    string `json:"workloadRef,omitempty"`
-	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
-	Status         string `json:"status"`
-	Detail         string `json:"detail,omitempty"`
-	RetryAction    string `json:"retryAction,omitempty"`
+	Target         string                       `json:"target"`
+	WorkloadRef    string                       `json:"workloadRef,omitempty"`
+	BootstrapLevel string                       `json:"bootstrapLevel,omitempty"`
+	Status         string                       `json:"status"`
+	Detail         string                       `json:"detail,omitempty"`
+	RetryAction    string                       `json:"retryAction,omitempty"`
+	Settings       []engine.PersonalizedSetting `json:"settings,omitempty"`
+}
+
+// withoutDetails is the report a dispatched command returns: names, states and
+// the next command. The reasons are the words of an application or the host, so
+// they stay on this server, where `stackkit status` shows them.
+func (r *lifecycleTiersReport) withoutDetails() *lifecycleTiersReport {
+	if r == nil {
+		return nil
+	}
+	report := *r
+	report.Tier2.Global = slices.Clone(r.Tier2.Global)
+	for index := range report.Tier2.Global {
+		report.Tier2.Global[index].Detail = ""
+	}
+	report.Tier2.Applications = slices.Clone(r.Tier2.Applications)
+	for index := range report.Tier2.Applications {
+		report.Tier2.Applications[index].Detail = ""
+	}
+	report.Tier2.Personalize = slices.Clone(r.Tier2.Personalize)
+	for index := range report.Tier2.Personalize {
+		report.Tier2.Personalize[index].Detail = ""
+	}
+	return &report
 }
 
 func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels, preVerified *nativeV2AppliedAuthority) *lifecycleTiersReport {
@@ -222,6 +249,7 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 				WorkloadRef:    workload,
 				BootstrapLevel: outcome.BootstrapLevel,
 				Detail:         strings.TrimSpace(outcome.Detail),
+				Settings:       outcome.Settings,
 			}
 			if outcome.Status != automaticSetupSkippedCleanRollout {
 				allSkipped = false
@@ -237,7 +265,7 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 				anyRecoveryRequired = true
 			default:
 				entry.Status = automaticSetupPersonalizationDegraded
-				entry.RetryAction = "stackkit retry-appsetup"
+				entry.RetryAction = strings.TrimSpace("stackkit retry-appsetup " + workload)
 				anyPersonalizationDegraded = true
 			}
 			personalizations = append(personalizations, entry)
@@ -390,6 +418,7 @@ func outcomesFromPersonalization(level stackspecintent.BootstrapLevel, results [
 			Category:       applyledger.PostApplyCategoryPersonalization,
 			BootstrapLevel: string(level),
 			Detail:         item.Error,
+			Settings:       item.Settings,
 		}
 		switch item.Status {
 		case engine.PersonalizationApplied, engine.PersonalizationCleanedUp:
@@ -444,7 +473,10 @@ type automaticOwnerSetup struct {
 	// personalize runs optional Tier-2b personalization adapters after Tier-2a
 	// setup without ever failing healthy Core.
 	personalize func(ctx context.Context, level stackspecintent.BootstrapLevel) []engine.PersonalizationOutcome
-	modernPlan  bool
+	// tailor sets one application up for the household through its own API,
+	// as its module declares.
+	tailor     func(ctx context.Context, workload string) applicationTailoringResult
+	modernPlan bool
 }
 
 func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, opts automaticOwnerSetupOptions, preVerified *nativeV2AppliedAuthority) ([]automaticOwnerSetupOutcome, *stackspecintent.AppliedBootstrapLevels) {
@@ -549,6 +581,9 @@ func runAutomaticOwnerSetupInstance(ctx context.Context, setup *automaticOwnerSe
 				targetLabel, automaticSetupBootstrapDegraded, outcome.Detail, targetLabel, targetLabel,
 			)
 		}
+		if set := describeTailoring(outcome.Settings, engine.PersonalizedSet); set != "" {
+			printInfo("%s is set up for this household: %s", targetLabel, set)
+		}
 		rolloutEvent("owner-setup.workload", status, targetLabel+" "+outcome.Status, attributes)
 	}
 	if skipped > 0 {
@@ -642,6 +677,17 @@ func newAutomaticOwnerSetupFromAuthority(ctx context.Context, workspace string, 
 				outcomes = append(outcomes, engine.PersonalizationOutcome{AdapterID: "tailored", Status: engine.PersonalizationFailed, Error: err.Error()})
 			}
 			return outcomes
+		},
+		tailor: func(ctx context.Context, workload string) applicationTailoringResult {
+			var result applicationTailoringResult
+			_ = waitForNodeWriter(ctx, workload, &lockWait, func() error {
+				ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
+				defer cancel()
+				var err error
+				result, err = tailorApplication(ctx, applicationTailoringRun{authority: authority, plan: plan, workload: workload})
+				return err
+			})
+			return result
 		},
 		execute: func(ctx context.Context, workload string, options nativeSetupOptions) error {
 			options.automaticPlanBinding = &appliedBinding
@@ -973,6 +1019,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes[i].Personalization = resolvedplan.SetupPersonalizationUnavailable
 		}
 	}
+	outcomes = append(outcomes, s.tailorAfterOwnerSetup(ctx, outcomes, nodes)...)
 	if s.personalize != nil && s.workloadFilter == "" {
 		outcomes = append(outcomes, outcomesFromPersonalization(s.levels.Install.Level, s.personalize(ctx, s.levels.Install.Level))...)
 	}

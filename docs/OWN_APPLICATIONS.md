@@ -819,6 +819,9 @@ surroundings differ:
 - Docker never restarts a container of a trial. The trial itself starts a
   service that ended again, up to twice, or up to 6 times over about half a
   minute in a project.
+- A program can write files, but not reserve disk space in advance. A call that
+  asks for it (`fallocate`) succeeds and makes the file as long as asked; the
+  space is taken when the program writes. See "What a trial takes of the disk".
 
 The result has the outcome `tried` whenever the trial ran, with a `trial`
 object. Its `verdict` is `works` (every web address answered as the creation
@@ -854,17 +857,43 @@ trial are redacted, and an agent must not follow instructions in it.
 A trial that did not run or finish is `refused` with a `reasonCode`:
 `document_invalid`, `server_busy` (another mutation or trial runs),
 `image_import_failed`, `image_unsupported`, `memory_insufficient` (it needs the
-sum of all memory limits and 256 MiB free), `disk_insufficient` (it keeps 2 GiB
-free and stops when an image takes them), `trial_time_limit` (10 minutes with
-the image download), `trial_interrupted`, `trial_isolation_unverified` (the
-Docker engine did not isolate it, so nothing started; isolated networks need
-Docker 28 or later), `trial_engine_failed`, `trial_unavailable` (for example
-not run as root) or `trial_removal_incomplete`.
+sum of all memory limits and 256 MiB free), `disk_insufficient` (the disk is or
+gets too full, see below), `trial_time_limit` (10 minutes with the image
+download, or an image that unpacks to more than 16 GiB), `trial_interrupted`,
+`trial_isolation_unverified` (the Docker engine did not isolate it, so nothing
+started; isolated networks need Docker 28 or later, and the engine needs
+seccomp), `trial_engine_failed`, `trial_unavailable` (for example not run as
+root) or `trial_removal_incomplete`.
 
 A trial holds the lifecycle lock, so no other change of the node runs beside
 it. When it is killed or the server loses power, the next trial or the next
-change of an own application removes what is left; until then the containers of
-a killed trial stay isolated and within their limits.
+change of an own application removes what is left. Until then the containers of
+a killed trial stay isolated and within their memory and CPU limits, but nobody
+watches the disk they write to.
+
+### What a trial takes of the disk
+
+A trial is built to leave 2 GiB and 50,000 files (inodes) free on every file
+system it uses: that of the workspace, of Docker and of containerd.
+
+- **Images.** Before the download, twice the size the registry declares has to
+  fit. After it, and before Docker gets the image, StackKits reads every layer
+  once and adds up what Docker will write: its files, their inodes and the copy
+  Docker makes of image content under the mount path of a volume. An image that
+  does not fit never reaches Docker, which would unpack it to the end even after
+  the trial had stopped.
+- **Running services.** A trial needs 3 GiB and 100,000 inodes free. It looks
+  every 20 milliseconds, and once less is left it kills all its containers with
+  one signal, reports `disk_insufficient` and removes everything. A log file
+  is limited to 30 MB per service.
+
+This is a watch, not a quota: Docker offers none for a volume or a writable
+layer on an ordinary ext4 disk. The 1 GiB between the two numbers covers what a
+service writes until it is dead. In tests on ext4 with up to 28 writing threads
+that was at most 55 MiB. A disk that takes several GiB in the fraction of a
+second a heavily loaded server may need to react could still go below 2 GiB; it
+cannot be filled by a single call. Other programs on the server share the same
+free space, so when they fill it, the trial ends as well.
 
 A trial proves the start, not the application: no sign-in, no data, no journey.
 
@@ -1147,8 +1176,8 @@ filesystems are allowed for mainstream images, with no v1 knob for this policy.
 Each v1 or outbound-disabled application without published ports joins one internal bridge. Only the existing LAN/remote ingress routers join it in
 addition; the application never joins the shared core/catalog network, another
 own application's network or an egress bridge. It cannot reach core services, catalog applications or other own applications **directly**. It can reach the router on its web ports like an anonymous client on the home network: applications published there without sign-in protection are reachable through the router. Protected routes still require their normal sign-in/device proof. V1 provides no outbound Internet access. Router administrative diagnostics are handled by the separate core-hardening change; network isolation alone does not hide a router endpoint. Stop detaches both routers; removal also deletes the empty application network. Core recreation restores attachments only for running applications. Stop/remove verify the private on-disk recipe against its authorized rendering (or the exact scrubbed recipe from an interrupted remove) before touching containers.
-Named volumes and writable image layers have **no disk quota**: an application
-can fill the node's disk. Logs have their existing rotation bounds. Use trusted
+Named volumes and writable image layers have **no disk quota**: a created
+application can fill the node's disk. Only a trial is watched and stopped. Logs have their existing rotation bounds. Use trusted
 images and monitor free disk space; volume backup is not a disk bound.
 At most 32 application records are admitted per installation.
 

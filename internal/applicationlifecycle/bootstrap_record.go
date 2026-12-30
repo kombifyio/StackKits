@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 const (
@@ -48,6 +49,9 @@ type BootstrapTargetResult struct {
 	ManualRecovery bool   `json:"manualRecovery,omitempty"`
 	Detail         string `json:"detail,omitempty"`
 	RetryAction    string `json:"retryAction,omitempty"`
+	// Settings is the receipt of a personalization: names and states, never
+	// values.
+	Settings []engine.PersonalizedSetting `json:"settings,omitempty"`
 }
 
 // BootstrapRecord is the durable, digest-verified lifecycle summary of global

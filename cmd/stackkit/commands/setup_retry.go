@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
@@ -182,6 +183,9 @@ func writeRetryAppSetupResult(cmd *cobra.Command, outputJSON bool, workload stri
 			if label == "" {
 				label = "global"
 			}
+			if outcome.WorkloadRef != "" && outcome.Category == applyledger.PostApplyCategoryPersonalization {
+				label += " for this household"
+			}
 			if outcome.Detail != "" {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", label, outcome.Status, outcome.Detail)
 			} else {
@@ -190,6 +194,11 @@ func writeRetryAppSetupResult(cmd *cobra.Command, outputJSON bool, workload stri
 		}
 	}
 
+	if result.DegradedCount > 0 && !slices.ContainsFunc(outcomes, func(outcome automaticOwnerSetupOutcome) bool {
+		return outcome.Category != applyledger.PostApplyCategoryPersonalization && (outcome.ManualRecovery || outcome.Isolated || bootstrapOutcomeDegraded(outcome.Status))
+	}) {
+		return fmt.Errorf("%d application(s) could not be set up for this household; they keep working as they are", result.DegradedCount)
+	}
 	if result.DegradedCount > 0 {
 		return fmt.Errorf("%d application Tier-2 setup(s) remain in %s state; apps stay private behind Access Gate until resolved", result.DegradedCount, automaticSetupBootstrapDegraded)
 	}

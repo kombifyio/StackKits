@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -106,6 +105,10 @@ func VerifyOwnApplicationImageDigest(ctx context.Context, image string) error {
 // smaller, and registries accept no larger manifest themselves.
 const ownRegistryAnswerLimit = 4 << 20
 
+// ownImageLayerLimit is far above any real layer. With it the sum of all layers
+// a manifest can name stays a number.
+const ownImageLayerLimit = 1 << 40
+
 // ownRegistryTransport reaches public HTTPS registries only and reads no answer
 // beyond its bound. A registry is as untrusted as the image it serves.
 type ownRegistryTransport struct {
@@ -153,22 +156,22 @@ func (t *ownRegistryTransport) RoundTrip(r *http.Request) (*http.Response, error
 // admitManifest refuses an image whose manifest declares sizes no real image
 // has, before anything it names is read, and returns the size of its layers. A
 // size below zero means "unknown" to the library, which then reads without end.
-func (t *ownRegistryTransport) admitManifest(manifest *v1.Manifest) (int64, error) {
+func (t *ownRegistryTransport) admitManifest(manifest *v1.Manifest) (uint64, error) {
 	if size := manifest.Config.Size; size <= 0 || size > ownRegistryAnswerLimit {
 		return 0, fmt.Errorf("the image declares a configuration of %d bytes; at most %d MiB are read", size, ownRegistryAnswerLimit>>20)
 	}
-	total := int64(0)
+	total := uint64(0)
 	t.layers = map[string]int64{}
 	for _, layer := range manifest.Layers {
 		digest := layer.Digest.String()
 		if _, repeated := t.layers[digest]; repeated {
 			continue
 		}
-		if layer.Size < 0 || layer.Size > math.MaxInt64-total {
+		if layer.Size < 0 || layer.Size > ownImageLayerLimit {
 			return 0, fmt.Errorf("the image declares a layer of %d bytes", layer.Size)
 		}
 		t.layers[digest] = layer.Size
-		total += layer.Size
+		total += uint64(layer.Size) // #nosec G115 -- not negative
 	}
 	return total, nil
 }
@@ -309,6 +312,15 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	if _, d, e := ownapplication.SplitImage(resolved); e != nil || d == "" {
 		return fail()
 	}
+	trial := r.ops.trial
+	if trial != nil {
+		if image, ok := trial.imported[resolved]; ok {
+			if e := admit(image.config); e != nil {
+				return "", &ImageRefusal{Code: ImageRefusalUnsupported, Err: e}
+			}
+			return image.id, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	registry := newOwnRegistryTransport()
@@ -326,8 +338,15 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	if e != nil {
 		return fail()
 	}
-	if _, e = registry.admitManifest(manifest); e != nil {
+	compressed, e := registry.admitManifest(manifest)
+	if e != nil {
 		return "", &ImageRefusal{Code: ImageRefusalUnsupported, Err: e}
+	}
+	if trial != nil {
+		// The archive and the copy the engine makes of it.
+		if e = trial.disks.admit(trialSpace{bytes: compressed}.times(2)); e != nil {
+			return "", e
+		}
 	}
 	phase = "config"
 	config, e := image.ConfigFile()
@@ -359,11 +378,22 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	if e = tarball.Write(tag, image, archive); e != nil {
 		return fail()
 	}
+	load := ctx
+	if trial != nil {
+		if e = trial.admitImport(ctx, archive, manifest, compressed, trial.mounts[resolved]); e != nil {
+			return "", e
+		}
+		// The engine finishes an import nobody waits for any more. Wait, so that
+		// the removal of the trial finds the image.
+		var loaded context.CancelFunc
+		load, loaded = context.WithTimeout(context.WithoutCancel(ctx), TrialLimit)
+		defer loaded()
+	}
 	if e = archive.Close(); e != nil {
 		return fail()
 	}
 	phase = "local archive load"
-	if e = ownDocker(ctx, "image", "load", "--input", archive.Name()).Run(); e != nil {
+	if e = ownDocker(load, "image", "load", "--input", archive.Name()).Run(); e != nil {
 		return fail()
 	}
 	phase = "local image identity"
@@ -374,6 +404,9 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	identity, e := loadedImageIdentity(local, config)
 	if e != nil {
 		return fail()
+	}
+	if trial != nil {
+		trial.imported[resolved] = trialImport{id: identity, config: raw}
 	}
 	return identity, nil
 }

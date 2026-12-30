@@ -8,6 +8,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/docker"
 )
 
 func (r *Runtime) stopQuiescence(ctx context.Context, journal backuplifecycle.SnapshotQuiescence) error {
@@ -120,8 +121,12 @@ func (r *Runtime) restoreQuiescence(journal backuplifecycle.SnapshotQuiescence, 
 			currentByID[expected.ID] = settled
 		}
 	}
-	// One application that does not start keeps no other one stopped.
+	// One application that does not start keeps no other one stopped. A start
+	// that was cut off at its bound is asked for once more after all others:
+	// StartContainer looks at the exact container first, and without this it
+	// would stay stopped until the next backup.
 	var failed error
+	var cutOff []string
 	for _, expected := range quiescenceRestoreOrder(journal) {
 		current := currentByID[expected.ID]
 		if expected.WasRunning && !current.Running {
@@ -132,8 +137,15 @@ func (r *Runtime) restoreQuiescence(journal backuplifecycle.SnapshotQuiescence, 
 				failed = errors.Join(failed, fmt.Errorf("localbackupruntime: recovery-required: one-shot Docker component %q cannot be restarted from the quiescence journal", current.ComponentRef))
 				continue
 			}
-			failed = errors.Join(failed, r.quiescer.StartContainer(ctx, current.ID))
+			if err := r.quiescer.StartContainer(ctx, current.ID); errors.Is(err, docker.ErrCommandBoundEnded) {
+				cutOff = append(cutOff, current.ID)
+			} else {
+				failed = errors.Join(failed, err)
+			}
 		}
+	}
+	for _, id := range cutOff {
+		failed = errors.Join(failed, r.quiescer.StartContainer(ctx, id))
 	}
 	if failed != nil {
 		return failed

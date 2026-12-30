@@ -3,7 +3,7 @@ adr: ADR-0055
 title: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, graded bootstrap lifecycle, and 3-zone address contract
 status: Accepted (amended 2026-12-02 by D-2026-12-02-07)
 date: 2026-11-27
-last_verified: 2026-12-02
+last_verified: 2026-12-30
 ---
 
 # ADR-0055: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, graded bootstrap lifecycle, and 3-zone address contract
@@ -107,6 +107,25 @@ User-facing onboarding exposes three equal axes (compiled over internal policy a
 
 ### 4. Setup dependency graph (`kombify-StackKits-skblue.5`)
 The compiler resolves each workload's depth in this order: `bare` clamp, the workload's own `bootstrapLevel`, the explicit level of its use case's primary workload (`group_override`), then `install.bootstrapLevel`. `#AppModuleV3` declares the module's `lifecycle.minFunctionalLevel` and its `capabilities.requiresWorkloads`; setup actions come from the released catalog alternative. The compiler refuses a selection below a minimum, with a missing or unsuitable prerequisite, without a setup action for a required depth, or with a cycle (`setup_conflict`). `stackkit feasibility --json` returns the graph under `setup`: each workload's steps and, per conflict, only edits that were judged again on the whole graph (raise named levels, or leave out optional workloads). It never applies an edit, and `bare` is never raised. `vault-owner-invite` runs at every level and therefore satisfies an identity prerequisite at `clean`. A `tailored` workload whose module has no `personalize/*` adapter reports personalization `unavailable`. Post-apply setup follows the graph order and leaves an add-on untouched until its prerequisite's owner setup is recorded.
+
+### 5. Setting an application up for its household (`tailored`)
+
+An application's own Tier-2b step is declared, not written in Go. Its module fills `lifecycle.tailoring` and names the one shared adapter `personalize/application-settings`. The next application needs only that declaration. [Jellyfin](../../modules/jellyfin/module.cue) is the first.
+
+The declaration covers two things an application's documented admin API offers:
+
+- **`documents`**: a JSON document that is read, changed in named fields and written back, whole or as those fields only. Each setting names its field, the value the application ships with, the household fact it takes and, where the application publishes one, the list of values it accepts.
+- **`folders`**: entries created from folders that exist, such as media libraries. Folder names are matched in every product language.
+
+It also names how to sign in with the account the module's setup action keeps on the node. The known facts are the homelab's name (display name, else the stack name), `system.locale` with its language and country, and `system.timezone`. A setting without a usable fact is reported as `no-source` and left alone. A new fact, or an API that is not JSON over HTTP, needs an engine change.
+
+The step runs after each successful owner setup and with `stackkit retry-appsetup <workload>`. `stackkit setup tailor <workload>` previews it (`--dry-run`) or runs it (`--owner-approve`). These rules hold for every application:
+
+- It writes a setting only while it holds the shipped default or the value set here last. Any other value belongs to the household from then on, even if someone returns it to the default. An entry a person removed is not added again. Once someone adds an entry, the whole list is theirs.
+- An application somebody set up before the first run is left as it is. Only `setup tailor --owner-approve` fills in the remaining defaults there.
+- The receipt names each setting, its state (`set`, `current`, `kept`, `no-source`, or `planned` in a preview) and the fact used, never a value. `.stackkit/setup/tailoring/<workload>.json` (`0600`) remembers earlier values only as keyed digests.
+- An application that does not answer or refuses the account is left alone and recorded as `personalization_degraded`. The apply and the owner setup stay successful.
+- Lowering the level later stops the step and undoes nothing.
 
 ## Consequences
 

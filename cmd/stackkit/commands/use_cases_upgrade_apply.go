@@ -59,6 +59,8 @@ type applicationUpdateResult struct {
 	ComponentRef         string                                   `json:"component_ref,omitempty"`
 	DatabaseProduct      string                                   `json:"database_product,omitempty"`
 	DatabaseVerification *applicationrelease.DatabaseVerification `json:"database_verification,omitempty"`
+	// Lifecycle is the account of the application setup after the change.
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
 }
 
 func applicationUpdateResultFor(record applicationrelease.Record, outcome, reason, message string) applicationUpdateResult {
@@ -143,9 +145,9 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 				held := applicationUpdateResultFor(record, "outcome_unknown", "runtime_unverified", err.Error())
 				return writeApplicationUpdateResult(cmd, o, held, err)
 			}
-			followReleaseChange(command, getWorkDir())
+			lifecycle := followReleaseChange(command, getWorkDir())
 			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
-			result.VerifiedRuntime = proof
+			result.VerifiedRuntime, result.Lifecycle = proof, lifecycle
 			accepts := "; the next update of " + record.WorkloadRef + " accepts it too"
 			if record.ComponentRef != "" {
 				accepts = "; an update of " + record.WorkloadRef + " waits for it"
@@ -171,7 +173,7 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 	} else if ctx.Err() != nil || command.Err() != nil || (interrupted && (!o.automatic || reason != updateFailedApply || record.RunningIntent == nil)) {
 		return writeApplicationRollbackFailure(cmd, o, record, reason, fmt.Errorf("update interrupted, automatic rollback not started: %w", failure))
 	}
-	rolled, proof, err := completeApplicationRollback(command, record, executable, reason, interrupted)
+	rolled, end, err := completeApplicationRollback(command, record, executable, reason, interrupted)
 	if err != nil {
 		if errors.Is(err, errReleasePackage) {
 			return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, "outcome_unknown", updateRefusedPackage, err.Error()), err)
@@ -189,7 +191,7 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 		outcome = updateOutcomeRefused
 	}
 	result := applicationUpdateResultFor(rolled, outcome, reason, failure.Error())
-	result.VerifiedRuntime = proof
+	result.VerifiedRuntime, result.Lifecycle = end.runtime, end.lifecycle
 	return writeApplicationUpdateResult(cmd, o, result, failure)
 }
 
@@ -256,7 +258,7 @@ func runApplicationReleaseRollbackApply(cmd *cobra.Command, slug string, o useCa
 	if err != nil {
 		return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRefused, updateRefusedRollback, err.Error()), err)
 	}
-	rolled, proof, err := completeApplicationRollback(ctx, record, executable, updateRollbackRequested, false)
+	rolled, end, err := completeApplicationRollback(ctx, record, executable, updateRollbackRequested, false)
 	if err != nil {
 		if errors.Is(err, errReleasePackage) {
 			return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRefused, updateRefusedPackage, err.Error()), err)
@@ -268,29 +270,36 @@ func runApplicationReleaseRollbackApply(cmd *cobra.Command, slug string, o useCa
 		message = "The incomplete checkpoint was released and the unchanged application restarted."
 	}
 	result := applicationUpdateResultFor(rolled, updateOutcomeRolledBack, updateRollbackRequested, message)
-	result.VerifiedRuntime = proof
+	result.VerifiedRuntime, result.Lifecycle = end.runtime, end.lifecycle
 	return writeApplicationUpdateResult(cmd, o, result, nil)
+}
+
+// applicationRollbackEnd is what a finished rollback proved and set up again.
+type applicationRollbackEnd struct {
+	runtime   *verifiedApplicationRuntime
+	lifecycle *lifecycleTiersReport
 }
 
 // Requested and automatic rollback take the same path. A rolled-back record
 // already has its original data, even when restarting the prior release failed.
 // The prior application starts first; its plan and the apply receipt follow.
-func completeApplicationRollback(ctx context.Context, record applicationrelease.Record, executable, reason string, interrupted bool) (applicationrelease.Record, *verifiedApplicationRuntime, error) {
+func completeApplicationRollback(ctx context.Context, record applicationrelease.Record, executable, reason string, interrupted bool) (applicationrelease.Record, applicationRollbackEnd, error) {
+	var end applicationRollbackEnd
 	if err := ctx.Err(); err != nil {
-		return record, nil, err
+		return record, end, err
 	}
 	wd := getWorkDir()
 	if record.State != applicationrelease.StateRolledBack {
 		rolled, abandoned, err := rollbackApplicationRelease(ctx, wd, record.OperationID, record.State, interrupted)
 		if err != nil || abandoned {
-			return rolled, nil, err
+			return rolled, end, err
 		}
 		record = rolled
 	} else if err := checkApplicationReleasePackage(ctx, wd, record); err != nil {
-		return record, nil, err
+		return record, end, err
 	}
 	if injectedRollbackFault(record, reason) {
-		return record, nil, fmt.Errorf("test fault %s of capability %s: the prior release was not applied", applicationrelease.TestFaultRollback, record.Managed.CapabilityID)
+		return record, end, fmt.Errorf("test fault %s of capability %s: the prior release was not applied", applicationrelease.TestFaultRollback, record.Managed.CapabilityID)
 	}
 	resumed := resumePriorApplication(ctx, wd, record)
 	prior, err := prepareActiveGeneration(ctx, wd)
@@ -298,27 +307,30 @@ func completeApplicationRollback(ctx context.Context, record applicationrelease.
 		_, err = applicationReleaseConverge(ctx, executable, prior)
 	}
 	if err != nil {
-		return record, nil, errors.Join(err, resumed)
+		return record, end, errors.Join(err, resumed)
 	}
 	awaitApplicationHealth(ctx, record, record.PriorImage)
 	finalized, proof, err := finalizeApplicationRelease(ctx, wd, record.OperationID)
+	end.runtime = proof
 	if err == nil {
-		followReleaseChange(ctx, wd)
+		end.lifecycle = followReleaseChange(ctx, wd)
 	}
-	return finalized, proof, err
+	return finalized, end, err
 }
 
 // followReleaseChange runs the set-up steps its Apply left out, after the change
 // is recorded: its outcome does not wait for them. With little time left the
 // next Apply runs them, and the timer the backup.
-func followReleaseChange(ctx context.Context, wd string) {
+func followReleaseChange(ctx context.Context, wd string) *lifecycleTiersReport {
 	if deadline, bounded := ctx.Deadline(); bounded && time.Until(deadline) < 5*time.Minute {
 		printWarning("the local backup, the network watch and the application owners follow this change with the next `stackkit apply`")
-		return
+		return nil
 	}
-	if _, err := followConvergedApply(ctx, wd); err != nil {
+	lifecycle, err := followConvergedApply(ctx, wd)
+	if err != nil {
 		printWarning("Application update post-apply outcome could not be completed: %v", err)
 	}
+	return lifecycle
 }
 
 // A failed write can return an empty record. Keep the operation identity

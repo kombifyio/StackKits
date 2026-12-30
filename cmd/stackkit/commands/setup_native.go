@@ -83,7 +83,7 @@ func newSetupCommand() *cobra.Command {
 	command.Flags().BoolVar(&options.completeOnboarding, "complete-onboarding", false, "Complete the app user and administrator onboarding after verifying the owner login")
 	command.Flags().BoolVar(&options.confirmManualRecovery, "confirm-manual-recovery", false, "Confirm manual inspection and recovery of an ambiguous setup effect before re-observing and retrying")
 	command.Flags().BoolVar(&options.outputJSON, "json", false, "Emit the secret-free verified setup result")
-	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand())
+	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand(), newSetupTailorCommand())
 	return command
 }
 

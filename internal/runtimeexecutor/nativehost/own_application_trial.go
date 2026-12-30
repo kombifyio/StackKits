@@ -38,7 +38,6 @@ const (
 	trialDirectory    = ".stackkit/runtime/own-application-trial"
 	trialLabel        = "io.stackkit.own-trial"
 	trialGatewayMode  = "com.docker.network.bridge.gateway_mode_ipv4"
-	trialFreeDisk     = 2 << 30
 	trialFreeMemory   = 256 << 20
 )
 
@@ -68,11 +67,27 @@ func trialRefusal(code, format string, values ...any) error {
 	return &TrialRefusal{Code: code, Err: fmt.Errorf(format, values...)}
 }
 
-// ownTrial marks operations that render a trial. Its secrets are made for this
-// one run, keyed by custody reference, and custody is never read.
+// ownTrial marks the operations of a trial. Its secrets are made for this one
+// run, keyed by custody reference, and custody is never read.
 type ownTrial struct {
 	project string
 	secrets map[string]string
+	// security is the path of the seccomp profile, confined what the engine has
+	// to report of a container that uses it.
+	security string
+	confined []string
+	disks    trialDisks
+	// mounts are the volume paths of all services by image, volumes what their
+	// volumes copy from the images imported so far.
+	mounts  map[string][]string
+	volumes trialSpace
+	// imported holds each image once, however many services share it.
+	imported map[string]trialImport
+}
+
+type trialImport struct {
+	id     string
+	config []byte
 }
 
 func (t *ownTrial) secret(ref string) ([]byte, error) {
@@ -106,6 +121,7 @@ func (t *ownTrial) isolate(document *standaloneComposeDocument) {
 		// The trial itself starts an ended service again (observeTrial). Any
 		// policy of the engine could bring it back after a power loss.
 		service.Restart = "no"
+		service.SecurityOpt = append(slices.Clone(service.SecurityOpt), "seccomp:"+t.security)
 		// Docker answers service names only and forwards nothing from an
 		// internal network; an unroutable resolver keeps that true by itself.
 		service.DNS = []string{"192.0.2.53"}
@@ -145,11 +161,11 @@ func (r *OwnApplicationRuntime) Trial(ctx context.Context, b ownapplication.Bund
 	if err = trialMemoryAdmitted(b.Application); err != nil {
 		return nil, err
 	}
-	disks, err := r.trialDisks(ctx)
-	if err != nil {
+	trial := &ownTrial{project: r.trialProject(), secrets: secrets, security: r.trialPath("seccomp.json"), mounts: trialMounts(b), imported: map[string]trialImport{}}
+	if trial.disks, err = r.trialDisks(ctx); err != nil {
 		return nil, err
 	}
-	if err = trialDiskAdmitted(disks); err != nil {
+	if err = trial.disks.admit(trialSpace{}); err != nil {
 		return nil, err
 	}
 	defer func() {
@@ -165,27 +181,32 @@ func (r *OwnApplicationRuntime) Trial(ctx context.Context, b ownapplication.Bund
 	if err = r.recordTrialImages(ctx); err != nil {
 		return nil, err
 	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(500 * time.Millisecond):
-				if full := trialDiskAdmitted(disks); full != nil {
-					stop(full)
-				}
-			}
-		}
-	}()
-	r.imports = r.trialPath()
-	if b, err = r.AdmitImage(ctx, b); err != nil {
-		return nil, err
-	}
-	project, err := r.prepareTrial(b, secrets)
+	allocations, err := r.confineTrial(ctx, trial, func(unanswered error) {
+		stop(trialRefusal(TrialIsolationUnverified, "the trial ended, because it could not control one of its containers: %v", unanswered))
+	})
 	if err != nil {
 		return nil, err
 	}
-	if _, err = r.ops.runner.Run(ctx, standaloneComposeArgs(project, "create"), project.directory); err != nil {
+	defer allocations.Close()
+	go trial.disks.watch(ctx, func(full error) {
+		allocations.Kill()
+		stop(full)
+	})
+	r.imports, r.ops.trial = r.trialPath(), trial
+	defer func() { r.imports, r.ops.trial = "", nil }()
+	if b, err = r.AdmitImage(ctx, b); err != nil {
+		return nil, err
+	}
+	project, err := r.prepareTrial(b)
+	if err != nil {
+		return nil, err
+	}
+	// The engine creates containers and fills their volumes even when nobody
+	// waits any more. Wait, so that the removal finds them.
+	creation, created := context.WithTimeout(context.WithoutCancel(ctx), trialRemovalLimit)
+	_, err = r.ops.runner.Run(creation, standaloneComposeArgs(project, "create"), project.directory)
+	created()
+	if err != nil {
 		return nil, fmt.Errorf("create the trial containers: %w", err)
 	}
 	if err = r.verifyTrialIsolation(ctx, project); err != nil {
@@ -194,6 +215,10 @@ func (r *OwnApplicationRuntime) Trial(ctx context.Context, b ownapplication.Bund
 	// A container that cannot start fails this call; the observation names it.
 	start := append(standaloneComposeArgs(project, "ps")[:7:7], "start")
 	_, startErr := r.ops.runner.Run(ctx, append(start, ownApplicationServiceNames(project.bundle)...), project.directory)
+	// Never blame the application for a runtime that cannot apply the profile.
+	if startErr != nil && strings.Contains(startErr.Error(), "seccomp") {
+		return nil, trialNotIsolated("the container runtime cannot confine it: " + startErr.Error())
+	}
 	if services, err = r.observeTrial(ctx, project, secrets, startErr); err != nil {
 		return nil, err
 	}
@@ -218,7 +243,45 @@ func trialFailure(ctx context.Context, err error) error {
 	return &TrialRefusal{Code: TrialEngineFailed, Err: err}
 }
 
-func (r *OwnApplicationRuntime) prepareTrial(b ownapplication.Bundle, secrets map[string]string) (standaloneComposeProject, error) {
+// trialMounts are the volume paths of all services by the image they run.
+func trialMounts(b ownapplication.Bundle) map[string][]string {
+	mounts := map[string][]string{}
+	if volume := b.Application.Volume; volume != nil {
+		mounts[b.ResolvedImage] = []string{volume.MountPath}
+	}
+	for _, service := range b.Application.Services {
+		image := b.ResolvedImages[service.Name]
+		for _, volume := range service.VolumeList() {
+			mounts[image] = append(mounts[image], volume.MountPath)
+		}
+	}
+	return mounts
+}
+
+// confineTrial installs the seccomp profile of the trial and answers the calls
+// it hands over.
+func (r *OwnApplicationRuntime) confineTrial(ctx context.Context, t *ownTrial, refuse func(error)) (*trialAllocations, error) {
+	options, err := trialDocker(ctx, "info", "--format", "{{json .SecurityOptions}}")
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(options, "name=seccomp") {
+		return nil, trialNotIsolated("the Docker engine has no seccomp, without which a container can take the whole disk at once")
+	}
+	// Outside the workspace, whose path may be too long for a socket.
+	socket := filepath.Join("/run", t.project+".sock")
+	profile, err := trialSeccompProfile(socket)
+	if err != nil {
+		return nil, err
+	}
+	t.confined = []string{"no-new-privileges:true", "seccomp=" + string(profile)}
+	if err = writeOwnerFileAtomic(t.security, profile); err != nil {
+		return nil, err
+	}
+	return answerTrialAllocations(socket, refuse)
+}
+
+func (r *OwnApplicationRuntime) prepareTrial(b ownapplication.Bundle) (standaloneComposeProject, error) {
 	raw, err := json.Marshal(b)
 	if err != nil {
 		return standaloneComposeProject{}, err
@@ -229,8 +292,6 @@ func (r *OwnApplicationRuntime) prepareTrial(b ownapplication.Bundle, secrets ma
 	}
 	// Published ports belong to an adopted application and need its firewall.
 	descriptor.OwnApplicationPorts, descriptor.OwnApplicationFirewalled = nil, false
-	r.ops.trial = &ownTrial{project: r.trialProject(), secrets: secrets}
-	defer func() { r.ops.trial = nil }()
 	compose, environment, files, err := r.ops.render(descriptor)
 	if err != nil {
 		return standaloneComposeProject{}, err
@@ -376,29 +437,6 @@ func trialMemoryAdmitted(a ownapplication.Application) error {
 	return nil
 }
 
-// trialDisks are the paths a trial fills: images, volumes and the archive an
-// image is imported from.
-func (r *OwnApplicationRuntime) trialDisks(ctx context.Context) ([]string, error) {
-	root, err := trialDocker(ctx, standaloneComposeDockerRootArgs...)
-	if err != nil {
-		return nil, trialRefusal(TrialUnavailable, "the local Docker engine does not answer: %v", err)
-	}
-	disks := []string{r.ops.workspaceRoot, strings.TrimSpace(root)}
-	if _, err := os.Stat("/var/lib/containerd"); err == nil {
-		disks = append(disks, "/var/lib/containerd")
-	}
-	return disks, nil
-}
-
-func trialDiskAdmitted(disks []string) error {
-	for _, path := range disks {
-		if free, ok := hostpreflight.FreeBytes(path); !ok || free < trialFreeDisk {
-			return trialRefusal(TrialDiskInsufficient, "a trial keeps %d MiB of disk free, %s has %d MiB", trialFreeDisk>>20, path, free>>20)
-		}
-	}
-	return nil
-}
-
 // trialContainer is what a trial reads of one container.
 type trialContainer struct {
 	ID     string `json:"Id"`
@@ -472,7 +510,7 @@ func (r *OwnApplicationRuntime) verifyTrialIsolation(ctx context.Context, p stan
 		return err
 	}
 	for service, container := range containers {
-		if unsafe := container.unsafe(p); unsafe != "" {
+		if unsafe := container.unsafe(p, r.ops.trial.confined); unsafe != "" {
 			return trialNotIsolated("service " + service + " " + unsafe)
 		}
 	}
@@ -518,11 +556,11 @@ func verifyTrialNetwork(ctx context.Context, name string) error {
 
 // unsafe names what a created container has beyond an own application, or
 // nothing.
-func (c trialContainer) unsafe(p standaloneComposeProject) string {
+func (c trialContainer) unsafe(p standaloneComposeProject, confined []string) string {
 	host, network := c.HostConfig, p.name+"_private"
 	allowed := architecturev2renderer.OwnApplicationCapabilities
 	switch {
-	case host.Privileged || !slices.Equal(host.CapDrop, []string{"ALL"}) || !slices.Equal(host.SecurityOpt, []string{"no-new-privileges:true"}),
+	case host.Privileged || !slices.Equal(host.CapDrop, []string{"ALL"}) || !slices.Equal(host.SecurityOpt, confined),
 		slices.ContainsFunc(host.CapAdd, func(added string) bool { return !slices.Contains(allowed, strings.TrimPrefix(added, "CAP_")) }):
 		return "has more rights than an own application"
 	case len(host.Devices)+len(host.DeviceRequests)+len(host.DeviceCgroupRules)+len(host.VolumesFrom) != 0,

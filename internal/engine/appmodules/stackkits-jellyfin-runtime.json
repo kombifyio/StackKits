@@ -16,10 +16,190 @@
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "optionalAppsetupRef": "setup/jellyfin-owner-bootstrap",
+    "optionalPersonalizationRef": "personalize/application-settings",
     "setupMode": "on-demand",
     "setupActionRefs": [
       "jellyfin-owner-bootstrap"
-    ]
+    ],
+    "tailoring": {
+      "installation": {
+        "path": "/System/Info/Public",
+        "field": "Id"
+      },
+      "signIn": {
+        "path": "/Users/AuthenticateByName",
+        "headers": {
+          "Authorization": "MediaBrowser Client=\"StackKit\", Device=\"StackKit\", DeviceId=\"stackkit-native-setup\", Version=\"1\""
+        },
+        "body": {
+          "Username": "{username}",
+          "Pw": "{password}"
+        },
+        "tokenField": "AccessToken",
+        "sessionHeaders": {
+          "Authorization": "MediaBrowser Client=\"StackKit\", Device=\"StackKit\", DeviceId=\"stackkit-native-setup\", Version=\"1\", Token=\"{token}\""
+        },
+        "signOutPath": "/Sessions/Logout"
+      },
+      "documents": [
+        {
+          "path": "/System/Configuration",
+          "writeMethod": "POST",
+          "writeBody": "document",
+          "settings": [
+            {
+              "id": "server-name",
+              "title": "Name the apps show for this server",
+              "field": "ServerName",
+              "fact": "home-name",
+              "defaults": [
+                "",
+                "Media"
+              ]
+            },
+            {
+              "id": "interface-language",
+              "title": "Language of Jellyfin",
+              "field": "UICulture",
+              "fact": "locale",
+              "defaults": [
+                "en-US"
+              ],
+              "allowed": {
+                "path": "/Localization/Options",
+                "field": "Value"
+              }
+            },
+            {
+              "id": "metadata-language",
+              "title": "Language of titles and descriptions",
+              "field": "PreferredMetadataLanguage",
+              "fact": "language",
+              "defaults": [
+                "en"
+              ],
+              "allowed": {
+                "path": "/Localization/Cultures",
+                "field": "TwoLetterISOLanguageName"
+              }
+            },
+            {
+              "id": "metadata-country",
+              "title": "Country for release dates and age ratings",
+              "field": "MetadataCountryCode",
+              "fact": "country",
+              "defaults": [
+                "US"
+              ],
+              "allowed": {
+                "path": "/Localization/Countries",
+                "field": "TwoLetterISORegionName"
+              }
+            }
+          ]
+        }
+      ],
+      "folders": [
+        {
+          "id": "libraries",
+          "title": "Library",
+          "entries": {
+            "path": "/Library/VirtualFolders",
+            "name": "Name",
+            "locations": "Locations"
+          },
+          "prepared": [
+            "/media/Imports"
+          ],
+          "browse": {
+            "path": "/Environment/DirectoryContents",
+            "query": {
+              "path": "/media",
+              "includeFiles": "false",
+              "includeDirectories": "true"
+            },
+            "name": "Name",
+            "location": "Path"
+          },
+          "create": {
+            "path": "/Library/VirtualFolders",
+            "query": {
+              "name": "{name}",
+              "collectionType": "{kind}",
+              "refreshLibrary": "true"
+            },
+            "body": {
+              "LibraryOptions": {
+                "PathInfos": [
+                  {
+                    "Path": "{location}"
+                  }
+                ],
+                "EnableRealtimeMonitor": true,
+                "SaveLocalMetadata": false
+              }
+            }
+          },
+          "kinds": [
+            {
+              "id": "movies",
+              "title": "Films",
+              "kind": "movies",
+              "names": [
+                "movies",
+                "movie",
+                "films",
+                "film",
+                "filme",
+                "spielfilme",
+                "peliculas",
+                "películas",
+                "cine",
+                "cinema",
+                "cinéma",
+                "电影",
+                "أفلام",
+                "फ़िल्में"
+              ]
+            },
+            {
+              "id": "shows",
+              "title": "Series",
+              "kind": "tvshows",
+              "names": [
+                "tv",
+                "tv shows",
+                "tvshows",
+                "shows",
+                "series",
+                "serien",
+                "fernsehserien",
+                "séries",
+                "电视剧",
+                "剧集",
+                "مسلسلات",
+                "धारावाहिक"
+              ]
+            },
+            {
+              "id": "music",
+              "title": "Music",
+              "kind": "music",
+              "names": [
+                "music",
+                "musik",
+                "musique",
+                "música",
+                "musica",
+                "音乐",
+                "موسيقى",
+                "संगीत"
+              ]
+            }
+          ]
+        }
+      ]
+    }
   },
   "settings": [],
   "capabilities": {

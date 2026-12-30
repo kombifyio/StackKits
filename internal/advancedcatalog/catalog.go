@@ -432,7 +432,7 @@ func New() Catalog {
 			applicationRelocationCandidateEntry(), applicationRelocationAdmitEntry(), applicationRelocationRetireEntry(), applicationRelocationAbortEntry(),
 			applicationUpdateInspectionEntry(), applicationReleaseObservationEntry(),
 			applicationReleaseUpdateEntry(advancedcapability.OperationApplicationReleaseUpdate),
-			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic), applicationReleaseDatabaseMoveEntry()), append(append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...), append(applicationRelocationMemberOperations(), memberRestoreDrillOperations()...)...)...)...),
+			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic), applicationReleaseDatabaseMoveEntry()), append(append(append(applicationReleaseCloseEntries(), append(applicationTailoringEntries(), monitoringReconcileEntry())...), ownApplicationOperations()...), append(applicationRelocationMemberOperations(), memberRestoreDrillOperations()...)...)...)...),
 	}
 	slices.SortFunc(catalog.Operations, func(a, b Operation) int { return cmp.Compare(a.Operation, b.Operation) })
 	return catalog
@@ -504,7 +504,7 @@ func originCertificateEntry(operation, word, summary string, args []string, inpu
 func placeholders() []Placeholder {
 	sha := `^sha256:[0-9a-f]{64}$`
 	return []Placeholder{
-		{Name: "workloadRef", Description: "Exact selected application workload."},
+		{Name: "workloadRef", Description: "Exact selected application workload.", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
 		{Name: "useCase", Description: "Exact selected catalog use case.", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
 		{Name: "releaseOperationId", Description: "Exact application release operation ID an update returned (operation_id).", Pattern: `^release\.[a-z0-9][a-z0-9-]{0,62}\.[0-9]{8}T[0-9]{6}Z$`},
 		{Name: "releaseTag", Description: "Exact release (image tag) of the use case's application.", Pattern: `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`},

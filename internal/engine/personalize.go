@@ -55,6 +55,34 @@ type PersonalizationOutcome struct {
 	AdapterID string                `json:"adapterId"`
 	Status    PersonalizationStatus `json:"status"`
 	Error     string                `json:"error,omitempty"`
+	// Settings is the receipt of an executor that reports one.
+	Settings []PersonalizedSetting `json:"settings,omitempty"`
+}
+
+// PersonalizedSetting is one line of a receipt: which setting, and what became
+// of it. Value is for a preview on the owner's own terminal and never leaves
+// the process as JSON.
+type PersonalizedSetting struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	// Fact names what the value was derived from.
+	Fact  string `json:"fact,omitempty"`
+	Value string `json:"-"`
+}
+
+// States of a PersonalizedSetting.
+const (
+	PersonalizedSet      = "set"       // written in this run and read back
+	PersonalizedPlanned  = "planned"   // would be written, or was not confirmed
+	PersonalizedCurrent  = "current"   // already has this value
+	PersonalizedKept     = "kept"      // a person decided it; it stays
+	PersonalizedNoSource = "no-source" // nothing known to set it from
+)
+
+// PersonalizationReporter is an executor that names what it set.
+type PersonalizationReporter interface {
+	Settings() []PersonalizedSetting
 }
 
 // PersonalizationRunner serializes calls made through the same runner. Callers
@@ -96,6 +124,9 @@ func runPersonalizationTarget(ctx context.Context, target PersonalizationTarget)
 	if err := ctx.Err(); err != nil {
 		outcome.Status, outcome.Error = PersonalizationFailed, err.Error()
 		return outcome
+	}
+	if reporter, ok := target.Executor.(PersonalizationReporter); ok {
+		defer func() { outcome.Settings = reporter.Settings() }()
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {

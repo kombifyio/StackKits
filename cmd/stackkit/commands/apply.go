@@ -208,10 +208,11 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 }
 
 // followConvergedApply completes the pending ledger from the converged child
-// Apply. Every caller uses the same durable post-apply outcome projection.
-func followConvergedApply(ctx context.Context, workspace string) (applyledger.Ledger, error) {
-	ledger, _, err := followConvergedApplyWithAuthority(ctx, workspace, nil, nil)
-	return ledger, err
+// Apply. Every caller uses the same durable post-apply outcome projection and
+// puts the returned account under data.lifecycle of its own result.
+func followConvergedApply(ctx context.Context, workspace string) (*lifecycleTiersReport, error) {
+	_, report, err := followConvergedApplyWithAuthority(ctx, workspace, nil, nil)
+	return report.withoutDetails(), err
 }
 
 func followConvergedApplyWithAuthority(ctx context.Context, workspace string, authority *nativeV2AppliedAuthority, expected *applyledger.Ledger) (ledger applyledger.Ledger, report *lifecycleTiersReport, err error) {

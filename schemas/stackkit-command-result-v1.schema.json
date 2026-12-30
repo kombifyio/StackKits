@@ -102,6 +102,16 @@
       "if": {
         "required": ["command", "status"],
         "properties": {
+          "command": { "const": "stackkit setup tailor" },
+          "status": { "const": "success" }
+        }
+      },
+      "then": { "properties": { "data": { "$ref": "stackkit-setup-tailoring-v1.schema.json" } } }
+    },
+    {
+      "if": {
+        "required": ["command", "status"],
+        "properties": {
           "command": { "const": "stackkit advanced restore-drill run" },
           "status": { "enum": ["success", "failed"] }
         }

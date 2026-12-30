@@ -225,6 +225,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		optionalAppsetupRef: "setup/jellyfin-owner-bootstrap"
 		setupMode:           "on-demand"
 		setupActionRefs: ["jellyfin-owner-bootstrap"]
+		tailoring: _tailoring
 	}
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]
@@ -285,4 +286,79 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			}
 		},
 	]
+}
+
+// _tailoring is what the tailored level sets in Jellyfin. Jellyfin has no other
+// place for these settings than its API; a new server is English, shows the
+// container ID as its name and has no library.
+_tailoring: foundation.#AppModuleV3Tailoring & {
+	let _client = "MediaBrowser Client=\"StackKit\", Device=\"StackKit\", DeviceId=\"stackkit-native-setup\", Version=\"1\""
+	installation: {path: "/System/Info/Public", field: "Id"}
+	signIn: {
+		path: "/Users/AuthenticateByName"
+		headers: Authorization: _client
+		body: {Username: "{username}", Pw: "{password}"}
+		tokenField: "AccessToken"
+		sessionHeaders: Authorization: _client + ", Token=\"{token}\""
+		signOutPath: "/Sessions/Logout"
+	}
+	documents: [{
+		path:        "/System/Configuration"
+		writeMethod: "POST"
+		writeBody:   "document"
+		settings: [
+			// "Media" is the name the owner setup gives a server without one
+			// (jellyfinServerName), so it is no choice of a person.
+			{id: "server-name", title: "Name the apps show for this server", field: "ServerName", fact: "home-name", defaults: ["", "Media"]},
+			{
+				id:    "interface-language"
+				title: "Language of Jellyfin"
+				field: "UICulture"
+				fact:  "locale"
+				defaults: ["en-US"]
+				allowed: {path: "/Localization/Options", field: "Value"}
+			},
+			{
+				id:    "metadata-language"
+				title: "Language of titles and descriptions"
+				field: "PreferredMetadataLanguage"
+				fact:  "language"
+				defaults: ["en"]
+				allowed: {path: "/Localization/Cultures", field: "TwoLetterISOLanguageName"}
+			},
+			{
+				id:    "metadata-country"
+				title: "Country for release dates and age ratings"
+				field: "MetadataCountryCode"
+				fact:  "country"
+				defaults: ["US"]
+				allowed: {path: "/Localization/Countries", field: "TwoLetterISORegionName"}
+			},
+		]
+	}]
+	folders: [{
+		id:    "libraries"
+		title: "Library"
+		entries: {path: "/Library/VirtualFolders", name: "Name", locations: "Locations"}
+		prepared: ["/media/Imports"]
+		browse: {
+			path: "/Environment/DirectoryContents"
+			query: {path: "/media", includeFiles: "false", includeDirectories: "true"}
+			name:     "Name"
+			location: "Path"
+		}
+		create: {
+			path: "/Library/VirtualFolders"
+			query: {name: "{name}", collectionType: "{kind}", refreshLibrary: "true"}
+			// /media is read-only for Jellyfin, so it keeps artwork in /config.
+			body: LibraryOptions: {PathInfos: [{Path: "{location}"}], EnableRealtimeMonitor: true, SaveLocalMetadata: false}
+		}
+		// Everybody with access to Media sees every library, so a folder of the
+		// household's own recordings is left for its owner to add.
+		kinds: [
+			{id: "movies", title: "Films", kind: "movies", names: ["movies", "movie", "films", "film", "filme", "spielfilme", "peliculas", "películas", "cine", "cinema", "cinéma", "电影", "أفلام", "फ़िल्में"]},
+			{id: "shows", title: "Series", kind: "tvshows", names: ["tv", "tv shows", "tvshows", "shows", "series", "serien", "fernsehserien", "séries", "电视剧", "剧集", "مسلسلات", "धारावाहिक"]},
+			{id: "music", title: "Music", kind: "music", names: ["music", "musik", "musique", "música", "musica", "音乐", "موسيقى", "संगीत"]},
+		]
+	}]
 }

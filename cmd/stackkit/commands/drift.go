@@ -128,6 +128,8 @@ type standardDriftReconcileResult struct {
 	Before        driftReport               `json:"before"`
 	Checkpoint    *publicUpgradeCheckpoint  `json:"checkpoint,omitempty"`
 	Transaction   *publicUpgradeTransaction `json:"transaction,omitempty"`
+	// Lifecycle is the account of the application setup after the reconcile.
+	Lifecycle *lifecycleTiersReport `json:"lifecycle,omitempty"`
 }
 
 var driftCmd = &cobra.Command{
@@ -521,7 +523,7 @@ func runDriftReconcile(cmd *cobra.Command, _ []string) error {
 			// gets it, as after a Standard install, and the local backup
 			// follows the re-signed Apply.
 			wd := getWorkDir()
-			_, err = followConvergedApply(cmd.Context(), wd)
+			result.Lifecycle, err = followConvergedApply(cmd.Context(), wd)
 			// Post-reconcile proof: the same drift report, including the
 			// per-stack detailed-exitcode plans, observed after the mutation.
 			ctx := cmd.Context()
@@ -711,7 +713,8 @@ func runStandardDriftReconcile(cmd *cobra.Command) error {
 	if err := mutation.Close(); err != nil {
 		return failStandardDriftReconcile(cmd, result, err)
 	}
-	if _, err := followConvergedApply(ctx, workspace); err != nil {
+	result.Lifecycle, err = followConvergedApply(ctx, workspace)
+	if err != nil {
 		return failStandardDriftReconcile(cmd, result, err)
 	}
 	if driftReconcileJSON {

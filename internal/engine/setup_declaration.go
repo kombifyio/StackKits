@@ -1,10 +1,15 @@
 package engine
 
-import "github.com/kombifyio/stackkits/internal/resolvedplan"
+import (
+	"slices"
 
-// personalizationRefsByModule names the personalize/* adapters that tailor a
-// released module. Preview and execution read the same table, so a module
-// outside it is shown without personalization and never reported as tailored.
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
+)
+
+// personalizationRefsByModule names the personalize/* adapters that brand a
+// released platform module. An application names its adapter in its own
+// declaration. Preview and execution read the same two sources, so a module
+// outside both is shown without personalization and never reported as tailored.
 var personalizationRefsByModule = map[string][]string{
 	"stackkits-basement-core-lite-runtime":    {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding},
 	"stackkits-cloud-core-standalone-runtime": {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding},
@@ -25,6 +30,9 @@ func SetupDeclarationForModule(moduleRef string) (resolvedplan.SetupDeclaration,
 	module, declared, err := EmbeddedAppModuleV3(moduleRef)
 	if err != nil || !declared {
 		return declaration, err
+	}
+	if ref := module.Lifecycle.OptionalPersonalizationRef; ref != "" {
+		declaration.PersonalizationRefs = append(slices.Clone(declaration.PersonalizationRefs), ref)
 	}
 	declaration.AlternativeRef = module.AlternativeRef
 	declaration.ActionRefs = module.Lifecycle.SetupActionRefs

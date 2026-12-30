@@ -167,7 +167,9 @@ import "list"
 // the one-shot components every apply must complete before the entry starts
 // (schema or database creation); optionalAppsetupRef is the owner-triggered
 // application setup that never blocks an apply. Tier-2b optionalPersonalizationRef
-// is non-blocking and idempotent and runs only under tailored.
+// is non-blocking and idempotent and runs only under tailored; for an application
+// tailored through its own API it is personalize/application-settings and
+// tailoring says what is set.
 #AppModuleV3Lifecycle: {
 	minFunctionalLevel:          #AppModuleV3BootstrapLevel | *"clean"
 	requiredSafetyInit:          [...#AppModuleV3Slug] | *[]
@@ -175,6 +177,93 @@ import "list"
 	optionalPersonalizationRef?: #AppModuleV3PersonalizationRef
 	setupMode?:                  "manual" | "automatic" | "on-demand"
 	setupActionRefs?:            [...#AppModuleV3Slug]
+	tailoring?:                  #AppModuleV3Tailoring
+	if tailoring != _|_ {
+		optionalPersonalizationRef: "personalize/application-settings"
+		setupActionRefs: [_]
+	}
+}
+
+// #AppModuleV3ApiPath is a path of the application's own API.
+#AppModuleV3ApiPath: =~"^/[A-Za-z0-9/_.-]*$" & !~"\\.\\.|//"
+
+// #AppModuleV3ApiField names a field of a JSON object; a dot descends into a
+// nested object.
+#AppModuleV3ApiField: =~"^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+
+// #AppModuleV3HouseholdFact is something the applied plan already says about
+// the household: the name of the homelab, and the language, country and time
+// zone of system.locale and system.timezone. language is "de", locale "de-DE".
+#AppModuleV3HouseholdFact: "home-name" | "language" | "locale" | "country" | "time-zone"
+
+// #AppModuleV3Tailoring sets an application up for the household it runs in,
+// after its owner setup and only at the tailored level. It uses the
+// application's documented API and the owner account the module's setup action
+// keeps on the node. internal/appsetup/tailoring.go executes every declaration
+// with the same rules (ADR-0055 §4): a value is written only while it is the
+// application's own default or the value StackKits set last, a value a person
+// changed is theirs for good, and the receipt names settings, never values.
+#AppModuleV3Tailoring: {
+	// installation is readable without signing in and stays the same for one
+	// installation. A new installation starts a new record.
+	installation: {path: #AppModuleV3ApiPath, field: #AppModuleV3ApiField}
+	// signIn exchanges the owner account for a session. A value may hold
+	// {username}, {email} or {password}, a session header {token}.
+	signIn: {
+		path: #AppModuleV3ApiPath
+		headers?: [string]: string
+		body: [string]:     string
+		tokenField: #AppModuleV3ApiField
+		sessionHeaders: [string]: string
+		signOutPath?: #AppModuleV3ApiPath
+	}
+	documents?: [...#AppModuleV3TailoringDocument] & list.MinItems(1)
+	folders?: [...#AppModuleV3TailoringFolders] & list.MinItems(1)
+}
+
+// #AppModuleV3TailoringDocument is one JSON settings document. writeBody
+// "document" returns the whole document with only the declared fields changed;
+// "fields" sends the changed fields alone.
+#AppModuleV3TailoringDocument: {
+	path:        #AppModuleV3ApiPath
+	writeMethod: "POST" | "PUT" | "PATCH"
+	writeBody:   "document" | "fields"
+	settings: [...{
+		id: #AppModuleV3Slug
+		// title is what the receipt and the preview call the setting.
+		title: string & !=""
+		field: #AppModuleV3ApiField
+		fact:  #AppModuleV3HouseholdFact
+		// defaults are the values the application starts with.
+		defaults: [...(string | null)] & list.MinItems(1)
+		// allowed lists the values the application offers, as objects with
+		// that field. A fact it does not offer sets nothing.
+		allowed?: {path: #AppModuleV3ApiPath, field: #AppModuleV3ApiField}
+	}] & list.MinItems(1)
+}
+
+// #AppModuleV3TailoringFolders turns folders the household already has into
+// entries of the application, such as media folders into libraries. As soon as a
+// person adds an entry of their own, the list is theirs.
+#AppModuleV3TailoringFolders: {
+	id:    #AppModuleV3Slug
+	title: string & !=""
+	// entries lists what exists; locations holds the folders of an entry.
+	entries: {path: #AppModuleV3ApiPath, name: #AppModuleV3ApiField, locations: #AppModuleV3ApiField}
+	// prepared are locations the module's own setup action adds.
+	prepared?: [...#AppModuleV3AbsolutePath]
+	// browse lists the folders the application itself can read.
+	browse: {path: #AppModuleV3ApiPath, query?: [string]: string, name: #AppModuleV3ApiField, location: #AppModuleV3ApiField}
+	// create adds one entry; its strings may hold {name}, {location} and {kind}.
+	create: {path: #AppModuleV3ApiPath, query?: [string]: string, body?: {...}}
+	kinds: [...{
+		id:    #AppModuleV3Slug
+		title: string & !=""
+		kind:  string & !=""
+		// names are the folder names this kind goes by, in lower case with
+		// spaces instead of dots, hyphens and underscores.
+		names: [...(string & !="")] & list.MinItems(1)
+	}] & list.MinItems(1)
 }
 
 // #AppModuleV3Route is the governed service endpoint of the entry component.

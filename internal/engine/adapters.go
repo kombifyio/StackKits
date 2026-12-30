@@ -53,6 +53,9 @@ var adapters = map[string]Adapter{
 	PersonalizeHomepageTailoring:   {Ref: PersonalizeHomepageTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeUptimeKumaTailoring: {Ref: PersonalizeUptimeKumaTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeHomarrTailoring:     {Ref: PersonalizeHomarrTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	// Executes the tailoring declaration of any application module through the
+	// application's own API.
+	PersonalizeApplicationSettings: {Ref: PersonalizeApplicationSettings, Kind: AdapterPersonalize, Owner: "internal/appsetup (tailoring.go)"},
 }
 
 const personalizeAdapterOwner = "internal/engine (personalize_adapters.go)"

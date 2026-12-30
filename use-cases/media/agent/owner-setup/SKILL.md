@@ -26,6 +26,25 @@ never overwrite an established owner's credentials. At bootstrap level `clean`,
 Tier-2 setup is skipped and the service stays private behind the Access Gate
 until you run setup.
 
+At `tailored`, `apply` also sets Jellyfin up for the household: server name,
+language, metadata language and country, and a library for each folder under
+`/media` named for films, series or music. It takes them from the applied Plan
+(`system.locale`, the homelab's name), so ask the owner for none of them. Values
+and libraries a person changed or removed stay that way. Everybody with access
+to Media sees every library, so a folder of the household's own recordings is
+never added; the owner decides that inside Jellyfin.
+
+```sh
+stackkit setup tailor media --dry-run
+stackkit setup tailor media --owner-approve
+```
+
+Show the owner the preview first. The second command is needed only when
+Jellyfin was already set up by hand, which `apply` leaves alone. If the language
+is wrong, correct `system.locale` in the StackSpec, then generate and apply.
+With `--json` the receipt names each setting and its state (`set`, `current`,
+`kept`, `no-source`), never its value.
+
 To run or re-verify owner setup manually on an existing installation whose
 credentials are not yet in custody, place your administrator credentials in the
 owner-only workspace file `.stackkit/setup/media-owner.json` (`0600`).

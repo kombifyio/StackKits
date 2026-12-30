@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stackkits.dev/schemas/stackkit-setup-tailoring-v1.schema.json",
+  "title": "StackKit setup tailoring v1",
+  "description": "Data of the stackkit.command-result/v1 envelope of a successful `stackkit setup tailor <workload> --json`: which settings of the application fit the household now, or would with `--dry-run`. It names settings and never carries a value, an account or an address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "workloadRef", "bootstrapLevel", "dryRun", "arranged", "settings"],
+  "properties": {
+    "schemaVersion": { "const": "stackkit.setup-tailoring/v1" },
+    "workloadRef": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "bootstrapLevel": {
+      "description": "Applied setup level of the workload. Only `tailored` can be run; `--dry-run` works at every level.",
+      "enum": ["clean", "identity", "tailored"]
+    },
+    "dryRun": { "type": "boolean" },
+    "arranged": {
+      "description": "A person had set the application up before StackKits first looked at it. An Apply leaves it alone; only this command, asked for by the owner, fills in what still has the application's default.",
+      "type": "boolean"
+    },
+    "settings": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "$ref": "#/$defs/setting" }
+    }
+  },
+  "$defs": {
+    "setting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "state"],
+      "properties": {
+        "id": {
+          "description": "Stable name of the setting, declared by the application module.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}(/[a-z0-9][a-z0-9-]{0,62})?$"
+        },
+        "title": { "description": "Readable name of the setting, declared by the application module.", "type": "string", "minLength": 1, "maxLength": 120 },
+        "state": {
+          "description": "set: written in this run and read back. current: already has this value. kept: a person decided it and it stays. planned: would be written, or was not confirmed. no-source: nothing known to set it from.",
+          "enum": ["set", "current", "kept", "planned", "no-source"]
+        },
+        "fact": { "description": "What the value is derived from, never the value.", "type": "string", "maxLength": 120 }
+      }
+    }
+  }
+}

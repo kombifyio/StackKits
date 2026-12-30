@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:7a4ce0946941972348daf26d357dbf57b6bc3ea1b4ef1f29d98c06fb5bca9e04",
+  "contentDigest": "sha256:fb8377f35e832c541472ba139aa904ec1340842947ad08f2f77322f482287c81",
   "operations": [
     {
       "command": [
@@ -2982,6 +2982,62 @@
       "ownerApproval": true,
       "title": "Set up application",
       "toolName": "stackkit_setup"
+    },
+    {
+      "arguments": [
+        {
+          "description": "applied workload at the bootstrap level tailored, such as media",
+          "kind": "string",
+          "name": "workload_ref",
+          "required": true
+        }
+      ],
+      "command": [
+        "setup",
+        "tailor",
+        "--json",
+        "--owner-approve"
+      ],
+      "description": "Use after stackkit_setup_tailor_preview, when the owner wants it. Sets the application's name, language, country and libraries from the applied plan; a value a person changed stays.",
+      "destructive": false,
+      "id": "stackkit.setup.tailor",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Set an application up for the household",
+      "toolName": "stackkit_setup_tailor"
+    },
+    {
+      "arguments": [
+        {
+          "description": "applied workload, such as media",
+          "kind": "string",
+          "name": "workload_ref",
+          "required": true
+        },
+        {
+          "description": "must be true; without it the command refuses",
+          "flag": "--dry-run",
+          "kind": "boolean",
+          "name": "dry_run",
+          "required": true
+        }
+      ],
+      "command": [
+        "setup",
+        "tailor",
+        "--json"
+      ],
+      "description": "Use to see what an application would be set to for this household, and which settings a person already chose. Reads the application only; changes nothing.",
+      "destructive": false,
+      "id": "stackkit.setup.tailor.preview",
+      "idempotent": true,
+      "mutation": false,
+      "openWorld": false,
+      "ownerApproval": false,
+      "title": "Preview the household setup",
+      "toolName": "stackkit_setup_tailor_preview"
     },
     {
       "arguments": [

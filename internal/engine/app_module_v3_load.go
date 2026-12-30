@@ -153,6 +153,9 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 			return fail(ErrUnknownAdapter, path+".lifecycle.optionalPersonalizationRef", "%q is not a registered personalization adapter", ref)
 		}
 	}
+	if err := validateAppModuleV3Tailoring(module.Lifecycle, path+".lifecycle.tailoring"); err != nil {
+		return err
+	}
 	if module.Backup != nil {
 		if ref := module.Backup.HookRef; ref != "" {
 			if _, ok := LookupAdapter(AdapterHook, ref); !ok {

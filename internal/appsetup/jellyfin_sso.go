@@ -137,7 +137,8 @@ func (r *JellyfinOwnerResult) EnsureSSO(ctx context.Context, client *http.Client
 // language of the home.
 const jellyfinPasskeySignIn = `<form action="/sso/OID/start/pocketid"><button type="submit" class="raised block emby-button button-submit">Passkey</button></form>`
 
-// jellyfinServerName is what apps and the browser tab show for this server.
+// jellyfinServerName is what apps and the browser tab show for this server until
+// the tailored setup names it after the home; the module lists it as a default.
 const jellyfinServerName = "Media"
 
 // presentSignIn puts the passkey on the sign-in page and names the server. It

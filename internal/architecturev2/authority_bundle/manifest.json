@@ -6,7 +6,7 @@
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
     "definitions/modern-homelab.json": "sha256:91bb6ff2cf96c6200d2da9916366a1e9cd50010d9e9def9ffbe27f6ab3403aad",
     "neutral-image-profiles.json": "sha256:bfcdcf1cd7520aaf9df38149cff9dd88f435f088b9313e212056959e9fae6780",
-    "operations.json": "sha256:50c5b954961eca7725cd9819adefee69dae9272b07c4e1aadef4adf7b385cff3"
+    "operations.json": "sha256:4ee81859259c202cda1202a4aa50c25856193c01a7b82518e04be0160dc547af"
   },
   "documents": {
     "catalog": "catalog.json",

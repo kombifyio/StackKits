@@ -139,7 +139,8 @@
   "placeholders": [
     {
       "name": "workloadRef",
-      "description": "Exact selected application workload."
+      "description": "Exact selected application workload.",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
     },
     {
       "name": "useCase",
@@ -2536,6 +2537,92 @@
           "schemaVersion": "stackkit.own-application-adoption/v1",
           "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
           "description": "Rows kept, changed or refused, the plan digest, the outcome code and, after adoption, the own-application result and retention deadline; environment values never appear."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.tailor",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Set one application up for its household from facts the applied plan already holds: the homelab's name, its language and country, and the folders that exist. Only a setting that still has the application's own default, or the value set here before, changes; what a person changed stays. Owner approval also covers an application a person had arranged before StackKits first looked, which an Apply leaves alone.",
+      "command": "stackkit setup tailor",
+      "argv": [
+        "setup",
+        "tailor",
+        "{workloadRef}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.setup-tailoring/v1",
+          "schema": "schemas/stackkit-setup-tailoring-v1.schema.json",
+          "description": "Every setting by id and readable name with what became of it, never a value."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.actionable-error/v1",
+          "schema": "schemas/stackkit-actionable-error-v1.schema.json",
+          "description": "reasonCode is tailoring_unavailable (nothing to set in this application), tailoring_level_required (it is not applied at the level tailored), tailoring_busy (a backup or another change runs on the server), tailoring_incomplete (the application did not answer or did not take every setting; repeating is safe), or names a condition of the local authority."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "owner-approval",
+        "advanced": "owner-approval"
+      }
+    },
+    {
+      "operation": "application.tailor.preview",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Read one application and name the settings application.tailor would change, the ones that already fit and the ones a person decided. Nothing is written, neither in the application nor on the node. It works at every setup level.",
+      "command": "stackkit setup tailor",
+      "argv": [
+        "setup",
+        "tailor",
+        "{workloadRef}",
+        "--dry-run",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.setup-tailoring/v1",
+          "schema": "schemas/stackkit-setup-tailoring-v1.schema.json",
+          "description": "dryRun is true; a setting that would change has the state planned. Names and states only, never a value."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.actionable-error/v1",
+          "schema": "schemas/stackkit-actionable-error-v1.schema.json",
+          "description": "reasonCode is tailoring_unavailable (nothing to set in this application), tailoring_level_required (it is not applied at the level tailored), tailoring_busy (a backup or another change runs on the server), tailoring_incomplete (the application did not answer or did not take every setting; repeating is safe), or names a condition of the local authority."
         }
       ],
       "events": [],

@@ -39,7 +39,7 @@ test -d "$root"
 cd "$root"
 list=$(find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2)
 files=$(printf '%s\n' "$list" | grep -c . || true)
-bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {print s+0}')
+bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n", s}')
 digest=$(printf '%s\n' "$list" | sha256sum | cut -d' ' -f1)
 echo "$files $bytes $digest"`
 	stagingValidationScript = `root=$1
@@ -508,7 +508,7 @@ test -d "$root"
 cd "$root"
 list=$(find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2)
 files=$(printf '%s\n' "$list" | grep -c . || true)
-bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {print s+0}')
+bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n", s}')
 meta=$(find . -exec stat -c '%F|%a|%u:%g|%n' {} + | LC_ALL=C sort)
 links=$(find . -type l -exec sh -c 'for l do printf "%s -> %s\n" "$l" "$(readlink "$l")"; done' sh {} + | LC_ALL=C sort)
 digest=$(printf '%s\n--meta--\n%s\n--links--\n%s\n' "$list" "$meta" "$links" | sha256sum | cut -d' ' -f1)
@@ -519,7 +519,7 @@ test -d "$root"
 cd "$root"
 list=$(find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2)
 files=$(printf '%s\n' "$list" | grep -c . || true)
-bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {print s+0}')
+bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n", s}')
 digest=$(printf '%s\n' "$list" | sha256sum | cut -d' ' -f1)
 metadata=$(find . -exec stat -c '%F|%a|%u|%g|%n' {} \; | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
 echo "$files $bytes $digest $metadata"`

@@ -50,6 +50,9 @@ const (
 	PersonalizeHomepageTailoring   = "personalize/homepage-tailoring"
 	PersonalizeUptimeKumaTailoring = "personalize/uptime-kuma-tailoring"
 	PersonalizeHomarrTailoring     = "personalize/homarr-tailoring"
+	// PersonalizeApplicationSettings executes the tailoring an application
+	// module declares; internal/appsetup owns it.
+	PersonalizeApplicationSettings = "personalize/application-settings"
 )
 
 // Default node paths of the managed personalization directories. The

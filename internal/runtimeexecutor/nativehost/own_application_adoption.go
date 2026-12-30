@@ -19,12 +19,14 @@ import (
 const (
 	// ownAdoptionMeasureScript prints the files and bytes below the source and
 	// the free bytes of the Docker volume filesystem (an anonymous probe volume).
+	// The awk of the helper image prints 5.3248e+10 for a large number unless it
+	// is told the format.
 	ownAdoptionMeasureScript = `src=$1
 probe=$2
 test -d "$src"
 files=$(find "$src" -type f | wc -l)
-bytes=$(find "$src" -type f -exec stat -c %s {} + | awk '{s+=$1} END {print s+0}')
-free=$(df -Pk "$probe" | awk 'NR==2 {print $4*1024}')
+bytes=$(find "$src" -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n", s}')
+free=$(df -Pk "$probe" | awk 'NR==2 {printf "%.0f\n", $4*1024}')
 echo "$files $bytes $free"`
 	// ownAdoptionCopyScript empties the destination, then copies the source
 	// directory itself so ownership and permissions survive.
@@ -47,7 +49,7 @@ test -d "$root"
 cd "$root"
 list=$(find . -type f -exec sha256sum {} + | LC_ALL=C sort -k 2)
 files=$(printf '%s\n' "$list" | grep -c . || true)
-bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {print s+0}')
+bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n", s}')
 digest=$(printf '%s\n' "$list" | sha256sum | cut -d' ' -f1)
 meta=$(find . -exec stat -c '%F %a %u %g %n' {} + | LC_ALL=C sort -k 5 | sha256sum | cut -d' ' -f1)
 echo "$files $bytes $digest $meta"`

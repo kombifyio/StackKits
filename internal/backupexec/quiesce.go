@@ -275,13 +275,17 @@ func (q *dockerV2Quiescer) StartContainer(ctx context.Context, id string) error 
 		}
 	}
 	// startUnknown holds a start whose CLI was killed at its bound. The daemon
-	// may still have applied it, so the start is never repeated; the state
-	// check below decides with a fresh bounded client. Only the exact
+	// may still have applied it, so the start is never repeated blindly; the
+	// state check below decides with a fresh bounded client. Only the exact
 	// container, verified and running stably, settles it; anything else fails
 	// with the unknown outcome kept in the chain.
 	var startUnknown error
 	if !controlled {
-		if err := client.StartContainer(ctx, container.ID); err != nil {
+		startClient, err := q.clientWithCap(ctx, quiesceStartTimeout)
+		if err != nil {
+			return err
+		}
+		if err := startClient.StartContainer(ctx, container.ID); err != nil {
 			if !errors.Is(err, docker.ErrCommandBoundEnded) {
 				return fmt.Errorf("start Docker container %q: %w", container.ID, err)
 			}

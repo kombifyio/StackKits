@@ -110,6 +110,10 @@ type dockerApplicationGraph struct {
 const (
 	quiesceStopGrace   = 20 * time.Second
 	quiesceStopTimeout = quiesceStopGrace + 60*time.Second
+	// quiesceStartTimeout is longer than a quick call: right after a snapshot
+	// the disk is busy. A database whose start was ended after 30 seconds
+	// stayed stopped on a real server.
+	quiesceStartTimeout = 2 * time.Minute
 )
 
 // NewDockerV2Quiescer returns the rootful, local Docker controller governed by

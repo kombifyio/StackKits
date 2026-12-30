@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "7ff649595efcae5dfa40e3171dace9ff12b7706f",
-  "authority_bundle_sha256": "deecbef11f7bb1b6856a2538d799949b1d91693552aaeae904a27a3963c79c50",
+  "source_sha": "2de37495392ecdd993d16977107b8050309b56ae",
+  "authority_bundle_sha256": "15a6dbbc041325b825d4f9abf72838a517e865884976d59a87367a4429e1d612",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -21101,6 +21101,37 @@
       "owner_approval": true
     },
     {
+      "id": "stackkit.setup.tailor",
+      "tool_name": "stackkit_setup_tailor",
+      "title": "Set an application up for the household",
+      "description": "Use after stackkit_setup_tailor_preview, when the owner wants it. Sets the application's name, language, country and libraries from the applied plan; a value a person changed stays.",
+      "command": [
+        "setup",
+        "tailor",
+        "--json",
+        "--owner-approve"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.setup.tailor.preview",
+      "tool_name": "stackkit_setup_tailor_preview",
+      "title": "Preview the household setup",
+      "description": "Use to see what an application would be set to for this household, and which settings a person already chose. Reads the application only; changes nothing.",
+      "command": [
+        "setup",
+        "tailor",
+        "--json"
+      ],
+      "mutation": false,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": false
+    },
+    {
       "id": "stackkit.smart-home.integrations.configure",
       "tool_name": "stackkit_smart_home_integrations_configure",
       "title": "Configure Smart Home integration",
@@ -21327,5 +21358,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "536041ecc3bce1aaa636de35513d4dc28402e12c42a720d718e0e21d7fcb1968"
+  "catalog_sha256": "2ed1debb6566212da26d9988a8578db7c80c7fb8ab507a0dc3d93a53efb7276b"
 }
