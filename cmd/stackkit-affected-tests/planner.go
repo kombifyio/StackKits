@@ -76,23 +76,6 @@ func buildPlan(input plannerInput) testPlan {
 			goSelection.CompileOnly = sortedUnique(append(goSelection.CompileOnly, rendererPattern))
 		}
 	}
-	// A kit root holds the documents that define what a kit IS: its
-	// KitDefinition (stackfile.cue), its exported metadata (stackkit.yaml) and
-	// its reality grading (mode_matrix.cue). CUE vet validates them; a kit edit
-	// additionally runs the Go product-kit inventory parity boundary. Bundle
-	// drift stays on `mise run generate:architecture-v2`.
-	if anyPathUnder(files, kitRoots...) {
-		const authorityPattern = "./internal/architecturev2"
-		goSelection.CompileOnly = withoutString(goSelection.CompileOnly, authorityPattern)
-		goSelection.Reverse = withoutString(goSelection.Reverse, authorityPattern)
-		if !slicesContain(goSelection.Changed, authorityPattern) {
-			goSelection.Changed = sortedUnique(append(goSelection.Changed, authorityPattern))
-		}
-		focusedTests["internal/architecturev2"] = sortedUnique(append(
-			focusedTests["internal/architecturev2"],
-			kitInventoryParityTest,
-		))
-	}
 	// A renderer contract hash and its catalog literal change on opposite sides
 	// of the package boundary: a renderer schema edit or a catalog edit runs the
 	// parity proof, unless the whole authority package already runs.

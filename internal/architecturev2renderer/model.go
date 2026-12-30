@@ -272,31 +272,6 @@ type rawModuleRenderInputBinding struct {
 	DefaultValue json.RawMessage `json:"defaultValue,omitempty"`
 }
 
-type rawPublicServiceRouteV2 struct {
-	ID               string                      `json:"id"`
-	ServiceRef       string                      `json:"serviceRef"`
-	ModuleRef        string                      `json:"moduleRef"`
-	OriginSiteRef    string                      `json:"originSiteRef"`
-	OriginNodeRefs   []string                    `json:"originNodeRefs"`
-	BackendPoolRef   string                      `json:"backendPoolRef"`
-	BackendPool      rawPublicRouteBackendPoolV2 `json:"backendPool"`
-	Exposure         string                      `json:"exposure"`
-	Protocol         string                      `json:"protocol"`
-	UpstreamProtocol string                      `json:"upstreamProtocol"`
-	Port             int                         `json:"port"`
-	TargetPort       int                         `json:"targetPort"`
-	Host             string                      `json:"host,omitempty"`
-	Path             string                      `json:"path,omitempty"`
-	Access           rawPublicRouteAccessV2      `json:"access"`
-	TLS              rawPublicRouteTLSV2         `json:"tls"`
-	HealthGateRef    string                      `json:"healthGateRef"`
-}
-
-type rawPublicServiceRouteV3 struct {
-	rawPublicServiceRouteV2
-	HealthProbe rawPublicRouteHealthProbeV3 `json:"healthProbe"`
-}
-
 type rawServiceEndpointOriginSelectionV2 struct {
 	SiteKinds               []string `json:"siteKinds"`
 	MinSites                int      `json:"minSites"`

@@ -168,10 +168,6 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-stalwart-runtime", goPrefix: "stalwart", entrypoint: true},
 }
 
-func run(repoFlag, outFlag string) error {
-	return runWithOptions(repoFlag, outFlag, "", "all", false)
-}
-
 func runWithOptions(repoFlag, outFlag, sourceFlag, profilesFlag string, project bool) error {
 	repoRoot, source, profiles, err := resolveBundleInputs(repoFlag, sourceFlag, profilesFlag, project)
 	if err != nil {

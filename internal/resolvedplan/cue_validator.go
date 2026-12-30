@@ -36,15 +36,6 @@ type CUEContractValidator struct {
 	initialized     bool
 }
 
-// NewCUEContractValidatorFromSources binds validation to an immutable,
-// in-memory CUE module. virtualModuleRoot is an absolute namespace only; the
-// constructor and subsequent validation never trust or materialize authority
-// from that host path.
-// Source keys are module-relative slash paths such as cue.mod/module.cue.
-func NewCUEContractValidatorFromSources(virtualModuleRoot string, sources map[string][]byte) (*CUEContractValidator, error) {
-	return NewCUEContractValidatorFromSourcesForAuthority(virtualModuleRoot, sources, DevelopmentPlanAuthority())
-}
-
 // NewCUEContractValidatorFromSourcesForAuthority additionally binds every
 // verified plan to one exact product or contract-fixture authority class.
 func NewCUEContractValidatorFromSourcesForAuthority(virtualModuleRoot string, sources map[string][]byte, authority PlanAuthority) (*CUEContractValidator, error) {

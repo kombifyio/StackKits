@@ -148,18 +148,6 @@ type lifecycleTier2TargetReport struct {
 	RetryAction    string `json:"retryAction,omitempty"`
 }
 
-// buildLifecycleTiersReport summarizes Tier 1 and Tier 2 from the applied
-// ResolvedPlan. A clean or owner-input-required workload is not retried by
-// retry-appsetup: the owner runs `stackkit setup <workload> --owner-approve`
-// or raises the workload's level in the StackSpec and applies it.
-func buildLifecycleTiersReport(workspace string, outcomes []automaticOwnerSetupOutcome) *lifecycleTiersReport {
-	return buildLifecycleTiersReportWithLevels(workspace, outcomes, nil)
-}
-
-func buildLifecycleTiersReportWithLevels(workspace string, outcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) *lifecycleTiersReport {
-	return buildLifecycleTiersReportWithAuthority(workspace, outcomes, levels, nil)
-}
-
 func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels, preVerified *nativeV2AppliedAuthority) *lifecycleTiersReport {
 	report := &lifecycleTiersReport{SchemaVersion: lifecycleTiersSchemaVersion, Tier1: lifecycleTier1Report{Status: "passed"}}
 	if levels == nil && preVerified != nil {

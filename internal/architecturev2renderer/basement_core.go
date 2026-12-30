@@ -459,10 +459,6 @@ type closedLocalCoreProfile struct {
 	renderCompose    func(string) []byte
 }
 
-// basementDefaultDomain mirrors basement-kit/stackfile.cue. Enrolled devices
-// resolve this private domain through the scoped LAN-DNS profile.
-const basementDefaultDomain = "lab.home"
-
 // Two or more labels: the login session cookie is scoped to the domain, so a
 // single label (a public suffix under the default rule) cannot carry a login.
 var basementDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)

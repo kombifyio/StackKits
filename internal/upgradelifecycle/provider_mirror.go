@@ -401,16 +401,6 @@ func writeProviderMirrorFileAtomic(directory, name string, data []byte) error {
 	return os.Rename(temporaryName, filepath.Join(directory, name))
 }
 
-// recoveredReleaseProviderMirror selects the mirror for a recovered release
-// executable. The snapshot retains only the executable, which embeds its
-// provider manifest verbatim; the installation mirror wins when it carries
-// that manifest, otherwise the kept mirror of an earlier staging of the same
-// release does.
-func recoveredReleaseProviderMirror(workspace string, executable []byte) (string, bool) {
-	mirror, _, ok := recoveredReleaseProviderMirrorManifest(workspace, executable)
-	return mirror, ok
-}
-
 func findVerifiedMirrorOnDisk(workspace string, match func(manifest []byte) bool) (string, []byte, bool) {
 	var candidates []string
 	if installed, ok := installationProviderMirror(); ok {

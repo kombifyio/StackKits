@@ -286,10 +286,6 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 			return err
 		}
 	}
-	journey, err := prepareJourneyImageUpdate(moduleDirectory, moduleBumpService, service.Image+":"+service.Tag, service.Image+":"+newTag)
-	if err != nil {
-		return err
-	}
 	var rewritten []byte
 	if owner.singleService {
 		rewritten, err = rewriteSingleServiceImage(source, author, service.Image, oldTag, oldDigest, moduleBumpTag, moduleBumpDigest)
@@ -331,13 +327,10 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 		}
 	}
 	if moduleBumpDryRun {
-		if journey != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "custom journey %s: %s:%s -> %s:%s\n", journey.path, service.Image, service.Tag, service.Image, newTag)
-		}
 		_, err := cmd.OutOrStdout().Write(rewritten)
 		return err
 	}
-	if err := (imageUpdate{path: path, before: source, after: rewritten}).publish(journey); err != nil {
+	if err := (imageUpdate{path: path, before: source, after: rewritten}).publish(); err != nil {
 		return err
 	}
 	output.Success("bumped Foundation %s/%s to %s:%s; regenerate with mise run generate:architecture-v2", owner.module, owner.component, service.Image, newTag)

@@ -62,15 +62,6 @@ type commandResult struct {
 // what it did.
 type OverlayResync func(ctx context.Context, root string, now time.Time) (string, error)
 
-// NewCommand returns the public `stackkit user` command tree.
-func NewCommand() *cobra.Command {
-	return newCommandWithFiles(nil, nil, nil, nil)
-}
-
-func newCommand(api householdAPI) *cobra.Command {
-	return newCommandWithFiles(api, nil, nil, nil)
-}
-
 // NewCommandWithFilesProvisioner returns the public user tree with the native
 // Files account hook, the VPN add-on overlay resync and the rest of a domain
 // change supplied by the root command package.

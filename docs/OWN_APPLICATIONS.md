@@ -731,9 +731,12 @@ exactly this application, action, `--operation-id` and the `--review-digest` of
 its dry run. Any other call is denied (`advanced_capability_*`) before anything
 changes, so a capability is never replayed for another application, action,
 operation or review. Dry runs, `status` and `logs` need none; `create` and
-`remove` keep their admission. A standalone node runs these actions in Standard
-Mode under `--owner-approve` and refuses a capability. Homelab dispatches them
-as the catalog operations `own-application.status`, `.logs`, `.review`,
+`remove` keep their admission: Owner approval and the review digest. A
+standalone node runs these actions in Standard Mode under `--owner-approve` and
+refuses a capability. The operations catalog names them
+`own-application.create.review` and `.create` (both take the desired document
+as a file, and the secrets file when it declares secrets),
+`own-application.status`, `.logs`, `.review`,
 `.start`, `.stop`, `.restart`, `.update.review`, `.update`, `.rollback`,
 `.checkpoint-rollback.review`, `.checkpoint-rollback`,
 `.checkpoint-discard.review`, `.checkpoint-discard` and `.backup`

@@ -403,14 +403,6 @@ func filterCloudComposeMapping(compose, section string, removed map[string]struc
 	return output.String()
 }
 
-func validateCloudComposeArtifact(content []byte, render func(string, string) []byte) bool {
-	domain, prefix, ok := CloudComposeIdentityAddress(content)
-	if !ok {
-		return false
-	}
-	return bytes.Equal(content, render(domain, prefix))
-}
-
 func sha256Bytes(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

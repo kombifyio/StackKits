@@ -15,7 +15,6 @@ import (
 // Used by:
 //   - stackkit kit export (writes to disk)
 //   - stackkit kit roundtrip (compares against original)
-//   - kit_export_test.go golden tests
 func ExportYAML(def KitDefinition) ([]byte, error) {
 	// Strip meta fields injected by import path so they don't leak into the
 	// reconstructed YAML.

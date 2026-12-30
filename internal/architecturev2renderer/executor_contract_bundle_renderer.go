@@ -21,31 +21,6 @@ type executorContractBundleRenderer struct {
 	contract RendererContract
 }
 
-// CoreRuntimeExecutorBundleRendererContract returns the exact immutable
-// renderer identity for the shared generation-only executor handoff.
-func CoreRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(coreRuntimeModuleID)).contract
-}
-
-// LocalRuntimeExecutorBundleRendererContract returns the exact immutable
-// renderer identity for the Home-local generation-only executor handoff.
-func LocalRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(localRuntimeModuleID)).contract
-}
-
-// CloudPrivateAdminMeshExecutorBundleRendererContract returns the exact
-// generation-only private admin-mesh handoff identity.
-func CloudPrivateAdminMeshExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(cloudPrivateAdminMeshModuleID)).contract
-}
-
-// ModernHomeRuntimeExecutorBundleRendererContract returns the retired Modern
-// Home umbrella identity for isolated migration diagnostics only. Product v2
-// plans cannot select or render it; concrete workload modules own execution.
-func ModernHomeRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(modernHomeRuntimeModuleID)).contract
-}
-
 // CloudHostSecurityExecutorBundleRendererContract returns the exact typed,
 // provider-free Cloud host-security handoff identity.
 func CloudHostSecurityExecutorBundleRendererContract() RendererContract {
@@ -82,14 +57,6 @@ func FederationObservabilityExecutorBundleRendererContract() RendererContract {
 
 func HomePrivateRemoteAccessExecutorBundleRendererContract() RendererContract {
 	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homePrivateRemoteAccessModuleID)).contract
-}
-
-func HomePublicPublishEgressExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homePublicPublishEgressModuleID)).contract
-}
-
-func HomeEncryptedOffsiteBackupExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homeEncryptedOffsiteBackupModuleID)).contract
 }
 
 func BridgePublicationExecutorBundleRendererContract() RendererContract {

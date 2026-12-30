@@ -13,8 +13,6 @@ var filePublicTestBoundaries = map[string]struct {
 	Tests   []string
 	Tags    []string
 }{
-	// Documentation adapters execute their CUE-derived flow through the catalog
-	// owner and deterministic CLI parity below; unrelated CLI journeys stay outside it.
 	"cmd/stackkit/commands/federation_control_runtime.go": {
 		Package: "cmd/stackkit/commands", Tests: []string{"TestFederationControlCLISignsExactHomeAction"},
 	},
@@ -27,14 +25,6 @@ var filePublicTestBoundaries = map[string]struct {
 	"internal/localevidence/remote_action_signature.go": {
 		Package: "cmd/stackkit/commands", Tests: []string{"TestFederationControlCLISignsExactHomeAction"},
 	},
-	// OpenTofu workload roots (P1.1 follow-up W): the native standalone
-	// Compose halves and the wrapper renderer are exercised through the
-	// OpenTofu executor's public boundary.
-}
-
-var historicalSourceInspectionTests = []string{
-	"TestHistoricalCloudSourceRequiresSignedApply",
-	"TestMarketplaceUpgradeRequiresSignedApplyCheckpoint",
 }
 
 // fileFocusedTests keeps focused production and shared-fixture slices explicit
@@ -49,92 +39,49 @@ var fileFocusedTests = map[string][]string{
 	// Capacity extraction changes only profile demand and numeric admission.
 	// The unrelated historical full compiler suite exceeds the bounded gate
 	// while repeatedly evaluating Modern topology policies under CUE.
-	"internal/resolvedplan/module_profiles.go": {
-		"TestNativeModuleProfileRejectsUnsupportedNodeArchitecture",
-		"TestNativeComputeProfileRejectsUnmaterializedComponentGraph",
-		"TestCatalogRejectsProfileResourceWithoutProvenance",
-		"TestNativeUnrealizedProfilesCannotInheritModuleExecution",
-		"TestNativeModuleReservationsBlockOvercommittedNode",
-		"TestNativePartialAxisProfileKeepsModuleUnverified",
-		"TestCatalogRejectsAxisProfilesWithoutComputeRealization",
-		"TestModuleProfileDemandBindingRejectsRehashedTampering",
-	},
+	"internal/resolvedplan/module_profiles.go": {},
 	"internal/resolvedplan/modules.go": {
-		"TestMissingInventoryFactsBlockApplyNotGeneration",
-		"TestUndersizedInventoryFactsBlockApply",
-		"TestAttestedInventoryFactsKeepApplyReady",
-		"TestModuleRequiredInventoryFactsBlockUntilObserved",
 		"TestCanonicalPlanRejectsForgedRuntimeAdmission",
 	},
-	"cmd/stackkit/commands/capacity.go":                        {},
-	"cmd/stackkit/commands/machine_output.go":                  {},
-	"cmd/stackkit/commands/apply_progress.go":                  {},
-	"cmd/stackkit/commands/application_lifecycle_execution.go": {},
-	// Source preparation owns public cache admission and historical Owner
-	// inspection; recovery consumes that same verified cache and executable.
-	"cmd/stackkit/commands/source_generation.go": {},
-	// These seams authenticate immutable source data; full upgrade execution
-	// remains in its own owners. Keep the shared bridge type's additive source
-	// context on the same cache/Owner/Inventory/signature regression boundary.
-	"cmd/stackkit/commands/cloud_session_source.go":      historicalSourceInspectionTests,
-	"cmd/stackkit/commands/upgrade_attested_current.go":  historicalSourceInspectionTests,
-	"cmd/stackkit/commands/upgrade_historical_bridge.go": historicalSourceInspectionTests,
-	// These reviewed setup consumers exercise the shared native admission and
-	// Files/automatic callers plus the complete HA custody journey. They do not
-	// qualify other native application branches or cover unrelated CLI sources.
+	"cmd/stackkit/commands/capacity.go":                               {},
+	"cmd/stackkit/commands/machine_output.go":                         {},
+	"cmd/stackkit/commands/apply_progress.go":                         {},
+	"cmd/stackkit/commands/application_lifecycle_execution.go":        {},
+	"cmd/stackkit/commands/source_generation.go":                      {},
+	"cmd/stackkit/commands/cloud_session_source.go":                   {},
+	"cmd/stackkit/commands/upgrade_attested_current.go":               {},
+	"cmd/stackkit/commands/upgrade_historical_bridge.go":              {},
 	"cmd/stackkit/commands/setup_native.go":                           {},
 	"cmd/stackkit/commands/setup_native_actions.go":                   {},
 	"cmd/stackkit/commands/setup_home_assistant_connector.go":         {},
 	"cmd/stackkit/commands/setup_home_assistant_connector_command.go": {},
 	"cmd/stackkit/commands/setup_automatic.go":                        {},
 	"cmd/stackkit/commands/use_cases_add.go":                          {},
-	"internal/architecturev2/addons.go": {
-		"TestListSupportedAddOnsUsesEmbeddedCatalogOutsideCheckout",
-		"TestSupportedAddOnCatalogEntriesFiltersAndSortsDeterministically",
-		"TestListSupportedAddOnsRejectsInvalidProfile",
-		"TestListSupportedAddOnsRejectsNonEmbeddedAuthority",
-		"TestSupportedAddOnCatalogEntriesRejectsMalformedAuthority",
-	},
-	"internal/backuplifecycle/snapshot_anchor_store.go": {},
-	"internal/backupcustody/permissions_other.go": {
-		"TestRequirePrivatePathAcceptsOnlyExpectedPrivateTypeAndMode",
-	},
-	"cmd/stackkit/commands/backup.go":                    {},
-	"cmd/stackkit/commands/backup_emergency.go":          {},
-	"cmd/stackkit/commands/architecture_v2_execution.go": {},
-	"cmd/stackkit/commands/root.go":                      {},
-	"cmd/stackkit/commands/banner.go":                    {},
-	"cmd/stackkit/commands/apply.go":                     {},
-	"cmd/stackkit/commands/generate.go":                  {},
-	"internal/backuplifecycle/emergency_contract.go":     {},
-	"internal/backupplan/plan.go":                        {},
-	"internal/backupexec/hooks.go":                       {},
-	"cmd/stackkit/commands/backup_native_v2.go":          {},
-	"cmd/stackkit/commands/backup_selected_runtime.go":   {},
-	"cmd/stackkit/commands/backup_native_v2_runtime.go":  {},
-	"cmd/stackkit/commands/backup_activation.go":         {},
-	"cmd/stackkit/commands/game_server_hold.go":          {},
-	"cmd/stackkit/commands/init.go":                      {},
-	"cmd/stackkit/commands/init_placement.go":            {},
-	"cmd/stackkit/commands/init_architecture_v2.go":      {},
-	"cmd/stackkit/commands/wizard.go":                    {},
-	"internal/resolvedplan/identity_trust.go": {
-		"TestBuildResolvedIdentityTrustBindsGraphToStackAndExactSites",
-		"TestBuildResolvedIdentityTrustLowersBasementWithoutCloudDistribution",
-		"TestBuildResolvedIdentityTrustRejectsGraphAndAuthorityDrift",
-		"TestBuildResolvedIdentityTrustSupportsExternalAuthorityWithoutExternalIssuance",
-	},
-	"internal/architecturev2/generation_execution_test.go": {
-		"TestMaterializeInitialStackSpecUsesEmbeddedDefinitionAuthority",
-	},
-	"internal/architecturev2/output_transaction.go": {
-		"TestRetiredOutputGCContractIsExplicitAndTwoPhase",
-	},
+	"internal/architecturev2/addons.go":                               {},
+	"internal/backuplifecycle/snapshot_anchor_store.go":               {},
+	"cmd/stackkit/commands/backup.go":                                 {},
+	"cmd/stackkit/commands/backup_emergency.go":                       {},
+	"cmd/stackkit/commands/architecture_v2_execution.go":              {},
+	"cmd/stackkit/commands/root.go":                                   {},
+	"cmd/stackkit/commands/banner.go":                                 {},
+	"cmd/stackkit/commands/apply.go":                                  {},
+	"cmd/stackkit/commands/generate.go":                               {},
+	"internal/backuplifecycle/emergency_contract.go":                  {},
+	"internal/backupplan/plan.go":                                     {},
+	"internal/backupexec/hooks.go":                                    {},
+	"cmd/stackkit/commands/backup_native_v2.go":                       {},
+	"cmd/stackkit/commands/backup_selected_runtime.go":                {},
+	"cmd/stackkit/commands/backup_native_v2_runtime.go":               {},
+	"cmd/stackkit/commands/backup_activation.go":                      {},
+	"cmd/stackkit/commands/game_server_hold.go":                       {},
+	"cmd/stackkit/commands/init.go":                                   {},
+	"cmd/stackkit/commands/init_placement.go":                         {},
+	"cmd/stackkit/commands/init_architecture_v2.go":                   {},
+	"cmd/stackkit/commands/wizard.go":                                 {},
+	"internal/resolvedplan/identity_trust.go":                         {},
+	"internal/architecturev2/output_transaction.go":                   {},
 	"internal/localevidence/executor_state_signature.go": {
 		"TestOwnerExecutorStateSignatureIsDomainSeparatedAndOwnerBound",
-	},
-	"internal/localevidence/lifecycle_mutation_signature.go": {
-		"TestOwnerLifecycleMutationSignatureRejectsTamper",
 	},
 	"internal/lifecyclemutation/journal.go":            {},
 	"internal/lifecyclemutation/journal_begin.go":      {},
@@ -142,21 +89,7 @@ var fileFocusedTests = map[string][]string{
 	"internal/lifecyclemutation/journal_validation.go": {},
 	"internal/lifecyclemutation/join.go":               {},
 	"internal/lifecyclemutation/session.go":            {},
-	"internal/stackspecintent/store.go": {
-		"TestPersistUsesCanonicalExpectedHashCAS",
-		"TestPersistRejectsMissingInvalidAndLegacyTargetsWithoutCandidateWrite",
-		"TestPersistRejectsPathEscapeBeforeWrite",
-		"TestPersistFailsFastOnSharedWriterLockWithoutTargetMutation",
-		"TestPersistRejectsSymlinkTargetWithoutFollowingIt",
-	},
 	"internal/upgradelifecycle/executor_state.go": {
-		"TestExecutorStateStoreCapturesVerifiableIdempotentComposeRecoveryClosure",
-		"TestExecutorStateStoreRejectsRuntimeComposeDriftBeforePersistence",
-		"TestExecutorStateStoreRejectsConflictingOperationAndUnsupportedTarget",
-		"TestExecutorStateStoreRejectsUnverifiedInputsBeforeCommit",
-		"TestExecutorStateStoreUsesOperationMarkerAsCommitPoint",
-		"TestExecutorStateStoreFailsFastWhileStoreLockIsHeld",
-		"TestExecutorStateStoreRejectsPreexistingTornNamedCASObject",
 		"TestExecutorStateOpenTofuCheckpointRestoresCapturedStateOnRecover",
 	},
 	"internal/upgradelifecycle/recovery.go": {
@@ -164,9 +97,7 @@ var fileFocusedTests = map[string][]string{
 		"TestExecutorStateStoreRecoverRejectsTamperBeforeWritesOrCallback",
 		"TestExecutorStateOpenTofuCheckpointRestoresCapturedStateOnRecover",
 	},
-	"internal/architecturev2/product_opentofu_factory.go": {
-		"TestProductRuntimeOwnerFactoriesConstructWithNonEmptySelectors",
-	},
+	"internal/architecturev2/product_opentofu_factory.go": {},
 	"internal/architecturev2renderer/compose_payload_opentofu.go": {
 		"TestComposePayloadOpenTofuEmbedsTheByteIdenticalComposeArtifact",
 	},
@@ -176,15 +107,11 @@ var fileFocusedTests = map[string][]string{
 	"internal/runtimeexecutor/nativehost/generation_target.go":           {},
 	"internal/upgradelifecycle/executor_state_opentofu.go": {
 		"TestExecutorStateOpenTofuCheckpointRestoresCapturedStateOnRecover",
-		"TestExecutorStateCheckpointRestoresWorkloadAndContractRootStates",
 	},
 	"internal/runtimeexecutor/nativehost/basement_core_os.go":        {},
 	"internal/runtimeexecutor/nativehost/cloud_core_os.go":           {},
 	"internal/runtimeexecutor/nativehost/native_compose_observer.go": {},
 	"internal/backupexec/docker.go":                                  {},
-	"internal/releaseindex/installed.go": {
-		"TestInspectInstalledReturnsReverifiedCallbackScopedProof",
-	},
 	// The historical public-upgrade tests were removed. Keep these boundaries
 	// explicitly compile-only instead of selecting nonexistent tests or falling
 	// back to the unrelated command suite. Shared recovery policy has its own

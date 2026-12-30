@@ -11571,7 +11571,7 @@
       "group": "reference",
       "usage": "stackkit module scaffold [flags]",
       "short": "Render module artifacts deterministically from module_facts.json (ADR-0027)",
-      "description": "Render modules/<slug>/module.cue, tests/reference-compose.yml and the thin\ntests/integration_test.sh from a schema-validated module_facts.json. Output is\ndeterministic (gate G0): the same facts always render byte-identical files.",
+      "description": "Render modules/<slug>/module.cue from a schema-validated module_facts.json. Output is\ndeterministic (gate G0): the same facts always render byte-identical files.",
       "runnable": true,
       "examples": [],
       "flags": [

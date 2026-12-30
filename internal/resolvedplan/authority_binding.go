@@ -149,42 +149,6 @@ func (v *CUEContractValidator) bindExpectedAuthority(catalog Catalog, definition
 	return authority, nil
 }
 
-func canonicalAuthorityCatalogHash(catalog Catalog) (string, error) {
-	projection := map[string]any{}
-	var err error
-	if projection["capabilities"], err = sortedAuthorityContracts("capabilities", catalog.Capabilities, true); err != nil {
-		return "", err
-	}
-	if projection["providers"], err = sortedAuthorityContracts("providers", catalog.Providers, true); err != nil {
-		return "", err
-	}
-	if projection["addons"], err = sortedAuthorityContracts("addons", catalog.AddOns, true); err != nil {
-		return "", err
-	}
-	if projection["modules"], err = sortedAuthorityContracts("modules", catalog.Modules, true); err != nil {
-		return "", err
-	}
-	if projection["workloads"], err = sortedAuthorityContracts("workloads", catalog.Workloads, true); err != nil {
-		return "", err
-	}
-	if projection["applicationLifecycles"], err = sortedAuthorityContracts("applicationLifecycles", catalog.ApplicationLifecycles, true); err != nil {
-		return "", err
-	}
-	if projection["privilegedInterfaceApprovals"], err = sortedAuthorityContracts("privilegedInterfaceApprovals", catalog.PrivilegedInterfaceApprovals, false); err != nil {
-		return "", err
-	}
-	if projection["rilActionExecutors"], err = sortedAuthorityContractsByField("rilActionExecutors", catalog.RILActionExecutors, "ref"); err != nil {
-		return "", err
-	}
-	if projection["rilActionPrimitives"], err = sortedAuthorityContracts("rilActionPrimitives", catalog.RILActionPrimitives, false); err != nil {
-		return "", err
-	}
-	if projection["planArtifacts"], err = sortedAuthorityContracts("planArtifacts", catalog.PlanArtifacts, false); err != nil {
-		return "", err
-	}
-	return canonicalHash(projection, true)
-}
-
 // deriveSemanticPlanAuthority creates the portable authority carried by one
 // plan. Only the selected Definition identity and catalog contracts contribute
 // to this authority; unrelated profiles, unselected contracts, source comments,
@@ -422,57 +386,6 @@ func selectPlainAuthorityBodies(name string, selectedIDs []string, contracts []m
 	result := make([]any, 0, len(ids))
 	for _, id := range ids {
 		result = append(result, byID[id])
-	}
-	return result, nil
-}
-
-func sortedAuthorityContracts[T ~map[string]any](name string, contracts []T, metadataKey bool) ([]any, error) {
-	if metadataKey {
-		return sortedMetadataAuthorityContracts(name, contracts)
-	}
-	return sortedAuthorityContractsByField(name, contracts, "id")
-}
-
-func sortedMetadataAuthorityContracts[T ~map[string]any](name string, contracts []T) ([]any, error) {
-	type keyedContract struct {
-		key      string
-		contract map[string]any
-	}
-	keyed := make([]keyedContract, 0, len(contracts))
-	for index, contract := range contracts {
-		object := map[string]any(contract)
-		key, err := metadataID(object, fmt.Sprintf("catalog.%s[%d]", name, index))
-		if err != nil {
-			return nil, err
-		}
-		keyed = append(keyed, keyedContract{key: key, contract: object})
-	}
-	sort.Slice(keyed, func(i, j int) bool { return keyed[i].key < keyed[j].key })
-	result := make([]any, len(keyed))
-	for index := range keyed {
-		result[index] = keyed[index].contract
-	}
-	return result, nil
-}
-
-func sortedAuthorityContractsByField[T ~map[string]any](name string, contracts []T, keyField string) ([]any, error) {
-	type keyedContract struct {
-		key      string
-		contract map[string]any
-	}
-	keyed := make([]keyedContract, 0, len(contracts))
-	for index, contract := range contracts {
-		object := map[string]any(contract)
-		key, err := stringField(object, fmt.Sprintf("catalog.%s[%d]", name, index), keyField)
-		if err != nil {
-			return nil, err
-		}
-		keyed = append(keyed, keyedContract{key: key, contract: object})
-	}
-	sort.Slice(keyed, func(i, j int) bool { return keyed[i].key < keyed[j].key })
-	result := make([]any, len(keyed))
-	for index := range keyed {
-		result[index] = keyed[index].contract
 	}
 	return result, nil
 }

@@ -36,11 +36,6 @@ var pelicanPlatform = gamePlatform{
 	secretSlots: pelicanSecretSlots, components: pelicanComponents, configFiles: pelicanConfigFiles,
 }
 
-// PelicanWorkloadBundleRendererContract is the registered renderer identity.
-func PelicanWorkloadBundleRendererContract() RendererContract {
-	return pelicanPlatform.rendererContract()
-}
-
 // ParsePelicanWorkloadBundle validates the closed Pelican artifact.
 func ParsePelicanWorkloadBundle(data []byte) (GamePlatformWorkloadBundleDescriptor, error) {
 	return pelicanPlatform.parse(data)

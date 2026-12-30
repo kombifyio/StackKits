@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -366,10 +365,6 @@ func PersistedApplicationEntryImage(workspaceRoot, project, entry string) (strin
 	}
 	prior, err := persistedApplicationCustody(workspaceRoot, project)
 	return persistedEntryImage(prior, entry, err)
-}
-
-func applicationRuntimeDirectory(workspaceRoot, project string) string {
-	return filepath.Join(workspaceRoot, ".stackkit", "runtime", "applications", project)
 }
 
 // Inspect each application relative to its owner workspace. A linked parent

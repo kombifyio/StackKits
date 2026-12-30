@@ -201,19 +201,6 @@ func newLocalOwnerApplyEvidenceCollector(workspaceRoot string) (architecturev2.P
 	}, custody.Binding, nil
 }
 
-// newArchitectureV2ProductRuntimeAuthorityWithCollector owns the provider-free
-// Runtime Owner registry plus durable journal/recovery custody for one
-// workspace and one real integration-owned collector. It never guesses that a
-// planned target is local: the integration must bind one exact
-// Site/node/channel tuple.
-func newArchitectureV2ProductRuntimeAuthorityWithCollector(
-	workspaceRoot string,
-	options architectureV2ExecutionCLIOptions,
-	collector architecturev2.ProductApplyEvidenceCollector,
-) (architectureV2ExecutionAuthority, error) {
-	return newArchitectureV2ProductRuntimeAuthorityWithCollectorAndTrust(workspaceRoot, options, collector, nil)
-}
-
 func newArchitectureV2ProductRuntimeAuthorityWithCollectorAndTrust(
 	workspaceRoot string,
 	options architectureV2ExecutionCLIOptions,

@@ -197,7 +197,7 @@ Contract: foundation.#ModuleContract & {
 
 		environment: {
 			// VM CLI flags passed as environment is not the standard VM pattern;
-			// flags are passed via Docker command instead (see reference-compose.yml)
+			// flags are passed via Docker command instead
 		}
 
 		healthCheck: {

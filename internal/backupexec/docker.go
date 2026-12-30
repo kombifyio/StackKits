@@ -180,10 +180,6 @@ func inspectDockerV2SourceRuntime(ctx context.Context, newClient dockerV2ClientF
 	return client, container, nil
 }
 
-func validateDockerV2Runtime(container *docker.ContainerInfo, network *docker.NetworkInfo) error {
-	return validateDockerV2RuntimeForSource(container, network, localbackuppolicy.GovernedSource())
-}
-
 func validateDockerV2RuntimeForSource(container *docker.ContainerInfo, network *docker.NetworkInfo, source localbackuppolicy.Source) error {
 	return validateDockerV2RuntimeState(container, network, source, false)
 }
@@ -492,10 +488,6 @@ func containsAllPaths(actual, required []string) bool {
 }
 
 var composeReplaceLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*-[0-9]+$`)
-
-func validateDockerV2Labels(container *docker.ContainerInfo) error {
-	return validateDockerV2LabelsForProject(container, v2ComposeProject)
-}
 
 func validateDockerV2LabelsForProject(container *docker.ContainerInfo, v2ComposeProject string) error {
 	labels := container.Config.Labels

@@ -156,49 +156,6 @@ type modernFederationControlPlane struct {
 	Members          []string `json:"members"`
 }
 
-type modernFederationIdentity struct {
-	HumanAuthoritySiteRef   string                  `json:"humanAuthoritySiteRef"`
-	DeviceAuthoritySiteRef  string                  `json:"deviceAuthoritySiteRef"`
-	EdgeVerifierSiteRefs    []string                `json:"edgeVerifierSiteRefs"`
-	DeviceEnrollment        homelabDeviceEnrollment `json:"deviceEnrollment"`
-	PossessionBoundSessions bool                    `json:"possessionBoundSessions"`
-	LANLocationIsIdentity   bool                    `json:"lanLocationIsIdentity"`
-	Origin                  homelabIdentityOrigin   `json:"origin"`
-}
-
-type modernFederationFailurePolicy struct {
-	OnCloudLoss                     string `json:"onCloudLoss"`
-	OnLinkLoss                      string `json:"onLinkLoss"`
-	CloudEdge                       string `json:"cloudEdge"`
-	LocalIdentityAuthorityAvailable bool   `json:"localIdentityAuthorityAvailable"`
-	MaxStaleVerificationSeconds     int    `json:"maxStaleVerificationSeconds"`
-	DenyNewCrossSiteSessions        bool   `json:"denyNewCrossSiteSessions"`
-	IssuedSessions                  string `json:"issuedSessions"`
-	NewSessions                     string `json:"newSessions"`
-}
-
-type modernFederationBridge struct {
-	Overlay      modernFederationOverlay       `json:"overlay"`
-	Publications []modernFederationPublication `json:"publications"`
-	Policy       modernFederationPolicy        `json:"policy"`
-	ControlAgent modernFederationControlAgent  `json:"controlAgent"`
-}
-
-type modernFederationOverlay struct {
-	ContractRef             string   `json:"contractRef"`
-	ProviderRef             string   `json:"providerRef"`
-	ProviderContractHash    string   `json:"providerContractHash"`
-	ModuleRef               string   `json:"moduleRef"`
-	Implementation          string   `json:"implementation"`
-	Initiation              string   `json:"initiation"`
-	OutboundEstablished     bool     `json:"outboundEstablished"`
-	TrafficMode             string   `json:"trafficMode"`
-	AdvertisePrivateSubnets bool     `json:"advertisePrivateSubnets"`
-	AdvertiseDefaultRoute   bool     `json:"advertiseDefaultRoute"`
-	AllowBroadRoutes        bool     `json:"allowBroadRoutes"`
-	PeerSiteRefs            []string `json:"peerSiteRefs"`
-}
-
 type modernFederationPolicy struct {
 	DefaultDeny                    bool                   `json:"defaultDeny"`
 	AllowedFlows                   []modernFederationFlow `json:"allowedFlows"`
@@ -216,38 +173,6 @@ type modernFederationFlow struct {
 	Methods                 []string `json:"methods,omitempty"`
 	DataClasses             []string `json:"dataClasses"`
 	ServiceIdentityRequired bool     `json:"serviceIdentityRequired"`
-}
-
-type modernFederationControlAgent struct {
-	Enabled              bool                           `json:"enabled"`
-	ProviderRef          string                         `json:"providerRef"`
-	ProviderContractHash string                         `json:"providerContractHash"`
-	ModuleRef            string                         `json:"moduleRef"`
-	ActionAllowlist      []string                       `json:"actionAllowlist"`
-	Actions              []modernFederationRemoteAction `json:"actions"`
-}
-
-type modernFederationRemoteAction struct {
-	ID                             string `json:"id"`
-	ContractRef                    string `json:"contractRef"`
-	CapabilityRef                  string `json:"capabilityRef"`
-	ProviderRef                    string `json:"providerRef"`
-	ProviderContractHash           string `json:"providerContractHash"`
-	ModuleRef                      string `json:"moduleRef"`
-	Transport                      string `json:"transport"`
-	IssuerRef                      string `json:"issuerRef"`
-	Audience                       string `json:"audience"`
-	MaxTTLSeconds                  int    `json:"maxTTLSeconds"`
-	Destructive                    bool   `json:"destructive"`
-	ApprovalClass                  string `json:"approvalClass"`
-	ApprovalReceiptRequired        bool   `json:"approvalReceiptRequired"`
-	RequiresSignedActions          bool   `json:"requiresSignedActions"`
-	RequiresNonce                  bool   `json:"requiresNonce"`
-	RequiresResolvedPlanHash       bool   `json:"requiresResolvedPlanHash"`
-	RequiresIdempotencyKey         bool   `json:"requiresIdempotencyKey"`
-	CapabilityScopedActions        bool   `json:"capabilityScopedActions"`
-	ReplayProtection               bool   `json:"replayProtection"`
-	RequiresApprovalForDestructive bool   `json:"requiresApprovalForDestructive"`
 }
 
 type modernFederationPublicationAuth struct {
@@ -482,101 +407,6 @@ func validateModernFederationSites(sites []modernFederationSite, control modernF
 	}
 	sort.Strings(siteRefs)
 	return siteRefs, siteKinds, nil
-}
-
-//nolint:gocyclo // Bridge validation keeps overlay, publication, flow, identity, and data constraints in one auditable acceptance boundary.
-func validateModernFederationBridge(raw []byte, siteKinds map[string]string, data modernFederationData, path string) error {
-	var bridge modernFederationBridge
-	if err := decodeStrict(raw, &bridge); err != nil {
-		return wrap(ErrInvalidPlan, path, "decode exact resolved bridge policy", err)
-	}
-	if requireModernFederationID(bridge.Overlay.ContractRef, path+".overlay.contractRef") != nil ||
-		requireModernFederationID(bridge.Overlay.ProviderRef, path+".overlay.providerRef") != nil ||
-		requireModernFederationID(bridge.Overlay.ModuleRef, path+".overlay.moduleRef") != nil || !validSHA256(bridge.Overlay.ProviderContractHash) ||
-		!stringListContains([]string{"wireguard", "headscale", "tailscale", "netbird", "pangolin"}, bridge.Overlay.Implementation) ||
-		bridge.Overlay.Initiation != "local-outbound" || !bridge.Overlay.OutboundEstablished ||
-		!stringListContains([]string{"management-only", "policy-scoped"}, bridge.Overlay.TrafficMode) ||
-		bridge.Overlay.AdvertisePrivateSubnets || bridge.Overlay.AdvertiseDefaultRoute || bridge.Overlay.AllowBroadRoutes || len(bridge.Overlay.PeerSiteRefs) < 2 {
-		return fail(ErrInvalidPlan, path+".overlay", "overlay must stay local-outbound and may not advertise private/default/broad routes")
-	}
-	peerSet, err := uniqueModernFederationIDSet(bridge.Overlay.PeerSiteRefs, path+".overlay.peerSiteRefs")
-	if err != nil {
-		return err
-	}
-	for peerRef := range peerSet {
-		if _, exists := siteKinds[peerRef]; !exists {
-			return fail(ErrInvalidPlan, path+".overlay.peerSiteRefs", "peer %q is not present in the projected sites", peerRef)
-		}
-	}
-	if !bridge.Policy.DefaultDeny || bridge.Policy.AllowRFC1918Transit || bridge.Policy.CloudMayEnrollDevices || bridge.Policy.CloudMayIssueDeviceCredentials {
-		return fail(ErrInvalidPlan, path+".policy", "bridge policy must remain default-deny, non-transitive, and local-authority-only")
-	}
-	if bridge.Overlay.TrafficMode == "management-only" && (len(bridge.Publications) != 0 || len(bridge.Policy.AllowedFlows) != 0) {
-		return fail(ErrInvalidPlan, path+".overlay.trafficMode", "management-only overlays cannot carry service publications or policy flows")
-	}
-	if !bridge.ControlAgent.Enabled || requireModernFederationID(bridge.ControlAgent.ProviderRef, path+".controlAgent.providerRef") != nil ||
-		requireModernFederationID(bridge.ControlAgent.ModuleRef, path+".controlAgent.moduleRef") != nil || !validSHA256(bridge.ControlAgent.ProviderContractHash) {
-		return fail(ErrInvalidPlan, path+".controlAgent", "outbound control authority must be bound to one catalog provider and module")
-	}
-	actionSet, err := uniqueModernFederationIDSet(bridge.ControlAgent.ActionAllowlist, path+".controlAgent.actionAllowlist")
-	if err != nil || len(bridge.ControlAgent.ActionAllowlist) == 0 {
-		if err != nil {
-			return err
-		}
-		return fail(ErrInvalidPlan, path+".controlAgent.actionAllowlist", "at least one scoped action is required")
-	}
-	if len(bridge.ControlAgent.Actions) != len(actionSet) {
-		return fail(ErrInvalidPlan, path+".controlAgent.actions", "resolved actions must exactly close the action allowlist")
-	}
-	seenActions := make(map[string]struct{}, len(bridge.ControlAgent.Actions))
-	for index, action := range bridge.ControlAgent.Actions {
-		actionPath := fmt.Sprintf("%s.controlAgent.actions[%d]", path, index)
-		if _, allowed := actionSet[action.ID]; !allowed || action.ContractRef != action.ID {
-			return fail(ErrInvalidPlan, actionPath, "resolved action is not an exact allowlist contract")
-		}
-		if _, duplicate := seenActions[action.ID]; duplicate {
-			return fail(ErrInvalidPlan, actionPath+".id", "duplicate remote action %q", action.ID)
-		}
-		seenActions[action.ID] = struct{}{}
-		if action.CapabilityRef != "outbound-control-agent" || action.ProviderRef != bridge.ControlAgent.ProviderRef ||
-			action.ProviderContractHash != bridge.ControlAgent.ProviderContractHash || action.ModuleRef != bridge.ControlAgent.ModuleRef ||
-			!stringListContains([]string{"managed-agent", "mtls-agent"}, action.Transport) || action.MaxTTLSeconds < 1 || action.MaxTTLSeconds > 300 ||
-			!action.RequiresSignedActions || !action.RequiresNonce || !action.RequiresResolvedPlanHash || !action.RequiresIdempotencyKey ||
-			!action.CapabilityScopedActions || !action.ReplayProtection || !action.RequiresApprovalForDestructive ||
-			((action.Destructive || action.ApprovalClass != "none") && !action.ApprovalReceiptRequired) ||
-			(action.Destructive && action.ApprovalClass == "none") ||
-			!stringListContains([]string{"none", "owner-step-up", "break-glass"}, action.ApprovalClass) {
-			return fail(ErrInvalidPlan, actionPath, "remote action must retain exact provider ownership, bounded TTL, replay protection, and destructive approval")
-		}
-		if err := requireModernFederationID(action.Audience, actionPath+".audience"); err != nil {
-			return err
-		}
-		if err := requireModernFederationID(action.IssuerRef, actionPath+".issuerRef"); err != nil {
-			return err
-		}
-	}
-	for index, publication := range bridge.Publications {
-		if err := validateModernFederationPublication(publication, peerSet, siteKinds, data, fmt.Sprintf("%s.publications[%d]", path, index)); err != nil {
-			return err
-		}
-	}
-	for index, flow := range bridge.Policy.AllowedFlows {
-		if err := validateModernFederationFlow(flow, peerSet, data, fmt.Sprintf("%s.policy.allowedFlows[%d]", path, index)); err != nil {
-			return err
-		}
-	}
-	for publicationIndex, publication := range bridge.Publications {
-		matches := 0
-		for _, flow := range bridge.Policy.AllowedFlows {
-			if modernFederationFlowMatchesPublication(flow, publication) {
-				matches++
-			}
-		}
-		if matches == 0 {
-			return fail(ErrInvalidPlan, fmt.Sprintf("%s.publications[%d]", path, publicationIndex), "publication has no exact edge-to-origin service flow")
-		}
-	}
-	return nil
 }
 
 //nolint:gocyclo // Publications are accepted only after the entire closed edge-to-origin tuple is checked together.

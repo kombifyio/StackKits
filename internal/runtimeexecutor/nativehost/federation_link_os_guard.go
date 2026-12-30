@@ -9,18 +9,6 @@ import (
 	"time"
 )
 
-// installGuardAndActivate installs the guard and marks the custody active
-// under one hold of the link lock, so a revocation flush runs before or after
-// both, never between them. On Home it first takes the pin lock (the order of
-// the revocation) and refuses a member whose pin no longer carries the bound
-// key, so an Apply racing or following a revocation never re-admits the
-// peer. The custody is read again under the locks: the guard takes its
-// timeout from the lease in force now, and a link rebound since the
-// interface was configured is refused.
-func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context, record federationLinkCustody) error {
-	return o.installLinkGuard(ctx, record, false)
-}
-
 // installLinkGuard is installGuardAndActivate, or for a restore the same guard
 // for a link that must still be active: a restore never activates.
 func (o *OSFederationLinkOperations) installLinkGuard(ctx context.Context, record federationLinkCustody, restoring bool) error {

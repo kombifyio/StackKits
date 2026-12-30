@@ -46,10 +46,6 @@ var pterodactylPlatform = gamePlatform{
 	routeEnv: pterodactylRouteEnvironment, allowAnyResources: true,
 }
 
-func PterodactylWorkloadBundleRendererContract() RendererContract {
-	return pterodactylPlatform.rendererContract()
-}
-
 // ParsePterodactylWorkloadBundle validates the closed artifact before a
 // runtime owner may consume it.
 func ParsePterodactylWorkloadBundle(data []byte) (PterodactylWorkloadBundleDescriptor, error) {

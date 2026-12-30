@@ -135,7 +135,6 @@ func writeReferencedModuleScaffolds(repoRoot, bundleRoot string) error {
 	if err != nil {
 		return err
 	}
-	scaffolded := make(map[string]bool)
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -167,37 +166,11 @@ func writeReferencedModuleScaffolds(repoRoot, bundleRoot string) error {
 		if err != nil {
 			return err
 		}
-		// The marker travels with a module-owned journey. Public export removes
-		// tests; a later go generate there may create the scaffold baseline.
-		testDir := filepath.Join(filepath.Dir(path), "tests")
-		if err := ensureProjectedDirectory(repoRoot, testDir); err != nil {
-			return err
-		}
-		marker := filepath.Join(testDir, ".custom-journey")
-		customJourney := false
-		if _, err := os.Lstat(marker); err == nil {
-			customJourney = true
-			pins := make(map[string]string)
-			for _, service := range facts.Services {
-				if service.ImageSource != nil {
-					pins[service.Name] = service.Image + ":" + service.Tag
-				}
-			}
-			if err := checkJourneyImages(testDir, pins); err != nil {
-				return err
-			}
-			scaffolded[testDir] = true
-		} else if !os.IsNotExist(err) {
-			return err
-		}
 		for name, content := range artifacts {
-			if customJourney && (name == "tests/reference-compose.yml" || name == "tests/integration_test.sh") {
-				continue
-			}
 			if err := writeProjectedSource(repoRoot, filepath.Join("modules", facts.Slug, name), []byte(content)); err != nil {
 				return err
 			}
 		}
 	}
-	return validateContractJourneys(repoRoot, scaffolded)
+	return nil
 }

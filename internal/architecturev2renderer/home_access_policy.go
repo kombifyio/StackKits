@@ -427,23 +427,6 @@ func cloneHomeAccessEnforcementRoute(route HomeAccessEnforcementRoute) HomeAcces
 	return route
 }
 
-func validateHomeAccessPlanInputs(raw []byte, path string) ([]string, error) {
-	var inputs homeAccessPlanInputs
-	if err := decodeStrict(raw, &inputs); err != nil {
-		return nil, wrap(ErrInvalidPlan, path, "decode exact home-access plan inputs", err)
-	}
-	if inputs.Kit.Version == "" || !validSHA256(inputs.Kit.DefinitionHash) {
-		return nil, fail(ErrInvalidPlan, path+".kit", "home-access policy requires an exact governed kit identity")
-	}
-	if inputs.Kit.Slug == "basement-kit" {
-		return validateHomeAccessPlanInputsForKit(inputs, raw, path, false)
-	}
-	if validator, exists := homeAccessKitPlanValidators[inputs.Kit.Slug]; exists {
-		return validator(inputs, raw, path)
-	}
-	return nil, fail(ErrInvalidPlan, path+".kit.slug", "kit has no registered home-access policy validator")
-}
-
 //nolint:gocyclo // Topology, device identity, route scope, access, and TLS form one fail-closed policy boundary.
 func validateHomeAccessPlanInputsForKit(inputs homeAccessPlanInputs, raw []byte, path string, allowCloudSites bool) ([]string, error) {
 	siteKinds, homeSiteRefs, cloudSiteRefs, err := validateLocalAutonomySites(inputs.Sites, path)

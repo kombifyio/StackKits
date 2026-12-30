@@ -65,10 +65,6 @@ type affectedGoSelection struct {
 	Required map[string][]string
 }
 
-func affectedGoSelectionFor(files []string, packages []goPackage, maxReverse int) affectedGoSelection {
-	return affectedGoSelectionWithInert(files, packages, maxReverse, nil)
-}
-
 // affectedGoSelectionWithInert reuses the generated-projection compile-only
 // path for declaration-free metadata files. A metadata file stays inert only
 // when no real production file shares its package; any production change in the

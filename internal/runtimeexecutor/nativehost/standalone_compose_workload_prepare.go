@@ -212,7 +212,6 @@ type (
 	standaloneComposeService        = architecturev2renderer.WorkloadComposeService
 	standaloneComposeDependency     = architecturev2renderer.WorkloadComposeDependency
 	standaloneComposeDeploy         = architecturev2renderer.WorkloadComposeDeploy
-	standaloneComposeResources      = architecturev2renderer.WorkloadComposeResources
 	standaloneComposeResourceBounds = architecturev2renderer.WorkloadComposeResourceBounds
 	standaloneComposeLogging        = architecturev2renderer.WorkloadComposeLogging
 	standaloneComposeNetwork        = architecturev2renderer.WorkloadComposeNetwork

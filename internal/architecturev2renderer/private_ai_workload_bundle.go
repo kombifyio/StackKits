@@ -41,10 +41,6 @@ var (
 // artifact accepted by the selected-PaaS executor. OwnerPasswordRef is opaque.
 type PrivateAIWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
-func PrivateAIWorkloadBundleRendererContract() RendererContract {
-	return privateAIWorkload().contract()
-}
-
 // ParsePrivateAIWorkloadBundle validates the closed generated artifact before
 // any selected-PaaS owner may consume it.
 func ParsePrivateAIWorkloadBundle(data []byte) (PrivateAIWorkloadBundleDescriptor, error) {

@@ -21,8 +21,6 @@ const focusedTestBatchSize = 8
 // CI when batched with ./internal/architecturev2renderer (PR 1075 Fast Gate).
 const goTestTimeoutArg = "-timeout=300s"
 
-const kitInventoryParityTest = "TestProductKitsMatchesCUEDerivedAuthorityProfiles"
-
 // rendererRegistryParityTest proves every catalog render unit hash equals the
 // production renderer registry. It lives in ./internal/architecturev2, which a
 // renderer-only change leaves compile-only (#2195 merged a stale catalog hash).

@@ -903,7 +903,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.54 (2026-12-29)
+
+### Fixed
+
+* **own-apps:** remove an own application and set Stack it limits from Homelab
+
 ## 0.72.53 (2026-12-29)
+
+### Highlights
+
+- When you select an empty Home Assistant area for removal, StackKits checks that your choice still matches the latest report. If the report has changed, select the area again before confirming.
+- On Ubuntu, StackKits keeps your existing update settings and checks whether automatic security updates can run.
+
+During `stackkit upgrade`, each application pauses for about 1 to 5 minutes.
 
 ### Fixed
 

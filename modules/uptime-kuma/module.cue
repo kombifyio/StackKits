@@ -2,8 +2,6 @@
 //
 // Provides self-hosted uptime monitoring with status pages and notifications.
 // Requires Traefik for reverse proxy routing.
-//
-// PROVEN CONFIG: Validated via reference-compose.yml.
 package uptimekuma
 
 import "github.com/kombifyio/stackkits/foundation"

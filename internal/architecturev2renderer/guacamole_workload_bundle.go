@@ -54,10 +54,6 @@ func guacamoleWorkloadRendererSchema() string {
 // artifact accepted by the selected-PaaS executor. OwnerPasswordRef is opaque.
 type GuacamoleWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
-func GuacamoleWorkloadBundleRendererContract() RendererContract {
-	return guacamoleWorkload().contract()
-}
-
 // ParseGuacamoleWorkloadBundle validates the closed generated artifact before
 // any selected-PaaS owner may consume it.
 func ParseGuacamoleWorkloadBundle(data []byte) (GuacamoleWorkloadBundleDescriptor, error) {

@@ -15,7 +15,7 @@ import (
 )
 
 // A bump is validated entirely in memory. Publish complete files only after
-// validation, keeping the previous image if an optional journey cannot move.
+// validation, restoring the previous image when the write fails.
 type imageUpdate struct {
 	path          string
 	before, after []byte
@@ -56,7 +56,7 @@ func (update imageUpdate) rollback() error {
 	return nil
 }
 
-func (update imageUpdate) publish(journey *imageUpdate) error {
+func (update imageUpdate) publish() error {
 	// Serialize cooperating publishers through the whole write and any
 	// rollback. Keep the advisory lock out of the sources and never acquire
 	// it on a preview. An editor can still change a file, so compare bytes.
@@ -91,16 +91,6 @@ func (update imageUpdate) publish(journey *imageUpdate) error {
 			return errors.Join(err, update.rollback())
 		}
 		return err
-	}
-	if journey != nil {
-		installed, err = journey.install()
-		if err != nil {
-			err = fmt.Errorf("write custom journey: %w", err)
-			if installed {
-				err = errors.Join(err, journey.rollback())
-			}
-			return errors.Join(err, update.rollback())
-		}
 	}
 	return nil
 }

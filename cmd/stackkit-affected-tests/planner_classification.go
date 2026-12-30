@@ -7,9 +7,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/productkits"
 )
 
-// kitRoots are the directories whose contents define an active product kit.
-var kitRoots = activeKitPaths("", "/")
-
 // architectureAuthoritySources covers every input the embedded authority bundle
 // declares in its own manifest sourceHashes. Keying on the "foundation/architecture_v2"
 // name prefix missed foundation/application_lifecycle.cue, which is a bundle source

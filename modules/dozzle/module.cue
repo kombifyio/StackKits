@@ -2,8 +2,6 @@
 //
 // Provides real-time Docker container log viewing via web UI.
 // Uses socket-proxy for Docker API access (never mounts docker.sock directly).
-//
-// PROVEN CONFIG: Validated via reference-compose.yml.
 package dozzle
 
 import "github.com/kombifyio/stackkits/foundation"

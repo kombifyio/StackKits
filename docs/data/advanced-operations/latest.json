@@ -184,7 +184,19 @@
     {
       "name": "ownApplicationAction",
       "description": "Reviewed own-application action.",
-      "pattern": "^(start|stop|restart|rollback)$"
+      "pattern": "^(start|stop|restart|rollback|remove)$"
+    },
+    {
+      "name": "ownApplicationDocumentFile",
+      "description": "Workspace-relative desired own-application document (homelab.own-application/v1, v2 or v3, at most 64 KiB)."
+    },
+    {
+      "name": "ownApplicationSecretsFile",
+      "description": "Workspace-relative private secret input of the own application (mode 0600)."
+    },
+    {
+      "name": "resolvedImagesFile",
+      "description": "Workspace-relative JSON object of service name and the digest-pinned image the review resolved."
     },
     {
       "name": "reviewDigest",
@@ -203,8 +215,28 @@
     },
     {
       "name": "resolvedImage",
-      "description": "Digest-pinned image the update review resolved the tag to.",
+      "description": "Digest-pinned image the create or update review resolved the tag to.",
       "pattern": "^[a-z0-9][^@\\s]*@sha256:[0-9a-f]{64}$"
+    },
+    {
+      "name": "httpService",
+      "description": "Compose service that serves the routed web port.",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$"
+    },
+    {
+      "name": "memoryMiB",
+      "description": "Memory limit in MiB (64 to 8192).",
+      "pattern": "^[1-9][0-9]{1,3}$"
+    },
+    {
+      "name": "cpus",
+      "description": "CPU limit (0.1 to 4).",
+      "pattern": "^[0-4](\\.[0-9]+)?$"
+    },
+    {
+      "name": "componentRef",
+      "description": "Companion database or cache of the use case's application.",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
     },
     {
       "name": "httpPort",
@@ -3028,6 +3060,138 @@
       }
     },
     {
+      "operation": "own-application.create",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Create the reviewed own application: pull exactly the reviewed digests, start it, require its containers ready and an HTTP answer on its private port, then open its route. Refused when the document, the installation or a resolved image differs from the review. A failed start keeps the route closed and the operation pending; its record names what the node holds.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "create",
+        "--document",
+        "{ownApplicationDocumentFile}",
+        "--review-digest",
+        "{reviewDigest}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--resolved-image",
+            "{resolvedImage}"
+          ],
+          "description": "One container named by tag: the digest reference its review resolved. Required then."
+        },
+        {
+          "argv": [
+            "--resolved-images-file",
+            "{resolvedImagesFile}"
+          ],
+          "description": "A project with an image named by tag: JSON object of service name and reviewed digest reference. Required then."
+        },
+        {
+          "argv": [
+            "--secrets-file",
+            "{ownApplicationSecretsFile}"
+          ],
+          "description": "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "ownApplicationDocumentFile",
+          "schemaVersion": "homelab.own-application/v3",
+          "schema": "schemas/homelab-own-application-v3.schema.json",
+          "description": "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-result/v1",
+          "schema": "internal/ownapplication/state.go",
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "own-application.create.review",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Review a new own application from its document: name, hostname, sign-in, network, volume and backup coverage, and every image tag resolved to its registry digest (record.bundle.resolvedImage or resolvedImages). Returns the review digest. Pulls nothing, starts nothing and writes no custody.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "create",
+        "--document",
+        "{ownApplicationDocumentFile}",
+        "--dry-run",
+        "--json"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--secrets-file",
+            "{ownApplicationSecretsFile}"
+          ],
+          "description": "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."
+        }
+      ],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "ownApplicationDocumentFile",
+          "schemaVersion": "homelab.own-application/v3",
+          "schema": "schemas/homelab-own-application-v3.schema.json",
+          "description": "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-result/v1",
+          "schema": "internal/ownapplication/state.go",
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "own-application.logs",
       "status": "available",
       "sinceRelease": "pending",
@@ -3057,7 +3221,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         }
       ],
       "events": [],
@@ -3101,7 +3265,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         }
       ],
       "events": [],
@@ -3161,7 +3325,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         },
         {
           "status": "denied",
@@ -3207,7 +3371,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         }
       ],
       "events": [],
@@ -3267,7 +3431,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         },
         {
           "status": "denied",
@@ -3333,7 +3497,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         },
         {
           "status": "denied",
@@ -3378,7 +3542,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         }
       ],
       "events": [],
@@ -3438,7 +3602,7 @@
           "status": "success",
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
-          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
         },
         {
           "status": "denied",

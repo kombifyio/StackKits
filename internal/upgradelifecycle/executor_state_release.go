@@ -121,13 +121,6 @@ func ReleaseExecutablesWithOpenTofu(
 	return cli, server, err
 }
 
-func inspectExecutorStateReleaseProof(
-	proof releaseindex.VerifiedInstallation,
-) (ExecutorStateRelease, []byte, error) {
-	release, executable, _, err := inspectVerifiedReleaseExecutables(proof, "")
-	return release, executable, err
-}
-
 func inspectVerifiedReleaseExecutables(
 	proof releaseindex.VerifiedInstallation,
 	openTofuDir string,

@@ -159,66 +159,6 @@ func loadCUEAuthority(moduleRoot string) (*cueAuthority, error) {
 	return authority, nil
 }
 
-// loadCUEContractFixtureAuthority loads only the non-product fixture package,
-// its distinct Definition, and its catalog. Product service startup never
-// parses this package and therefore cannot be broken by fixture drift.
-func loadCUEContractFixtureAuthority(moduleRoot string) (*cueAuthority, error) {
-	absoluteRoot, err := filepath.Abs(moduleRoot)
-	if err != nil {
-		return nil, fmt.Errorf("resolve module root: %w", err)
-	}
-	authority := &cueAuthority{
-		moduleRoot:    filepath.Clean(absoluteRoot),
-		definitions:   make(map[stackspecmigration.KitProfile]resolvedplan.KitDefinition, 1),
-		planAuthority: resolvedplan.ContractFixturePlanAuthority(),
-	}
-	fixtureRoot, err := authority.buildPackage(cuecontext.New(), "architecture/v2/contractfixture")
-	if err != nil {
-		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
-	}
-	definitionData, err := exportCUEExpressionJSON(fixtureRoot, "ContractFixtureDefinition")
-	if err != nil {
-		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
-	}
-	definitionDocument, err := resolvedplan.DecodeDocument[map[string]any](definitionData)
-	if err != nil {
-		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
-	}
-	if err := validateContractFixtureDefinition(definitionDocument); err != nil {
-		return nil, err
-	}
-	authority.definitions[stackspecmigration.KitProfileBasement] = resolvedplan.KitDefinition(definitionDocument)
-	catalogData, err := exportCUEExpressionJSON(fixtureRoot, "ArchitectureV2ContractFixtureCatalog")
-	if err != nil {
-		return nil, fmt.Errorf("load contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
-	}
-	authority.catalog, err = decodeCatalogBytes(catalogData)
-	if err != nil {
-		return nil, fmt.Errorf("decode contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
-	}
-	authority.modulesByID, err = indexCatalogModules(authority.catalog)
-	if err != nil {
-		return nil, fmt.Errorf("index contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
-	}
-	authority.workloadsByID, err = indexCatalogWorkloads(authority.catalog)
-	if err != nil {
-		return nil, fmt.Errorf("index contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
-	}
-	return authority, nil
-}
-
-func validateContractFixtureDefinition(document map[string]any) error {
-	metadata, ok := document["metadata"].(map[string]any)
-	if !ok {
-		return fmt.Errorf("contractfixture.ContractFixtureDefinition has no metadata object")
-	}
-	slug, ok := metadata["slug"].(string)
-	if !ok || slug != string(stackspecmigration.KitProfileBasement) {
-		return fmt.Errorf("contractfixture.ContractFixtureDefinition exports metadata.slug %q, want %q", metadata["slug"], stackspecmigration.KitProfileBasement)
-	}
-	return nil
-}
-
 func decodeAuthorityProfiles(data []byte) ([]authorityProfile, error) {
 	var profiles []authorityProfile
 	decoder := json.NewDecoder(bytesReader(data))

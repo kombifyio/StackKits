@@ -31,10 +31,6 @@ func (s *Service) ReconcileProductApply(ctx context.Context, input ProductApplyR
 	return s.reconcileProductApplyWithClock(ctx, input, func() time.Time { return time.Now().UTC() })
 }
 
-func (s *Service) reconcileProductApplyAt(ctx context.Context, input ProductApplyReconcileInput, at time.Time) (result VerifiedApplyResult, returnErr error) {
-	return s.reconcileProductApplyWithClock(ctx, input, func() time.Time { return at })
-}
-
 func (s *Service) reconcileProductApplyWithClock(ctx context.Context, input ProductApplyReconcileInput, clock func() time.Time) (result VerifiedApplyResult, returnErr error) {
 	if ctx == nil {
 		return VerifiedApplyResult{}, resolveError(ErrApplyAuthorization, "Product Apply reconcile context is required", nil)
@@ -247,11 +243,6 @@ func (s *Service) newProductApplyFreshContinuation(
 		return productApplyContinuation{}, fmt.Errorf("seal fresh Product Apply continuation: %w", err)
 	}
 	return newProductApplyContinuation(recoveryRequestDigest, capsule, request, shared, evidence.ExpiresAt())
-}
-
-func verifyProductApplyRecoveryWorkspace(plan generationartifact.VerifiedPlan, workspace *confinedfs.Transaction, capsule productApplyRecoveryCapsule) error {
-	_, _, err := revalidateProductApplyRecoveryWorkspace(plan, workspace, capsule)
-	return err
 }
 
 func revalidateProductApplyRecoveryWorkspace(plan generationartifact.VerifiedPlan, workspace *confinedfs.Transaction, capsule productApplyRecoveryCapsule) (generationartifact.ArtifactManifest, generationartifact.GenerationReceipt, error) {

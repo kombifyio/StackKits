@@ -199,10 +199,6 @@ func readRegularNoSymlink(filePath, label string) ([]byte, error) {
 	return readRegularNoSymlinkWithModeAfterOpen(filePath, label, nil, nil)
 }
 
-func readRegularNoSymlinkAfterOpen(filePath, label string, afterOpen func()) ([]byte, error) {
-	return readRegularNoSymlinkWithModeAfterOpen(filePath, label, nil, afterOpen)
-}
-
 func readCanonicalControl0600(filePath, label string) ([]byte, error) {
 	requiredMode := os.FileMode(0o600)
 	return readRegularNoSymlinkWithModeAfterOpen(filePath, label, &requiredMode, nil)

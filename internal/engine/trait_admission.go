@@ -26,8 +26,7 @@ const (
 // (architecturev2renderer workload_lan_rights.go, workload_accelerators.go,
 // workload_sandbox_runtime.go, game_node.go, jellyfin_sso.go,
 // home_assistant_oidc.go) and the standalone Compose owner's host bindings;
-// architecturev2renderer/engine_trait_admission_test.go keeps both in step
-// until Phase 2 deletes the legacy tables.
+// change both together until Phase 2 deletes the legacy tables.
 var traitAdmission = map[string]map[string][]string{
 	TraitHostNetwork: {
 		"stackkits-speechkit-runtime":      {"speechkit-discovery"},

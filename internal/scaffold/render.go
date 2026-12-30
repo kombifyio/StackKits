@@ -16,18 +16,11 @@ import (
 //go:embed templates/*.tmpl
 var templatesFS embed.FS
 
-const (
-	scaffoldReferenceRoutedBaseURL = "http://localhost:8899"
-	scaffoldReferenceTraefikAPI    = "http://localhost:19099"
-)
-
 var scaffoldArtifacts = [...]struct {
 	output   string
 	tmplFile string
 }{
 	{output: "module.cue", tmplFile: "module.cue.tmpl"},
-	{output: "tests/reference-compose.yml", tmplFile: "reference-compose.yml.tmpl"},
-	{output: "tests/integration_test.sh", tmplFile: "integration_test.sh.tmpl"},
 }
 
 var scaffoldTemplateFuncs = template.FuncMap{
@@ -37,11 +30,6 @@ var scaffoldTemplateFuncs = template.FuncMap{
 	"cuestr": func(s string) (string, error) {
 		b, err := json.Marshal(s)
 		return string(b), err
-	},
-	// yamlq emits a single-quoted YAML scalar with Compose
-	// interpolation disabled ($ doubled).
-	"yamlq": func(s string) string {
-		return "'" + strings.ReplaceAll(strings.ReplaceAll(s, "$", "$$"), "'", "''") + "'"
 	},
 }
 
@@ -115,25 +103,6 @@ type renderModel struct {
 	Placement    placementModel
 	Presentation *presentationModel
 	Services     []svcModel
-	// ComposeServices are the services the reference compose starts;
-	// SmokeExcluded names the others.
-	ComposeServices []svcModel
-	SmokeExcluded   []svcModel
-	// Test harness coordinates (derived).
-	PrimaryContainer   string
-	HealthHost         string
-	HealthPath         string
-	RouterName         string
-	RoutedBaseURL      string
-	TraefikAPI         string
-	HealthyContainers  string
-	SecurityContainers string
-	ReadonlyContainers string
-	Isolated           string
-	TestNet            string
-	TestDBNet          string
-	HasDBNet           bool
-	NamedVolumes       []string
 }
 
 type reqModel struct {
@@ -185,11 +154,9 @@ type svcModel struct {
 	TraefikRule string
 	TraefikPort int
 	Networks    []string
-	// NetworkMode "host" is decided once in buildServiceModel: no networks,
-	// and SmokeExcluded keeps the service out of the reference compose.
+	// NetworkMode "host" is decided once in buildServiceModel: no networks.
 	NetworkMode       string
 	NetworkModeReason string
-	SmokeExcluded     bool
 	Entrypoint        []string
 	Command           []string
 	OuterAuth         string
@@ -204,16 +171,7 @@ type svcModel struct {
 	Environment       []kv
 	Upstream          *upstreamModel
 	Subdomain         *FactsSubdomain
-	ContainerName     string
-	IsDB              bool
 	OutputDesc        string
-	// Compose-derived (test reference-compose.yml)
-	ComposeNetworks []string
-	MemLimit        string
-	CPUs            float64
-	HealthTest      string // full compose healthcheck `test:` array literal
-	StartPeriod     string
-	TraefikLabels   []string
 }
 
 type hcModel struct {
@@ -290,63 +248,15 @@ func buildRenderModel(f *Facts) *renderModel {
 		Layer:       f.Layer,
 		Core:        deref(f.Core, false),
 		Maturity:    "draft", // scaffold output is always draft (ADR-0027 §5)
-		TestNet:     f.Slug + "-test-net",
-		TestDBNet:   f.Slug + "-test-db-net",
 	}
 
 	rm.Requires = buildRequires(f)
 	rm.Placement = buildPlacement(f)
 	rm.Presentation = buildPresentation(f)
 
-	// services
-	var healthy, security, readonly, isolated []string
 	for i := range f.Services {
-		s := &f.Services[i]
-		sm := buildServiceModel(f, s)
-		rm.Services = append(rm.Services, sm)
-		if sm.SmokeExcluded {
-			rm.SmokeExcluded = append(rm.SmokeExcluded, sm)
-			continue
-		}
-		rm.ComposeServices = append(rm.ComposeServices, sm)
-
-		// harness coordinates
-		healthy = append(healthy, sm.ContainerName)
-		security = append(security, sm.ContainerName)
-		if sm.Security.ReadOnly {
-			readonly = append(readonly, sm.ContainerName)
-		}
-		if sm.IsDB {
-			rm.HasDBNet = true
-			isolated = append(isolated, fmt.Sprintf("%s:%s:%s", sm.ContainerName, rm.TestDBNet, rm.TestNet))
-		}
-		if s.Routed {
-			rm.PrimaryContainer = sm.ContainerName
-			rm.RouterName = s.Name
-			rm.HealthPath = sm.HC.Path
-			// derive host from the traefik rule (Host(`x`)) when present
-			rm.HealthHost = hostFromRule(s.Traefik)
-		}
+		rm.Services = append(rm.Services, buildServiceModel(f, &f.Services[i]))
 	}
-
-	if rm.PrimaryContainer == "" && len(rm.ComposeServices) > 0 {
-		rm.PrimaryContainer = rm.ComposeServices[0].ContainerName
-		rm.RouterName = rm.ComposeServices[0].Name
-	}
-	if rm.HealthHost == "" {
-		rm.HealthHost = rm.Slug + ".test.local"
-	}
-	if rm.HealthPath == "" {
-		rm.HealthPath = "/"
-	}
-	rm.HealthyContainers = strings.Join(healthy, " ")
-	rm.SecurityContainers = strings.Join(security, " ")
-	rm.ReadonlyContainers = strings.Join(readonly, " ")
-	rm.Isolated = strings.Join(isolated, " ")
-	rm.RoutedBaseURL = scaffoldReferenceRoutedBaseURL
-	rm.TraefikAPI = scaffoldReferenceTraefikAPI
-
-	deriveComposeFields(rm)
 	return rm
 }
 
@@ -414,30 +324,22 @@ func buildPlacement(f *Facts) placementModel {
 // buildServiceModel renders one service (house security defaults applied).
 func buildServiceModel(f *Facts, s *FactsService) svcModel {
 	sm := svcModel{
-		Name:          s.Name,
-		Type:          s.Type,
-		Image:         s.Image,
-		Tag:           s.Tag,
-		Required:      deref(s.Required, true),
-		Needs:         s.Needs,
-		Routed:        s.Routed,
-		ContainerName: "test-" + s.Name,
-		IsDB:          isDBType(s.Type),
-		Subdomain:     s.Subdomain,
-		Resources:     s.Resources,
-		HC:            buildHealthCheck(s.HealthCheck),
-		Security:      buildSecurity(s.Security),
-		Environment:   sortedEnv(s.Environment),
-		Entrypoint:    s.Entrypoint,
-		Command:       s.Command,
+		Name:        s.Name,
+		Type:        s.Type,
+		Image:       s.Image,
+		Tag:         s.Tag,
+		Required:    deref(s.Required, true),
+		Needs:       s.Needs,
+		Routed:      s.Routed,
+		Subdomain:   s.Subdomain,
+		Resources:   s.Resources,
+		HC:          buildHealthCheck(s.HealthCheck),
+		Security:    buildSecurity(s.Security),
+		Environment: sortedEnv(s.Environment),
+		Entrypoint:  s.Entrypoint,
+		Command:     s.Command,
 	}
-	// Host networking is settled here, once: the service joins no network,
-	// and it never starts on the shared smoke runner, where it would act on
-	// the runner's own LAN (an announcer would advertise a server that is
-	// not there).
-	if s.NetworkMode != "" {
-		sm.NetworkMode, sm.NetworkModeReason, sm.SmokeExcluded = s.NetworkMode, s.NetworkModeReason, true
-	}
+	sm.NetworkMode, sm.NetworkModeReason = s.NetworkMode, s.NetworkModeReason
 	for _, v := range s.Volumes {
 		if v.Type == "" {
 			v.Type = "volume"
@@ -454,10 +356,10 @@ func buildServiceModel(f *Facts, s *FactsService) svcModel {
 		sm.TraefikPort = s.Traefik.Port
 	}
 	switch {
-	case sm.SmokeExcluded:
+	case sm.NetworkMode != "": // the service joins no network
 	case len(s.Networks) > 0:
 		sm.Networks = s.Networks
-	case sm.IsDB:
+	case isDBType(s.Type):
 		sm.Networks = []string{"base_net_db"}
 	default:
 		sm.Networks = []string{"base_net"}
@@ -542,71 +444,6 @@ func buildUpstream(s *FactsService) *upstreamModel {
 	return um
 }
 
-// deriveComposeFields fills the reference-compose-only fields on each service
-// (needs HealthHost + HasDBNet, so it runs after the first pass).
-func deriveComposeFields(rm *renderModel) {
-	for i := range rm.ComposeServices {
-		s := &rm.ComposeServices[i]
-		for _, n := range s.Networks {
-			if n == "base_net_db" {
-				s.ComposeNetworks = appendUnique(s.ComposeNetworks, "test-db-net")
-			} else {
-				s.ComposeNetworks = appendUnique(s.ComposeNetworks, "test-net")
-			}
-		}
-		if len(s.ComposeNetworks) == 0 {
-			s.ComposeNetworks = []string{"test-net"}
-		}
-		s.MemLimit, s.CPUs = "512m", 0.5
-		if s.Resources != nil {
-			if m := firstNonEmpty(s.Resources.MemoryMax, s.Resources.Memory); m != "" {
-				s.MemLimit = m
-			}
-			if s.Resources.CPUs > 0 {
-				s.CPUs = s.Resources.CPUs
-			}
-		}
-		s.StartPeriod = "30s"
-		if s.HC.HTTP {
-			s.HealthTest = fmt.Sprintf(`["CMD", "curl", "-f", "http://127.0.0.1:%d%s"]`, s.HC.Port, s.HC.Path)
-		} else {
-			s.HealthTest = fmt.Sprintf(`["CMD-SHELL", %q]`, s.HC.Command)
-		}
-		if s.Routed {
-			// The harness checks the primary service at HealthHost. Give each
-			// additional routed service a distinct host so Traefik cannot
-			// select a different backend for that same smoke request.
-			host := rm.HealthHost
-			if s.Name != rm.RouterName {
-				host = s.Name + "." + rm.HealthHost
-			}
-			s.TraefikLabels = []string{
-				"traefik.enable=true",
-				fmt.Sprintf("traefik.http.routers.%s.rule=Host(`%s`)", s.Name, host),
-				fmt.Sprintf("traefik.http.routers.%s.entrypoints=web", s.Name),
-				fmt.Sprintf("traefik.http.services.%s.loadbalancer.server.port=%d", s.Name, s.TraefikPort),
-			}
-			if rm.HasDBNet {
-				s.TraefikLabels = append(s.TraefikLabels, fmt.Sprintf("traefik.docker.network=%s-test-net", rm.Slug))
-			}
-		}
-		for _, v := range s.Volumes {
-			if v.Type == "volume" {
-				rm.NamedVolumes = appendUnique(rm.NamedVolumes, v.Source)
-			}
-		}
-	}
-}
-
-func appendUnique(list []string, v string) []string {
-	for _, x := range list {
-		if x == v {
-			return list
-		}
-	}
-	return append(list, v)
-}
-
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -628,27 +465,4 @@ func containsFold(list []string, want string) bool {
 		}
 	}
 	return false
-}
-
-// hostFromRule extracts the host from a Traefik Host(`x`) rule so the smoke
-// manifest and the compose labels agree. Falls back to empty.
-func hostFromRule(t *FactsTraefik) string {
-	if t == nil {
-		return ""
-	}
-	r := t.Rule
-	i := strings.Index(r, "`")
-	if i < 0 {
-		return ""
-	}
-	j := strings.Index(r[i+1:], "`")
-	if j < 0 {
-		return ""
-	}
-	host := r[i+1 : i+1+j]
-	// tests use a .test.local host, not the templated production domain
-	if strings.Contains(host, "{{") {
-		return ""
-	}
-	return host
 }

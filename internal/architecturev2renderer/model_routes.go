@@ -66,59 +66,6 @@ func validatePublicRouteCapabilityAuthoritiesV4(route rawPublicServiceRouteV4, p
 	return validatePublicRouteTLSAuthorityV4(route, roles, path)
 }
 
-func validatePublicServiceRouteListV3(raw json.RawMessage, valuePath string) error {
-	var values []json.RawMessage
-	if err := decodeJSON(raw, &values, false); err != nil || values == nil {
-		return fail(ErrInvalidPlan, valuePath, "expected public service route v3 list")
-	}
-	seenRoutes := make(map[string]struct{}, len(values))
-	for index, value := range values {
-		path := fmt.Sprintf("%s[%d]", valuePath, index)
-		var route rawPublicServiceRouteV3
-		if err := decodeStrict(value, &route); err != nil {
-			return wrap(ErrInvalidPlan, path, "decode public service route v3", err)
-		}
-		if _, duplicate := seenRoutes[route.ID]; duplicate {
-			return fail(ErrDuplicate, path+".id", "duplicate public route %q", route.ID)
-		}
-		seenRoutes[route.ID] = struct{}{}
-		base, err := json.Marshal([]rawPublicServiceRouteV2{route.rawPublicServiceRouteV2})
-		if err != nil {
-			return wrap(ErrInvalidPlan, path, "encode public service route v3 base", err)
-		}
-		if err := validatePublicServiceRouteListV2(base, valuePath); err != nil {
-			return err
-		}
-		probe := route.HealthProbe
-		if probe.Port != route.TargetPort || probe.Protocol != route.UpstreamProtocol || probe.TimeoutSeconds < 1 || probe.TimeoutSeconds > 300 {
-			return fail(ErrInvalidPlan, path+".healthProbe", "probe protocol, port, and timeout must match the route contract")
-		}
-		switch probe.Kind {
-		case "http":
-			if !oneOf(probe.Protocol, "http", "https") || probe.Method != "GET" || probe.FollowRedirects == nil || *probe.FollowRedirects || !strings.HasPrefix(probe.Path, "/") || len(probe.ExpectedStatuses) == 0 {
-				return fail(ErrInvalidPlan, path+".healthProbe", "invalid closed HTTP probe")
-			}
-			seenStatuses := map[int]struct{}{}
-			for _, status := range probe.ExpectedStatuses {
-				if status < 100 || status > 599 {
-					return fail(ErrInvalidPlan, path+".healthProbe.expectedStatuses", "HTTP status is outside 100..599")
-				}
-				if _, duplicate := seenStatuses[status]; duplicate {
-					return fail(ErrDuplicate, path+".healthProbe.expectedStatuses", "duplicate HTTP status")
-				}
-				seenStatuses[status] = struct{}{}
-			}
-		case "tcp":
-			if probe.Protocol != "tcp" || probe.Method != "" || probe.FollowRedirects != nil || probe.Path != "" || probe.ExpectedStatuses != nil {
-				return fail(ErrInvalidPlan, path+".healthProbe", "TCP probes forbid HTTP-only fields")
-			}
-		default:
-			return fail(ErrInvalidPlan, path+".healthProbe.kind", "unsupported probe kind %q", probe.Kind)
-		}
-	}
-	return nil
-}
-
 func validatePublicServiceRouteListV4(raw json.RawMessage, valuePath string) error {
 	var values []json.RawMessage
 	if err := decodeJSON(raw, &values, false); err != nil || values == nil {
@@ -210,47 +157,6 @@ func validatePublicServiceRouteListV4(raw json.RawMessage, valuePath string) err
 		}
 		if err := validatePublicRouteCapabilityAuthoritiesV4(route, path); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-func validatePublicServiceRouteListV2(raw json.RawMessage, valuePath string) error {
-	var values []json.RawMessage
-	if err := decodeJSON(raw, &values, false); err != nil || values == nil {
-		return fail(ErrInvalidPlan, valuePath, "expected public service route list")
-	}
-	seenRoutes := make(map[string]struct{}, len(values))
-	for index, value := range values {
-		path := fmt.Sprintf("%s[%d]", valuePath, index)
-		var route rawPublicServiceRouteV2
-		if err := decodeStrict(value, &route); err != nil {
-			return wrap(ErrInvalidPlan, path, "decode public service route v2", err)
-		}
-		if _, duplicate := seenRoutes[route.ID]; duplicate {
-			return fail(ErrDuplicate, path+".id", "duplicate public route %q", route.ID)
-		}
-		seenRoutes[route.ID] = struct{}{}
-		if len(route.BackendPool.Members) == 0 {
-			return fail(ErrInvalidPlan, path+".backendPool.members", "at least one backend member is required")
-		}
-		nodes, err := uniqueContractIDSet(route.OriginNodeRefs, path+".originNodeRefs")
-		if err != nil || len(nodes) == 0 {
-			return fail(ErrInvalidPlan, path+".originNodeRefs", "at least one unique origin node is required")
-		}
-		seenInstances := make(map[string]struct{}, len(route.BackendPool.Members))
-		for memberIndex, member := range route.BackendPool.Members {
-			memberPath := fmt.Sprintf("%s.backendPool.members[%d]", path, memberIndex)
-			if member.SiteRef != route.OriginSiteRef {
-				return fail(ErrInvalidPlan, memberPath+".siteRef", "backend member is outside the route origin site")
-			}
-			if _, exists := nodes[member.NodeRef]; !exists {
-				return fail(ErrInvalidPlan, memberPath+".nodeRef", "backend member is outside the route origin nodes")
-			}
-			if _, duplicate := seenInstances[member.InstanceRef]; duplicate {
-				return fail(ErrDuplicate, memberPath+".instanceRef", "duplicate backend instance")
-			}
-			seenInstances[member.InstanceRef] = struct{}{}
 		}
 	}
 	return nil

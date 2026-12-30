@@ -158,11 +158,6 @@ func (route applicationDeliveryRoute) additionalHosts() []string {
 	return hosts
 }
 
-// hosts is the primary host followed by every additional address.
-func (route applicationDeliveryRoute) hosts() []string {
-	return append([]string{route.Host}, route.additionalHosts()...)
-}
-
 func validateApplicationDeliveryRouteInput(
 	unit RenderUnit,
 	moduleRef, serviceRef string,

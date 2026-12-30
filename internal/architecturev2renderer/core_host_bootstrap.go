@@ -278,10 +278,6 @@ func decodeCoreHostStorageRootsJSON(value coreHostStorageRootsInput, path string
 	return value, nil
 }
 
-func cleanAbsolutePath(value string) bool {
-	return path.IsAbs(value) && path.Clean(value) == value
-}
-
 func safeCoreHostBootstrapStoragePath(value string) bool {
 	if value == "" || path.Clean(value) != value {
 		return false

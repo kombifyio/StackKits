@@ -83,14 +83,6 @@ func NewService(workspace string) (*Service, error) {
 	}, nil
 }
 
-func NewServiceWithMutator(workspace string, mutator Mutator) (*Service, error) {
-	absolute, err := filepath.Abs(workspace)
-	if err != nil || strings.TrimSpace(workspace) == "" || mutator == nil {
-		return nil, errors.New("identityprojection: workspace and mutator are required")
-	}
-	return &Service{workspace: filepath.Clean(absolute), mutator: mutator}, nil
-}
-
 func (s *Service) Inspect(raw []byte, now time.Time) (Inspection, error) {
 	verified, _, err := s.verifyExternal(raw, now, false)
 	if err != nil {

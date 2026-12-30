@@ -23,9 +23,7 @@ writes:
 memory and fails on any difference. `wire.go` holds the hand-written rules:
 strict exact-bytes decoding, time and lifetime rules, logical-reference rules,
 signing digest `SHA-256(schemaVersion || 0x00 || unsigned JCS)`, signature
-checks. The existing conformance capabilities are byte-identical to the Homelab
-(`internal/advancedissuer/testdata`) and StackKits
-(`internal/advancedcapability/testdata`) vectors.
+checks.
 
 ## Issuer pin
 

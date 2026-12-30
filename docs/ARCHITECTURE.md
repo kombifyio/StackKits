@@ -1534,11 +1534,6 @@ resource prefix `cloud_core_joined`.
 - `TestComposePayloadOpenTofuEmbedsTheByteIdenticalComposeArtifact` parses each
   twin with the HCL parser and asserts the evaluated `local_file` content
   equals the Compose artifact rendered from the same canonical-plan unit.
-- `TestComposePayloadOpenTofuPayloadChangeRunsUpWithoutDown` applies a root
-  with a real OpenTofu and a recording stand-in `docker`, changes the payload
-  and asserts the plan replaces only `<prefix>_up`, `docker` saw `up` twice
-  and `down` never, and `tofu destroy` runs `down` once. It runs when
-  `STACKKIT_TOFU_BINARY` and `STACKKIT_TOFU_PROVIDERS_DIR` are set.
 
 ### OpenTofu runtime executor (Stage 1)
 
@@ -2358,11 +2353,7 @@ Paths: `nh` is `internal/runtimeexecutor/nativehost`, `ot` is
   it supplies only its service UUID as the physical Compose project.
   Unknown platform adapters fail closed until they supply a transport. The OpenTofu root writes the identical
   Compose bytes (`local_file`, mode 0600), so the same admission holds after
-  every path. `TestOwnerSetupAdmitsTheWorkloadOnEveryExecutionPath` creates
-  the Files owner through a stubbed Cloudreve API after the native Apply,
-  after the OpenTofu executor halves and after a coordinated-rollback
-  restore; `TestAutomaticOwnerSetupRunsOwnerAccountActionsFromTheOwnerIdentity`
-  covers the selection and the derived private credentials.
+  every path.
 - A workload added by a change set starts its lifecycle history with
   `stackkit.upgrade`, not `stackkit.apply`; its `setup` operation follows
   it as after a Standard install.

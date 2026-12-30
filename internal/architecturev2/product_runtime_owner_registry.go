@@ -155,21 +155,6 @@ type productPlannedRuntimeTarget struct {
 	mode         runtimeapply.CompensationMode
 }
 
-// NewProductRuntimeOwnerRegistry constructs a service-owned exact registry.
-func NewProductRuntimeOwnerRegistry(identity runtimeexecutor.ExecutorIdentity, registrations []ProductRuntimeOwnerRegistration, channels ProductExecutionChannelFactory) (*ProductRuntimeOwnerRegistry, error) {
-	return newProductRuntimeOwnerRegistry(identity, registrations, channels, nil, nil)
-}
-
-// NewProductRuntimeOwnerRegistryWithJournal fixes the integration-owned
-// provider-neutral durable journal at construction. Apply callers cannot
-// provide or replace it.
-func NewProductRuntimeOwnerRegistryWithJournal(identity runtimeexecutor.ExecutorIdentity, registrations []ProductRuntimeOwnerRegistration, channels ProductExecutionChannelFactory, journal runtimeapply.Journal) (*ProductRuntimeOwnerRegistry, error) {
-	if nilProductRuntimeOwnerValue(journal) {
-		return nil, errors.New("product runtime-owner registry requires a journal")
-	}
-	return newProductRuntimeOwnerRegistry(identity, registrations, channels, journal, nil)
-}
-
 // NewProductRuntimeOwnerRegistryWithRecovery fixes both durable operation state
 // and exact pre-mutation request custody at construction.
 func NewProductRuntimeOwnerRegistryWithRecovery(identity runtimeexecutor.ExecutorIdentity, registrations []ProductRuntimeOwnerRegistration, channels ProductExecutionChannelFactory, journal runtimeapply.Journal, recovery ProductApplyRecoveryStore) (*ProductRuntimeOwnerRegistry, error) {
@@ -810,11 +795,6 @@ func cloneProductHealthTargets(health []runtimeexecutor.HealthTarget) []runtimee
 
 func cloneProductExecutionChannelRequest(request ProductExecutionChannelRequest) ProductExecutionChannelRequest {
 	return runtimeexecutor.CloneExecutionChannelRequest(request)
-}
-
-func cloneProductRuntimeTargets(targets []runtimeexecutor.RuntimeTarget) []runtimeexecutor.RuntimeTarget {
-	request := runtimeexecutor.CloneExecutionRequest(runtimeexecutor.ExecutionRequest{RuntimeTargets: targets})
-	return request.RuntimeTargets
 }
 
 func nilProductRuntimeOwnerFactory(factory ProductRuntimeOwnerFactory) bool {

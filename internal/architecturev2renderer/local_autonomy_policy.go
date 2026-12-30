@@ -42,12 +42,6 @@ type localAutonomySite struct {
 	FailureDomain string `json:"failureDomain"`
 }
 
-type localAutonomyControlPlane struct {
-	Mode             string   `json:"mode"`
-	AuthoritySiteRef string   `json:"authoritySiteRef"`
-	Members          []string `json:"members"`
-}
-
 type localAutonomyIdentity struct {
 	HumanAuthoritySiteRef   string                  `json:"humanAuthoritySiteRef"`
 	DeviceAuthoritySiteRef  string                  `json:"deviceAuthoritySiteRef"`
@@ -56,37 +50,6 @@ type localAutonomyIdentity struct {
 	PossessionBoundSessions bool                    `json:"possessionBoundSessions"`
 	LANLocationIsIdentity   bool                    `json:"lanLocationIsIdentity"`
 	Origin                  homelabIdentityOrigin   `json:"origin"`
-}
-
-type localAutonomyData struct {
-	DefaultAuthority string                              `json:"defaultAuthority"`
-	Bindings         map[string]localAutonomyDataBinding `json:"bindings,omitempty"`
-}
-
-type localAutonomyDataBinding struct {
-	Classes          []string                      `json:"classes"`
-	PrimarySiteRef   string                        `json:"primarySiteRef"`
-	ReplicaSiteRefs  []string                      `json:"replicaSiteRefs"`
-	CloudCopyAllowed bool                          `json:"cloudCopyAllowed"`
-	CloudCopyPolicy  *localAutonomyCloudCopyPolicy `json:"cloudCopyPolicy,omitempty"`
-}
-
-type localAutonomyCloudCopyPolicy struct {
-	PolicyRef      string   `json:"policyRef"`
-	AllowedClasses []string `json:"allowedClasses"`
-	AllowPrimary   bool     `json:"allowPrimary"`
-	AllowReplicas  bool     `json:"allowReplicas"`
-}
-
-type localAutonomyFailurePolicy struct {
-	OnCloudLoss                     string `json:"onCloudLoss"`
-	OnLinkLoss                      string `json:"onLinkLoss"`
-	CloudEdge                       string `json:"cloudEdge"`
-	LocalIdentityAuthorityAvailable bool   `json:"localIdentityAuthorityAvailable"`
-	MaxStaleVerificationSeconds     int    `json:"maxStaleVerificationSeconds"`
-	DenyNewCrossSiteSessions        bool   `json:"denyNewCrossSiteSessions"`
-	IssuedSessions                  string `json:"issuedSessions"`
-	NewSessions                     string `json:"newSessions"`
 }
 
 type localAutonomyPolicyInput struct {
@@ -476,19 +439,6 @@ func validateLocalAutonomySites(sites []localAutonomySite, path string) (map[str
 	return siteKinds, homeSiteRefs, cloudSiteRefs, nil
 }
 
-func validateLocalAutonomyControlPlane(control localAutonomyControlPlane, siteKinds map[string]string, path string) (string, error) {
-	if siteKinds[control.AuthoritySiteRef] != "home" {
-		return "", fail(ErrInvalidPlan, path+".controlPlane.authoritySiteRef", "control authority must remain Home-local")
-	}
-	if err := requireSortedUniqueContractIDs(control.Members, path+".controlPlane.members", true); err != nil {
-		return "", err
-	}
-	if err := validateLocalAutonomyMode(control.Mode, len(control.Members), path+".controlPlane"); err != nil {
-		return "", err
-	}
-	return control.AuthoritySiteRef, nil
-}
-
 func validateLocalAutonomyIdentity(identity localAutonomyIdentity, authoritySiteRef, path string) error {
 	enrollment := identity.DeviceEnrollment
 	if identity.HumanAuthoritySiteRef != authoritySiteRef || identity.DeviceAuthoritySiteRef != authoritySiteRef ||
@@ -507,59 +457,6 @@ func validateLocalAutonomyIdentity(identity localAutonomyIdentity, authoritySite
 	return nil
 }
 
-//nolint:gocyclo // Retained for the adjacent Modern federation projection until its own typed seam lands.
-func validateLocalAutonomyData(data localAutonomyData, siteKinds map[string]string, authoritySiteRef string, allowCloudCopies bool, path string) error {
-	if data.DefaultAuthority != authoritySiteRef {
-		return fail(ErrInvalidPlan, path+".defaultAuthority", "default data authority must remain on the Home authority")
-	}
-	for ref, binding := range data.Bindings {
-		bindingPath := path + ".bindings." + ref
-		if err := validateLocalAutonomyDataClasses(binding.Classes, bindingPath+".classes"); err != nil {
-			return err
-		}
-		if siteKinds[binding.PrimarySiteRef] == "" {
-			return fail(ErrInvalidPlan, bindingPath+".primarySiteRef", "primary Site is not projected")
-		}
-		replicas, err := uniqueLocalAutonomyIDSet(binding.ReplicaSiteRefs, bindingPath+".replicaSiteRefs")
-		if err != nil {
-			return err
-		}
-		for replica := range replicas {
-			if siteKinds[replica] == "" || replica == binding.PrimarySiteRef {
-				return fail(ErrInvalidPlan, bindingPath+".replicaSiteRefs", "replicas must be distinct projected Sites")
-			}
-		}
-		if !allowCloudCopies {
-			if binding.PrimarySiteRef != authoritySiteRef || binding.CloudCopyAllowed || binding.CloudCopyPolicy != nil || anyLocalAutonomyCloudSite(replicas, siteKinds) {
-				return fail(ErrInvalidPlan, bindingPath, "data must remain Home-primary without Cloud copies")
-			}
-			continue
-		}
-		if !binding.CloudCopyAllowed {
-			if binding.CloudCopyPolicy != nil || siteKinds[binding.PrimarySiteRef] == "cloud" || anyLocalAutonomyCloudSite(replicas, siteKinds) {
-				return fail(ErrInvalidPlan, bindingPath, "Cloud placement requires an explicit policy")
-			}
-			continue
-		}
-		policy := binding.CloudCopyPolicy
-		if policy == nil {
-			return fail(ErrInvalidPlan, bindingPath+".cloudCopyPolicy", "Cloud-copy opt-in requires a policy")
-		}
-		if err := validateLocalAutonomyDataClasses(policy.AllowedClasses, bindingPath+".cloudCopyPolicy.allowedClasses"); err != nil {
-			return err
-		}
-		for _, class := range binding.Classes {
-			if !stringListContains(policy.AllowedClasses, class) {
-				return fail(ErrInvalidPlan, bindingPath+".cloudCopyPolicy.allowedClasses", "policy does not cover class %q", class)
-			}
-		}
-		if siteKinds[binding.PrimarySiteRef] == "cloud" && !policy.AllowPrimary || anyLocalAutonomyCloudSite(replicas, siteKinds) && !policy.AllowReplicas {
-			return fail(ErrInvalidPlan, bindingPath+".cloudCopyPolicy", "policy does not authorize requested Cloud placement")
-		}
-	}
-	return nil
-}
-
 func uniqueLocalAutonomyIDSet(values []string, path string) (map[string]struct{}, error) {
 	result := make(map[string]struct{}, len(values))
 	for index, value := range values {
@@ -569,40 +466,6 @@ func uniqueLocalAutonomyIDSet(values []string, path string) (map[string]struct{}
 		result[value] = struct{}{}
 	}
 	return result, nil
-}
-
-func validateLocalAutonomyDataClasses(classes []string, path string) error {
-	if len(classes) == 0 {
-		return fail(ErrInvalidPlan, path, "at least one data class is required")
-	}
-	seen := map[string]struct{}{}
-	for index, class := range classes {
-		if !stringListContains([]string{"public", "internal", "personal", "sensitive", "secret"}, class) {
-			return fail(ErrInvalidPlan, fmt.Sprintf("%s[%d]", path, index), "unsupported data class")
-		}
-		if _, duplicate := seen[class]; duplicate {
-			return fail(ErrDuplicate, fmt.Sprintf("%s[%d]", path, index), "duplicate data class")
-		}
-		seen[class] = struct{}{}
-	}
-	return nil
-}
-
-func sameSortedStrings(left, right []string) bool {
-	left = append([]string(nil), left...)
-	right = append([]string(nil), right...)
-	sort.Strings(left)
-	sort.Strings(right)
-	return exactStringList(left, right)
-}
-
-func anyLocalAutonomyCloudSite(refs map[string]struct{}, siteKinds map[string]string) bool {
-	for ref := range refs {
-		if siteKinds[ref] == "cloud" {
-			return true
-		}
-	}
-	return false
 }
 
 var _ UnitRenderer = localAutonomyPolicyRenderer{}

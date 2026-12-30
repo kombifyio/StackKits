@@ -15,7 +15,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
 	"github.com/kombifyio/stackkits/internal/advanceddrift"
@@ -442,10 +444,37 @@ func Render() ([]byte, error) {
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(New()); err != nil {
+	catalog := New()
+	if err := declaredPlaceholders(catalog); err != nil {
+		return nil, err
+	}
+	if err := encoder.Encode(catalog); err != nil {
 		return nil, err
 	}
 	return buffer.Bytes(), nil
+}
+
+// declaredPlaceholders refuses a catalog whose argv uses a placeholder it does
+// not declare: Homelab renders only declared placeholders, so such an operation
+// or option could never be dispatched.
+func declaredPlaceholders(catalog Catalog) error {
+	declared := map[string]bool{}
+	for _, placeholder := range catalog.Placeholders {
+		declared[placeholder.Name] = true
+	}
+	for _, operation := range catalog.Operations {
+		words := slices.Clone(operation.Argv)
+		for _, optional := range operation.OptionalArgs {
+			words = append(words, optional.Argv...)
+		}
+		for _, word := range words {
+			name, ok := strings.CutPrefix(word, "{")
+			if name = strings.TrimSuffix(name, "}"); ok && !declared[name] {
+				return fmt.Errorf("operation %s uses the undeclared placeholder {%s}", operation.Operation, name)
+			}
+		}
+	}
+	return nil
 }
 
 func originCertificateEntry(operation, word, summary string, args []string, inputs []Input) Operation {
@@ -484,11 +513,18 @@ func placeholders() []Placeholder {
 		{Name: "containerId", Description: "Exact immutable Docker container ID.", Pattern: `^[0-9a-f]{64}$`},
 		{Name: "planDigest", Description: "Reviewed source-bound application adoption digest.", Pattern: sha},
 		{Name: "ownApplicationName", Description: "Own application name, without the reserved own- prefix (also of an adopted container).", Pattern: `^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`},
-		{Name: "ownApplicationAction", Description: "Reviewed own-application action.", Pattern: `^(start|stop|restart|rollback)$`},
+		{Name: "ownApplicationAction", Description: "Reviewed own-application action.", Pattern: `^(start|stop|restart|rollback|remove)$`},
+		{Name: "ownApplicationDocumentFile", Description: "Workspace-relative desired own-application document (homelab.own-application/v1, v2 or v3, at most 64 KiB)."},
+		{Name: "ownApplicationSecretsFile", Description: "Workspace-relative private secret input of the own application (mode 0600)."},
+		{Name: "resolvedImagesFile", Description: "Workspace-relative JSON object of service name and the digest-pinned image the review resolved."},
 		{Name: "reviewDigest", Description: "Exact review digest the dry run of the same action returned.", Pattern: sha},
 		{Name: "checkpointOperationId", Description: "Operation ID of the tag update whose data checkpoint is restored.", Pattern: `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`},
 		{Name: "imageTag", Description: "Newer version tag of the own application's image repository.", Pattern: `^v?[0-9]{1,9}(\.[0-9]{1,9}){0,3}([-_+][A-Za-z0-9_.+-]*)?$`},
-		{Name: "resolvedImage", Description: "Digest-pinned image the update review resolved the tag to.", Pattern: `^[a-z0-9][^@\s]*@sha256:[0-9a-f]{64}$`},
+		{Name: "resolvedImage", Description: "Digest-pinned image the create or update review resolved the tag to.", Pattern: `^[a-z0-9][^@\s]*@sha256:[0-9a-f]{64}$`},
+		{Name: "httpService", Description: "Compose service that serves the routed web port.", Pattern: `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$`},
+		{Name: "memoryMiB", Description: "Memory limit in MiB (64 to 8192).", Pattern: `^[1-9][0-9]{1,3}$`},
+		{Name: "cpus", Description: "CPU limit (0.1 to 4).", Pattern: `^[0-4](\.[0-9]+)?$`},
+		{Name: "componentRef", Description: "Companion database or cache of the use case's application.", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
 		{Name: "httpPort", Description: "Container web port.", Pattern: `^[1-9][0-9]{0,4}$`},
 		{Name: "environmentName", Description: "Environment variable name.", Pattern: `^[A-Za-z_][A-Za-z0-9_]*$`},
 		{Name: "applicationAction", Description: "Admitted adopted-container power action.", Pattern: `^(start|stop|restart)$`},

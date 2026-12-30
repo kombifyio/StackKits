@@ -17,24 +17,6 @@ const (
 	securityBaselineOutputRef   = "foundation/security-baseline/apply.sh"
 )
 
-// SecurityBaselineRendererContract returns the exact built-in implementation
-// identity for the canonical Architecture v2 host policy. The hash binds the
-// catalog contract to the rendered script bytes, not merely to a renderer
-// function name.
-func SecurityBaselineRendererContract() (RendererContract, error) {
-	policy, err := securitybaseline.RenderV2HostPolicy()
-	if err != nil {
-		return RendererContract{}, wrap(ErrRendererFailure, "renderer.security-baseline", "render canonical host policy", err)
-	}
-	return RendererContract{
-		Kind:         "host",
-		RendererRef:  securityBaselineRendererRef,
-		TemplateRef:  securityBaselineTemplateRef,
-		Version:      securityBaselineVersion,
-		ContractHash: securitybaseline.ContractHash(policy),
-	}, nil
-}
-
 // NewProductRegistry returns the exact built-in renderer set for product
 // Architecture v2 plans. Registration has no version, prefix, or latest
 // fallback: every future template change needs a new governed contract.

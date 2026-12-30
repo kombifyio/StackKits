@@ -91,21 +91,6 @@ func NewOSPublicTLSOperations(workspaceRoot string) (*osPublicTLSOperations, err
 	}, nil
 }
 
-func newOSPublicTLSOperations(workspaceRoot string, probe publicTLSProbe) (*osPublicTLSOperations, error) {
-	root, err := ownerWorkspaceRoot(workspaceRoot, "local Cloud public TLS")
-	if err != nil {
-		return nil, err
-	}
-	if probe == nil {
-		return nil, errors.New("local Cloud public TLS requires an HTTPS probe")
-	}
-	return &osPublicTLSOperations{
-		workspaceRoot: root,
-		probe:         probe,
-		now:           func() time.Time { return time.Now().UTC() },
-	}, nil
-}
-
 func (o *osPublicTLSOperations) MaterializePublicTLS(ctx context.Context, policy PublicTLSApplyPolicy) (PublicTLSObservation, error) {
 	if err := publicTLSOperationContext(ctx); err != nil {
 		return PublicTLSObservation{}, err

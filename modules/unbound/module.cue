@@ -5,8 +5,6 @@
 // Intended to be used as upstream for AdGuard Home.
 //
 // Chain: AdGuard Home → Unbound → Root servers
-//
-// PROVEN CONFIG: Validated via reference-compose.yml.
 package unbound
 
 import "github.com/kombifyio/stackkits/foundation"

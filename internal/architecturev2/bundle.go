@@ -156,8 +156,7 @@ func loadEmbeddedAuthorityForRole(role embeddedAuthorityRole) (*cueAuthority, er
 		workloadsByID:   workloadsByID,
 		planAuthority:   role.planAuthority,
 		// The product catalog is the manifest-hashed bundlegen export of the
-		// CUE catalog; TestEmbeddedProductCatalogIsItsCUENormalization gates
-		// that it equals its own normalization.
+		// CUE catalog and equals its own normalization.
 		catalogIsNormalizedExport: !role.fixture,
 	}
 	if path := manifest.Documents["computeTierFits"]; path != "" {

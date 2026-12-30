@@ -575,14 +575,6 @@ func verifyCurrentStateCoreOpenTofuRoot(
 	return nil
 }
 
-func verifyCurrentStateArtifacts(
-	input CurrentStateAuthorityInput,
-	owner localevidence.OwnerCustody,
-) (string, error) {
-	_, policyDigest, err := verifyCurrentStateArtifactsForProfile(input, owner)
-	return policyDigest, err
-}
-
 func appendStandaloneComposeRuntimeCustody(input *CurrentStateAuthorityInput) error {
 	custody, err := restoreactivation.DeriveStandaloneComposeRuntimeCustody(
 		input.WorkspaceRoot, input.Plan, input.Manifest, input.Capture.OperationID,

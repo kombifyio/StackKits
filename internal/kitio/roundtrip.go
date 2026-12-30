@@ -14,9 +14,8 @@ import (
 //  4. Compare A vs B as structs (cosmetic yaml differences ignored)
 //  5. Compute hashes; match indicates lossless roundtrip
 //
-// This is the cheap, no-API check that ships with `stackkit kit roundtrip`
-// and runs in unit tests. The live API counterpart lives in client.go +
-// kit_roundtrip_live_test.go.
+// This is the cheap, no-API check that ships with `stackkit kit roundtrip`.
+// The live API counterpart lives in client.go.
 func LocalRoundTrip(yamlBytes []byte) (RoundTripReport, error) {
 	a, err := Import(yamlBytes)
 	if err != nil {

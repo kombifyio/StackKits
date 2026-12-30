@@ -74,21 +74,6 @@ func requireArchitectureDiscriminator(object map[string]any, path, kind string) 
 	return apiVersion, nil
 }
 
-func requireDiscriminator(object map[string]any, path, apiVersion, kind string) error {
-	actualAPI, err := stringField(object, path, "apiVersion")
-	if err != nil {
-		return err
-	}
-	actualKind, err := stringField(object, path, "kind")
-	if err != nil {
-		return err
-	}
-	if actualAPI != apiVersion || actualKind != kind {
-		return fail(ErrInvalidInput, path, "expected %s %s, got %s %s", apiVersion, kind, actualAPI, actualKind)
-	}
-	return nil
-}
-
 func jsonEqual(left, right any) (bool, error) {
 	leftJSON, err := canonicalJSON(left, false)
 	if err != nil {

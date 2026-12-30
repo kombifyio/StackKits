@@ -73,8 +73,6 @@ var (
 		brandMarkGenerated: {"kind", "seed", "family", "density", "air", "round", "harmony"},
 		brandMarkSymbol:    {"kind", "symbol", "form", "material", "harmony"},
 	}
-	brandProjectionKeys = []string{"source", "displayName", "accentHex", "color", "mark", "wordmark"}
-
 	// ErrUnsafeBrandText is returned for text that cannot be made a safe
 	// single-line value (invalid UTF-8 or nothing left after normalization).
 	ErrUnsafeBrandText = errors.New("brand text is not a safe single-line value")

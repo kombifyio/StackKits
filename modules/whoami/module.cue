@@ -5,8 +5,6 @@
 //
 // NOTE: traefik/whoami is scratch-based -- NO shell, NO wget, NO curl inside.
 // Health checks using shell tools will fail. Test from outside the container only.
-//
-// PROVEN CONFIG: Validated via reference-compose.yml.
 package whoami
 
 import "github.com/kombifyio/stackkits/foundation"

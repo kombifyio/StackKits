@@ -38,10 +38,6 @@ func woodpeckerWorkloadRendererSchema() string {
 		woodpeckerRelease + `|secret-material:references-only`
 }
 
-func WoodpeckerWorkloadBundleRendererContract() RendererContract {
-	return woodpeckerWorkload().contract()
-}
-
 func ParseWoodpeckerWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return woodpeckerWorkload().parse(data)
 }
@@ -235,10 +231,6 @@ func woodpeckerExpectedComponents() []selectedPaaSRuntimeComponent {
 func redroidWorkloadRendererSchema() string {
 	return `stackkit.workload-bundle/v2|RedroidWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:redroid|host-kernel:kvm,android-binder|android-init:privileged|health:boot-completed-and-adb-tcp-5555|storage:ephemeral-no-backup|release:` +
 		redroidRelease + `|secret-material:not-included`
-}
-
-func RedroidWorkloadBundleRendererContract() RendererContract {
-	return redroidWorkload().contract()
 }
 
 func ParseRedroidWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {

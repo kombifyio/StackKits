@@ -101,38 +101,6 @@ func NewProductEmbeddedService(contract CompilerContract) (*Service, error) {
 	return service, nil
 }
 
-// NewProductEmbeddedServiceWithApplyEvidenceCollector creates a product
-// authority whose provider-free collector is fixed at service construction.
-// Apply callers cannot supply or replace the collector, its private signing
-// material, or the public trust roots used to authenticate its result.
-func NewProductEmbeddedServiceWithApplyEvidenceCollector(contract CompilerContract, collector ProductApplyEvidenceCollector) (*Service, error) {
-	if nilProductApplyEvidenceCollector(collector) {
-		return nil, resolveError(ErrAuthorityLoad, "a product Apply evidence collector is required", nil)
-	}
-	service, err := NewProductEmbeddedService(contract)
-	if err != nil {
-		return nil, err
-	}
-	service.productApplyEvidenceCollector = collector
-	return service, nil
-}
-
-// NewProductEmbeddedServiceWithRuntimeOwners creates a product service whose
-// complete provider-free runtime-owner set, execution-channel authority, root
-// executor identity, durable Journal, and exact recovery custody are fixed
-// together at construction. Apply callers cannot supply or replace any of
-// them.
-func NewProductEmbeddedServiceWithRuntimeOwners(
-	contract CompilerContract,
-	identity runtimeexecutor.ExecutorIdentity,
-	registrations []ProductRuntimeOwnerRegistration,
-	channels ProductExecutionChannelFactory,
-	journal runtimeapply.Journal,
-	recovery ProductApplyRecoveryStore,
-) (*Service, error) {
-	return newProductEmbeddedServiceWithRuntimeOwners(contract, identity, registrations, channels, journal, recovery, nil)
-}
-
 // NewProductEmbeddedServiceWithRuntimeOwnersAndApplyEvidenceCollector fixes
 // the complete runtime-owner graph and the pre-Apply evidence producer at the
 // same construction boundary. The collector owns inspection and signing
@@ -307,18 +275,6 @@ func sharedEmbeddedService(contract CompilerContract) (*Service, error) {
 	}
 	embeddedServices.byContract[contract] = shared
 	return shared, nil
-}
-
-// NewFilesystemContractFixtureService loads the deliberately non-product
-// contract-fixture catalog from moduleRoot. It accepts only the Basement
-// definition and exists for deterministic contract generation and tests; it
-// must never be used to infer product readiness.
-func NewFilesystemContractFixtureService(moduleRoot string, contract CompilerContract) (*Service, error) {
-	authority, err := loadCUEContractFixtureAuthority(moduleRoot)
-	if err != nil {
-		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
-	}
-	return newContractFixtureServiceWithAuthority(authority, contract)
 }
 
 // NewEmbeddedContractFixtureService is the checkout-independent counterpart

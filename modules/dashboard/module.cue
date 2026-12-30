@@ -4,8 +4,6 @@
 // recovery hints, and links to the most important services on this StackKits node.
 // Uses the static file server selected by Core.
 // Requires Traefik for reverse proxy routing.
-//
-// PROVEN CONFIG: Validated via reference-compose.yml.
 package dashboard
 
 import "github.com/kombifyio/stackkits/foundation"

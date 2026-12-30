@@ -22,8 +22,9 @@ active deployment are refused before source drain. Restore failures after the
 database commit are retained outcomes, never described as an automatic rollback.
 | Tested Coolify | 4.4.6; the StackKits Marketplace pin 4.7.5 is not in the engine's tested list, so this 1.9.3 build warns and still runs its trial import, rollback and verification checks; upstream 1.10.2 published a passing compatibility run on 4.7.5 (2026-11-11) |
 
-Upstream's `docs/`, `site/`, `lab/`, `scripts/` and `install.sh` are not
-vendored. Everything else is upstream source, unchanged except for the
+Upstream's `docs/`, `site/`, `lab/`, `scripts/`, `install.sh` and `*_test.go`
+are not vendored; the only tests here are kombify's own for archive extraction,
+host-path writes and credential-free plans. Everything else is upstream source, unchanged except for the
 additions below. The upstream LICENSE and security policy remain unchanged.
 The README adds a fork-context notice and points its four workflow/lab links
 at the pinned upstream commit because those files are absent from the curated
@@ -48,9 +49,8 @@ sizing and dump selection (`backup_plan.go`), and archive writes
   `version --json` reports them. StackKits accepts only this exact build.
 - `internal/engine/update.go`: `update` and the release check are disabled;
   the engine changes only with a StackKits release.
-- `internal/dbx/plan_test.go`, `internal/engine/deps.go`: a placeholder
-  database URL in a test fixture and a comment is reworded so secret scanners
-  do not report it; behavior is unchanged.
+- `internal/engine/deps.go`: a comment is reworded so secret scanners do not
+  report it; behavior is unchanged.
 - `cmd/coolify-mirror/main.go`: the `plan` and `check` commands, the
   blocked exit code, `version --json` and their usage lines.
 - `internal/engine/backup.go`, `cmd/coolify-mirror/backup.go` (`kombify.2`):

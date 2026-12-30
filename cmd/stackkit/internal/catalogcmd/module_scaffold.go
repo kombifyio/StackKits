@@ -2,8 +2,7 @@ package catalogcmd
 
 // module_scaffold.go implements `stackkit module scaffold` (ADR-0027 Decision 1).
 // It renders a module's artifacts deterministically from a schema-validated
-// module_facts.json — module.cue, tests/reference-compose.yml, and the thin
-// tests/integration_test.sh manifest that sources the shared smoke harness.
+// module_facts.json, today module.cue.
 // The agent authors facts; this command authors CUE.
 
 import (
@@ -28,8 +27,7 @@ var (
 var moduleScaffoldCmd = &cobra.Command{
 	Use:   "scaffold",
 	Short: "Render module artifacts deterministically from module_facts.json (ADR-0027)",
-	Long: "Render modules/<slug>/module.cue, tests/reference-compose.yml and the thin\n" +
-		"tests/integration_test.sh from a schema-validated module_facts.json. Output is\n" +
+	Long: "Render modules/<slug>/module.cue from a schema-validated module_facts.json. Output is\n" +
 		"deterministic (gate G0): the same facts always render byte-identical files.",
 	RunE: runModuleScaffold,
 }
@@ -109,11 +107,7 @@ func runModuleScaffold(cmd *cobra.Command, args []string) error {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { // #nosec G301 G703 -- p is constrained to a rendered artifact below outDir; these public source directories must be traversable.
 			return fmt.Errorf("mkdir %s: %w", filepath.Dir(p), err)
 		}
-		mode := os.FileMode(0o644)
-		if filepath.Base(n) == "integration_test.sh" {
-			mode = 0o755
-		}
-		if err := os.WriteFile(p, []byte(artifacts[n]), mode); err != nil { // #nosec G703 -- p is constrained to a rendered artifact path under outDir.
+		if err := os.WriteFile(p, []byte(artifacts[n]), 0o644); err != nil { // #nosec G703 -- p is constrained to a rendered artifact path under outDir.
 			return fmt.Errorf("write %s: %w", p, err)
 		}
 		output.Success("wrote %s", p)

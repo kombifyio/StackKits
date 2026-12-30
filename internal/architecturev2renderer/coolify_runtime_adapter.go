@@ -19,12 +19,6 @@ var coolifyRuntimeAdapterSpec = selectedPaaSAdapterSpec{
 	execution:   "authenticated-external-adapter", healthRef: "coolify-runtime-contract",
 }
 
-// CoolifyRuntimeAdapterRendererContract returns the exact implementation
-// identity of the provider-free Coolify workload-adapter handoff.
-func CoolifyRuntimeAdapterRendererContract() RendererContract {
-	return coolifyRuntimeAdapterSpec.contract()
-}
-
 func newCoolifyRuntimeAdapterRenderer() selectedPaaSAdapterRenderer {
 	return newSelectedPaaSAdapterRenderer(coolifyRuntimeAdapterSpec)
 }

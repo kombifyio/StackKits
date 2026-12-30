@@ -3,16 +3,17 @@ package advancedcatalog
 import "github.com/kombifyio/stackkits/internal/advancedcapability"
 
 // ownApplicationOperations operate one own application (homelab.own-application,
-// including one taken over with "Stack it") like a catalog application: logs,
-// status, start, stop, restart, a tag update with automatic rollback, and the
+// including one taken over with "Stack it") like a catalog application: create,
+// logs, status, start, stop, restart, a tag update with automatic rollback, and the
 // backup that holds its volume. A mutation is reviewed first: its dry run
 // returns the review digest the execution names. On a Homelab-managed node an
 // executed start, stop, restart, update or rollback needs an
 // own-application.lifecycle capability bound to the application, the action,
 // the operation ID and the review digest of its dry run (at most 15 minutes);
-// a standalone node runs it under Owner approval alone.
+// a standalone node runs it under Owner approval alone. Create and remove take
+// no capability on either node: Owner approval and the review digest admit them.
 func ownApplicationOperations() []Operation {
-	result := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-result/v1", "internal/ownapplication/state.go"), Description: "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."}}
+	result := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-result/v1", "internal/ownapplication/state.go"), Description: "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."}}
 	update := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-update/v1", "internal/ownapplication/image_update.go"), Description: "Raw tag update result (no command-result envelope): outcome reviewed, updated, refused, rolled_back (prior image and checkpoint data both back), rollback_failed or discarded with reasonCode, allowMajor, targetCheck not_checked_by_kombify, prior and target image, the data checkpoint (state planned, taken, retained, restored, kept or discarded, retainedBytes, and the exact restoreCommand and discardCommand) and the update and rollback results."}}
 	base := []string{"app", "own", "--name", "{ownApplicationName}"}
 	read := func(operation, summary string, argv []string, results []Outcome) Operation {
@@ -24,7 +25,34 @@ func ownApplicationOperations() []Operation {
 			Mutates:      true, Requires: Requirements{Capability: true, CapabilityOperation: advancedcapability.OperationOwnApplicationLifecycle, TrustImported: true, OwnerApproval: true},
 			Inputs: []Input{capabilityInput}, Results: append(append([]Outcome{}, results...), denialOutcome), Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability}}
 	}
+	// Create takes the desired document as a file. The secrets file is optional
+	// only for an application that declares no secret; the review binds its
+	// content, so both calls name the same file.
+	document := Input{Placeholder: "ownApplicationDocumentFile", ContractRef: ref("homelab.own-application/v3", "schemas/homelab-own-application-v3.schema.json"),
+		Description: "Desired own application: homelab.own-application/v1 or v2 (one container) or v3 (a project of 1 to 8 services), each under its own schema. Its name equals ownApplicationName; it holds secret references, never values. A v4 document is refused: only Stack it writes one."}
+	secrets := OptionalArgs{Argv: []string{"--secrets-file", "{ownApplicationSecretsFile}"}, Description: "Required when the document declares secrets: private JSON file (0600) of the declared keys and single-line values, the same content for the review and the execution. Values never appear in a result."}
+	create := []string{"--action", "create", "--document", "{ownApplicationDocumentFile}"}
 	operations := []Operation{
+		{
+			Operation: "own-application.create.review", Status: StatusAvailable, SinceRelease: SincePending,
+			Summary: "Review a new own application from its document: name, hostname, sign-in, network, volume and backup coverage, and every image tag resolved to its registry digest (record.bundle.resolvedImage or resolvedImages). Returns the review digest. Pulls nothing, starts nothing and writes no custody.",
+			Command: "stackkit app own", Argv: append(append(append([]string{}, base...), create...), "--dry-run", "--json"),
+			OptionalArgs: []OptionalArgs{secrets},
+			Requires:     Requirements{}, Inputs: []Input{document}, Results: result, Events: []EventPhase{},
+			Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+		},
+		{
+			Operation: "own-application.create", Status: StatusAvailable, SinceRelease: SincePending,
+			Summary: "Create the reviewed own application: pull exactly the reviewed digests, start it, require its containers ready and an HTTP answer on its private port, then open its route. Refused when the document, the installation or a resolved image differs from the review. A failed start keeps the route closed and the operation pending; its record names what the node holds.",
+			Command: "stackkit app own", Argv: append(append(append([]string{}, base...), create...), "--review-digest", "{reviewDigest}", "--operation-id", "{operationId}", "--owner-approve", "--json"),
+			OptionalArgs: []OptionalArgs{
+				{Argv: []string{"--resolved-image", "{resolvedImage}"}, Description: "One container named by tag: the digest reference its review resolved. Required then."},
+				{Argv: []string{"--resolved-images-file", "{resolvedImagesFile}"}, Description: "A project with an image named by tag: JSON object of service name and reviewed digest reference. Required then."},
+				secrets,
+			},
+			Mutates: true, Requires: Requirements{OwnerApproval: true}, Inputs: []Input{document}, Results: result, Events: []EventPhase{},
+			Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+		},
 		read("own-application.status", "Read the signed own-application record and its runtime: container state and health, route answer and firewall grant. Changes nothing.", []string{"--action", "status", "--json"}, result),
 		read("own-application.logs", "Read the last 100 log lines of every container of the own application; secret values are redacted.", []string{"--action", "logs", "--json"}, result),
 		read("own-application.review", "Review start, stop, restart, rollback or remove: returns the review digest bound to the current signed record, installation and, for a firewalled application, the freshly observed host rules. Changes nothing.", []string{"--action", "{ownApplicationAction}", "--dry-run", "--json"}, result),

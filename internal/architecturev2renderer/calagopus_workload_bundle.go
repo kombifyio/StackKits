@@ -38,11 +38,6 @@ var calagopusPlatform = gamePlatform{
 	secretSlots: calagopusSecretSlots, components: calagopusComponents, configFiles: calagopusConfigFiles,
 }
 
-// CalagopusWorkloadBundleRendererContract is the registered renderer identity.
-func CalagopusWorkloadBundleRendererContract() RendererContract {
-	return calagopusPlatform.rendererContract()
-}
-
 // ParseCalagopusWorkloadBundle validates the closed Calagopus artifact.
 func ParseCalagopusWorkloadBundle(data []byte) (GamePlatformWorkloadBundleDescriptor, error) {
 	return calagopusPlatform.parse(data)
