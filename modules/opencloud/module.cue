@@ -16,7 +16,7 @@ Contract: foundation.#ModuleContract & {
 	metadata: {
 		name:        "opencloud"
 		displayName: "OpenCloud"
-		version:     "8.1.0"
+		version:     "9.3.0"
 		layer:       "L3-application"
 		description: "Native file management and sharing with OpenCloud"
 		maturity:    "opt-in"

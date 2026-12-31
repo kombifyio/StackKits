@@ -8398,8 +8398,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "opencloud", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/opencloudeu/opencloud-rolling:8.1.0"
-					digest: "sha256:8fc64ca861739cc62095cd558814f2eba6a90acf5998d884e439b33a47875da8"
+					ref:    "docker.io/opencloudeu/opencloud-rolling:9.3.0"
+					digest: "sha256:2d3d00e9715293da453c06a5120624eb502fc78ecfe82226da6cb56ff0963278"
 				}
 				dependsOn: []
 				environment: {OC_CONFIG_DIR: "/etc/opencloud", OC_BASE_DATA_PATH: "/var/lib/opencloud", OC_INSECURE: "false", PROXY_TLS: "false", IDM_CREATE_DEMO_USERS: "false", PROXY_ENABLE_BASIC_AUTH: "false"}

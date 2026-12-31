@@ -188,7 +188,7 @@ Upstream configuration reference: https://adguard-dns.io/kb/adguard-home/configu
 
 ## OpenCloud Files application
 
-The optional Files alternative uses OpenCloud server8.1.0, Apache-2.0, from https://github.com/opencloud-eu/opencloud/releases/tag/v8.1.0. The canonical image is docker.io/opencloudeu/opencloud-rolling:8.1.0 at sha256:8fc64ca861739cc62095cd558814f2eba6a90acf5998d884e439b33a47875da8. The renderer derives image and release values from the CUE catalog. Upstream retains its file, sharing, WebDAV and collaboration features and their licenses. This integration grants no provider lifecycle or SQL-server ownership.
+The optional Files alternative uses OpenCloud server 9.3.0, Apache-2.0, from https://github.com/opencloud-eu/opencloud/releases/tag/v9.3.0. The canonical image is docker.io/opencloudeu/opencloud-rolling:9.3.0 at sha256:2d3d00e9715293da453c06a5120624eb502fc78ecfe82226da6cb56ff0963278. The renderer derives image and release values from the CUE catalog. Upstream retains its file, sharing, WebDAV and collaboration features and their licenses. This integration grants no provider lifecycle or SQL-server ownership.
 
 ## ntfy live notification relay
 

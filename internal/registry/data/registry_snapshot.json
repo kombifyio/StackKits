@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-31T05:23:51Z",
+  "generated_at": "2026-12-31T07:41:57Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -2276,10 +2276,10 @@
     {
       "slug": "opencloud",
       "display_name": "OpenCloud",
-      "version": "8.1.0",
+      "version": "9.3.0",
       "layer": "L3-application",
       "description": "Native file management and sharing with OpenCloud",
-      "contract_hash": "c16f8735c67c832efe93176dba2dbacaa5f7b5f0a0e28d61a6779841a8764993",
+      "contract_hash": "54128f43b2de3afd8346d331b75f70d3026bbbe7fda2c4b2bdc3890c57c5edb6",
       "supported_contexts": [
         "local",
         "cloud",

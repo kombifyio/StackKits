@@ -64,7 +64,8 @@ func init() {
 }
 
 // ownImages are built by kombify. A StackKits release moves them, no upstream
-// registry does. The Wiki image follows its receipt (scripts/release/adopt-wiki.mjs).
+// registry does. The images of scripts/release/adopt-*.mjs follow what their
+// repository published.
 var ownImages = []string{"ghcr.io/kombifyio/", "api.kombify.io/"}
 
 func ownImage(repository string) bool {

@@ -239,7 +239,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v2.41.0", Ref: "docker.io/binwiederhier/ntfy:v2.41.0", Digest: "sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90"},
 	}},
 	"stackkits-opencloud-runtime": {Component: "opencloud", Images: []workloadReleaseImage{
-		{Release: "8.1.0", Ref: "docker.io/opencloudeu/opencloud-rolling:8.1.0", Digest: "sha256:8fc64ca861739cc62095cd558814f2eba6a90acf5998d884e439b33a47875da8"},
+		{Release: "9.3.0", Ref: "docker.io/opencloudeu/opencloud-rolling:9.3.0", Digest: "sha256:2d3d00e9715293da453c06a5120624eb502fc78ecfe82226da6cb56ff0963278"},
 	}},
 	"stackkits-opencode-runtime": {Component: "opencode", Images: []workloadReleaseImage{
 		{Release: "2.7.0", Ref: "ghcr.io/anomalyco/opencode:2.7.0", Digest: "sha256:eec89022e4457f0d8039f279ac30a12724c705a78f5d24ed57cbca2db0d7739c"},
