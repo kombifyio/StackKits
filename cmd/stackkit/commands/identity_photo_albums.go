@@ -52,8 +52,8 @@ func runIdentityPhotoAlbums(cmd *cobra.Command, _ []string) error {
 
 func readAppliedPhotoAlbums(ctx context.Context, root string, read identity.PhotoAlbumRead) ([]localowner.ImmichAlbum, error) {
 	var albums []localowner.ImmichAlbum
-	err := withAppliedApp(ctx, root, func(current *nativeV2AppliedAuthority) bool {
-		return current.Lineage.ApplyResultHash == read.ApplyResultHash && current.Lineage.PocketIDSubject == read.Account
+	err := withAppliedApp(ctx, root, func(current appliedHome) bool {
+		return current.retained.apply.ResultHash == read.ApplyResultHash && current.account() == read.Account
 	}, "photos", "immich", func(app appliedApp) error {
 		owner, ownerErr := app.owner()
 		if ownerErr != nil {

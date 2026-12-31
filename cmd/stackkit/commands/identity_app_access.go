@@ -9,17 +9,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/agentsurface"
 	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
-	"github.com/kombifyio/stackkits/internal/confinedfs"
-	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
 )
 
@@ -35,6 +36,7 @@ const (
 	appAccessNotInstalled     appAccessRefusal = "app_not_installed"
 	appAccessNotSupported     appAccessRefusal = "app_not_supported"
 	appAccessNotReady         appAccessRefusal = "app_not_ready"
+	appAccessNotChecked       appAccessRefusal = "app_not_checked"
 	appAccessOwnerNotSetUp    appAccessRefusal = "owner_not_set_up"
 	appAccessCredentialFailed appAccessRefusal = "credential_not_created" // #nosec G101 -- A refusal code, not a credential.
 )
@@ -80,7 +82,7 @@ func runIdentityAppAccess(cmd *cobra.Command, _ []string) error {
 	refuse := func(err error) error {
 		var reason appAccessRefusal
 		if !errors.As(err, &reason) {
-			reason = appAccessNotReady
+			reason = appAccessNotChecked
 		}
 		_ = json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
 			"schemaVersion": nodeAppAccessSchema, "useCase": request.UseCase, "alternative": request.Alternative, "refusal": string(reason),
@@ -131,10 +133,10 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 	answer := nodeAppAccessAnswer{SchemaVersion: nodeAppAccessSchema, UseCase: useCase, Alternative: alternative}
 	confirmed, err := identity.ConfirmedHomeAgentRights(root)
 	if err != nil {
-		return answer, appAccessNotReady
+		return answer, appAccessNotChecked
 	}
-	err = withAppliedApp(ctx, root, func(current *nativeV2AppliedAuthority) bool {
-		return current.Lineage.PocketIDSubject == account
+	err = withAppliedApp(ctx, root, func(current appliedHome) bool {
+		return current.account() == account
 	}, useCase, alternative, func(app appliedApp) error {
 		// The credential carries what the Owner confirmed in the Hub, never what a
 		// later release would add to it.
@@ -146,6 +148,7 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 			Workspace: app.workspace, ModuleRef: app.moduleRef, Client: app.Client, Origin: app.Origin,
 			Permissions: permissions, OwnerSubject: account, IssueCoolifyKey: app.IssueKey,
 			NameInstallation: app.declared.Household == agentsurface.HouseholdOwnerShared,
+			WhileUnchanged:   app.whileUnchanged,
 		}
 		if request.Owner, err = app.owner(); err != nil {
 			return err
@@ -153,26 +156,31 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 		switch app.moduleRef {
 		case "stackkits-nextcloud-runtime":
 			if request.Nextcloud, err = nativehost.NewStandaloneComposeNextcloud(ctx, app.workspace, app.deployment); err != nil {
-				return appAccessNotReady
+				return appAccessNotChecked
 			}
 		case "stackkits-opencloud-runtime":
 			if request.OpenCloud, err = nativehost.NewStandaloneComposeOpenCloud(ctx, app.workspace, app.deployment); err != nil {
-				return appAccessNotReady
+				return appAccessNotChecked
 			}
 		case "stackkits-papra-runtime":
 			descriptor, err := parsePrivateSetupBundle("papra", app.deployment.Bundle)
 			if err != nil {
-				return appAccessNotReady
+				return appAccessNotChecked
 			}
 			request.RouteOrigin = privateRouteOrigin(descriptor)
 		}
 		access, err := appsetup.EnsureNodeAppAccess(ctx, request)
+		var refusal appAccessRefusal
 		switch {
+		case errors.As(err, &refusal):
+			return refusal
 		case errors.Is(err, appsetup.ErrNodeAppUnsupported):
 			return appAccessNotSupported
 		case errors.Is(err, appsetup.ErrNodeAppOwnerMissing):
 			return appAccessOwnerNotSetUp
-		case errors.Is(err, appsetup.ErrNodeAppNotReady), ctx.Err() != nil:
+		case ctx.Err() != nil:
+			return appAccessNotChecked
+		case errors.Is(err, appsetup.ErrNodeAppNotReady):
 			return appAccessNotReady
 		case err != nil:
 			if errors.Is(err, appsetup.ErrNodeAppAccountTaken) && notes != nil {
@@ -201,39 +209,150 @@ type appliedApp struct {
 	workspace, moduleRef string
 	declared             agentsurface.NodeAccess
 	deployment           nativehost.SelectedPaaSWorkloadDeployment
+	// whileUnchanged runs an action that leaves something behind, in the
+	// application or in custody.
+	whileUnchanged func(act func() error) error
+}
+
+// appliedHome is what the last Apply its owner signed put on this server. It
+// needs no plan resolution, which takes many seconds on every question, and it
+// stays true while the setup file or the hardware moves on without an Apply.
+type appliedHome struct {
+	retainedApplyAuthority
+	bindingDigest string
+}
+
+func (h appliedHome) account() string { return h.binding.PocketIDSubject }
+
+// inspectAppliedHome verifies the signed Apply, its generated files, its owner
+// and the sign-in binding.
+func inspectAppliedHome(ctx context.Context, root string) (appliedHome, error) {
+	last, err := loadRetainedApplyAuthority(ctx, root, false)
+	if errors.Is(err, errModernLifecycleUnsupported) {
+		return appliedHome{}, appAccessNotSupported
+	}
+	if err != nil {
+		return appliedHome{}, appAccessNotChecked
+	}
+	if err := requireNoLaterChange(ctx, last); err != nil {
+		return appliedHome{}, err
+	}
+	owner, err := localowner.NewService(last.workspace)
+	if err != nil {
+		return appliedHome{}, appAccessNotChecked
+	}
+	binding, err := owner.Verify(ctx)
+	digest := localevidence.OwnerRuntimeBindingDigest(last.binding)
+	if err != nil || localevidence.OwnerRuntimeBindingDigest(binding) != digest {
+		return appliedHome{}, appAccessNotChecked
+	}
+	return appliedHome{retainedApplyAuthority: last, bindingDigest: digest}, nil
+}
+
+// requireNoLaterChange refuses while an update, a removal or a restore is
+// about to change this server, and after an Apply without its own signed
+// result, which left a state nobody stated. It asks in this order, so a change
+// that ends between the two is seen by the second. It reads only local files.
+func requireNoLaterChange(ctx context.Context, last retainedApplyAuthority) error {
+	if lifecyclemutation.RequireIdle(last.workspace) != nil {
+		return appAccessNotChecked
+	}
+	journal, err := architecturev2.NewProductApplyFileJournal(last.workspace)
+	if err != nil {
+		return appAccessNotChecked
+	}
+	changed, err := journal.ChangedSince(ctx, last.retained.apply.RetainedApplyRecord)
+	if errors.Join(err, journal.Close()) != nil || changed {
+		return appAccessNotChecked
+	}
+	return nil
+}
+
+// requireInUse refuses an application its owner removed or stopped after the
+// Apply that ran it.
+func (h appliedHome) requireInUse(workload string) error {
+	_, removed, err := nativehost.ReadRetiredApplicationRuntime(h.workspace, h.retained.apply.RequestDigest(), workload)
+	switch {
+	case err != nil:
+		return appAccessNotChecked
+	case removed:
+		return appAccessNotInstalled
+	}
+	if workload == "marketplace" {
+		began, complete, err := nativehost.MarketplaceRemoval(h.workspace, h.retained.apply.RequestDigest())
+		switch {
+		case err != nil || began && !complete:
+			return appAccessNotChecked
+		case began:
+			return appAccessNotInstalled
+		}
+	}
+	stopped, err := servicecontrol.WorkloadStoppedByOwner(h.workspace, workload)
+	switch {
+	case err != nil:
+		return appAccessNotChecked
+	case stopped:
+		return appAccessNotReady
+	}
+	return nil
+}
+
+// stands reads the last signed Apply again and refuses when it is another one
+// or the application was removed or stopped meanwhile.
+func (h appliedHome) stands(ctx context.Context, root, workload string) error {
+	latest, err := inspectAppliedHome(ctx, root)
+	if err != nil {
+		return err
+	}
+	if latest.receiptHash != h.receiptHash || latest.bindingDigest != h.bindingDigest || latest.retained.apply.ResultHash != h.retained.apply.ResultHash {
+		return appAccessNotChecked
+	}
+	if err := latest.requireInUse(workload); err != nil {
+		return err
+	}
+	// Verifying the sign-in asked over the network, and an Apply that was still
+	// planning may have begun meanwhile.
+	return requireNoLaterChange(ctx, latest.retainedApplyAuthority)
+}
+
+// whileUnchanged runs act under the lifecycle lock, after the home was looked
+// at again. No Apply, update, removal or backup runs meanwhile, so nothing is
+// written for an application that is just going away.
+func (h appliedHome) whileUnchanged(ctx context.Context, root, workload string, act func() error) error {
+	refusal := error(appAccessNotChecked)
+	_ = withLifecycleMutation(h.workspace, "identity agent-link app-access", func() error {
+		if refusal = h.stands(ctx, root, workload); refusal == nil {
+			refusal = act()
+		}
+		return refusal
+	})
+	return refusal
 }
 
 // withAppliedApp runs use against an application this node's owner applied and
 // withholds its result when the installation changed meanwhile. Its errors are
 // appAccessRefusal values.
-func withAppliedApp(ctx context.Context, root string, admit func(*nativeV2AppliedAuthority) bool, useCase, alternative string, use func(appliedApp) error) error {
-	chosen := chooseAppliedSources(root)
-	current, err := inspectNativeV2AppliedAuthority(ctx, root, specFile)
-	if err != nil {
-		return appAccessNotReady
-	}
-	// The inspection takes seconds and records its sources at the end. A setup
-	// file or Inventory written meanwhile is not the one it resolved.
-	if chosen.known && chosen != inspectedSources(current) {
-		return appAccessNotReady
-	}
-	if !admit(&current) {
-		return appAccessNotLinked
-	}
-	owner, err := localowner.NewService(current.WorkspaceRoot)
-	if err != nil {
-		return appAccessNotReady
-	}
-	binding, err := owner.Verify(ctx)
-	if err != nil || binding.OwnerRef != current.OwnerRef || binding.PocketIDSubject != current.Lineage.PocketIDSubject ||
-		localevidence.OwnerRuntimeBindingDigest(binding) != current.Lineage.OwnerBindingDigest {
-		return appAccessNotReady
-	}
-	workload, moduleRef, err := appliedAppWorkload(current.Plan, useCase, alternative)
+func withAppliedApp(ctx context.Context, root string, admit func(appliedHome) bool, useCase, alternative string, use func(appliedApp) error) error {
+	current, err := inspectAppliedHome(ctx, root)
 	if err != nil {
 		return err
 	}
-	app := appliedApp{workspace: current.WorkspaceRoot, moduleRef: moduleRef}
+	if !admit(current) {
+		return appAccessNotLinked
+	}
+	plan, err := retainedResolvedPlanBytes(current.retained.apply)
+	if err != nil {
+		return appAccessNotChecked
+	}
+	workload, moduleRef, err := appliedAppWorkload(plan, useCase, alternative)
+	if err != nil {
+		return err
+	}
+	if err := current.requireInUse(workload); err != nil {
+		return err
+	}
+	app := appliedApp{workspace: current.workspace, moduleRef: moduleRef}
+	app.whileUnchanged = func(act func() error) error { return current.whileUnchanged(ctx, root, workload, act) }
 	var declared bool
 	if app.declared, declared, err = agentsurface.DeclaredNodeAccess(useCase, alternative); err != nil || !declared {
 		return appAccessNotSupported
@@ -252,117 +371,75 @@ func withAppliedApp(ctx context.Context, root string, admit func(*nativeV2Applie
 			return run(access.Client, access.Origin)
 		})
 	} else {
-		app.deployment, err = nativeAppliedWorkloadDeployment(current, workload)
-		if err != nil || app.deployment.ModuleRef != moduleRef || app.deployment.SiteRef != current.Owner.Binding.SiteRef ||
-			app.deployment.NodeRef != current.Owner.Binding.NodeRef || app.deployment.ExecutionChannelRef != current.Owner.Binding.ChannelRef {
-			return appAccessNotReady
+		if app.deployment, err = current.deployment(ctx, workload, moduleRef); err != nil {
+			return err
 		}
-		if app.deployment.RuntimeAdapter.ID != "standalone-compose" {
-			return appAccessNotSupported
-		}
-		err = nativehost.WithStandaloneComposeReadOnlyHTTP(ctx, current.WorkspaceRoot, app.deployment, run)
+		err = nativehost.WithStandaloneComposeReadOnlyHTTP(ctx, current.workspace, app.deployment, run)
 	}
-	if refusal != nil {
+	switch {
+	case refusal != nil:
 		return refusal
-	}
-	if err != nil {
+	case errors.Is(err, nativehost.ErrApplicationNotRunning):
 		return appAccessNotReady
+	case err != nil:
+		return appAccessNotChecked
 	}
-	if err := appliedAuthorityStands(ctx, root, chosen, current); err != nil {
-		return appAccessNotReady
-	}
-	return nil
+	// Nothing asks the application any more after this last look.
+	return current.stands(ctx, root, workload)
 }
 
-// appliedSources are the setup file and the Inventory a lookup starts from.
-type appliedSources struct {
-	// known is false when they could not be read or lie outside the workspace.
-	known, inventory         bool
-	specPath, specDigest     string
-	inventoryPath, invDigest string
-}
-
-// chooseAppliedSources selects and reads both files as every lookup does.
-func chooseAppliedSources(root string) appliedSources {
-	held, err := confinedfs.Open(root)
+// deployment is the application exactly as the last Apply ran it on this
+// server. Its errors are appAccessRefusal values.
+func (h appliedHome) deployment(ctx context.Context, workload, moduleRef string) (nativehost.SelectedPaaSWorkloadDeployment, error) {
+	none := nativehost.SelectedPaaSWorkloadDeployment{}
+	custody, err := h.retained.custody(ctx, h.workspace)
 	if err != nil {
-		return appliedSources{}
+		return none, appAccessNotChecked
 	}
-	defer func() { _ = held.Close() }()
-	transaction, err := held.BeginTransaction()
+	owner := h.retained.owner.Binding
+	deployments, err := nativehost.AppliedStandaloneComposeWorkloads(custody.Request(), nativehost.LocalTargetBinding{
+		SiteRef: owner.SiteRef, NodeRef: owner.NodeRef, ExecutionChannelRef: owner.ChannelRef,
+	})
 	if err != nil {
-		return appliedSources{}
+		return none, appAccessNotChecked
 	}
-	defer func() { _ = transaction.Close() }()
-	specPath, specDigest := snapshotWorkspaceSpecDigest(held.Name(), specFile, transaction)
-	present, inventoryPath, inventoryDigest, err := snapshotWorkspaceInventoryDigest(held.Name(), transaction)
-	return appliedSources{
-		known: err == nil && specDigest != "", specPath: specPath, specDigest: specDigest,
-		inventory: present, inventoryPath: inventoryPath, invDigest: inventoryDigest,
+	for _, deployment := range deployments {
+		signed := h.retained.workload(workload, deployment.InstanceRef)
+		if deployment.WorkloadRef != workload || deployment.ModuleRef != moduleRef || signed == nil ||
+			signed.RuntimeOwnerRef != deployment.RuntimeAdapter.ID ||
+			!slices.Contains(signed.Artifacts, architecturev2.AppliedArtifactIdentity{Ref: deployment.ArtifactRef, Digest: deployment.ArtifactDigest}) {
+			continue
+		}
+		for _, target := range custody.Requirements().RuntimeInstances {
+			if target.InstanceRef == deployment.InstanceRef && target.WorkloadRef == workload && target.RuntimeAdapter != nil {
+				deployment.RuntimeAdapterCapabilities = slices.Clone(target.RuntimeAdapter.Capabilities)
+				return deployment, nil
+			}
+		}
 	}
+	// The application runs under another manager, for example Coolify.
+	return none, appAccessNotSupported
 }
 
-func inspectedSources(current nativeV2AppliedAuthority) appliedSources {
-	return appliedSources{
-		known: current.InventorySnapshotted && current.SpecDigest != "", specPath: current.SpecRelPath, specDigest: current.SpecDigest,
-		inventory: current.InventoryPresent, inventoryPath: current.InventoryRelPath, invDigest: current.InventoryDigest,
-	}
-}
-
-// appliedAuthorityStands reports whether the installation is still the one
-// current describes. Unchanged files prove it without resolving the plan a
-// second time, because the assistant waits for every answer; anything unclear
-// is decided by a complete inspection.
-func appliedAuthorityStands(ctx context.Context, root string, chosen appliedSources, current nativeV2AppliedAuthority) error {
-	unchanged := func() error {
-		held, err := confinedfs.Open(current.WorkspaceRoot)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = held.Close() }()
-		transaction, err := held.BeginTransaction()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = transaction.Close() }()
-		return verifyNativeV2AppliedAuthorityUnchanged(ctx, transaction, current, nativeV2InspectionOptions{requireApply: true})
-	}
-	if latest := chooseAppliedSources(root); chosen.known && latest.known {
-		if latest != chosen {
-			return errors.New("the setup of this server changed")
-		}
-		if unchanged() == nil {
-			return nil
-		}
-	}
-	latest, err := inspectNativeV2AppliedAuthority(ctx, root, specFile)
+func withAppliedMarketplace(ctx context.Context, current appliedHome, use func(nativehost.MarketplaceAccess) error) error {
+	request, err := current.retained.marketplaceRequest(ctx, current.workspace)
 	if err != nil {
 		return err
 	}
-	if latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
-		return errors.New("the applied installation changed")
-	}
-	return nil
-}
-
-func withAppliedMarketplace(ctx context.Context, current nativeV2AppliedAuthority, use func(nativehost.MarketplaceAccess) error) error {
-	request, err := loadArchitectureV2AppliedRuntimeRequest(ctx, current.WorkspaceRoot, current.Plan, current.Manifest)
-	if err != nil {
-		return err
-	}
+	owner := current.retained.owner.Binding
 	document, err := nativeBackupMarketplaceInstallationDocument(request, nativehost.LocalTargetBinding{
-		SiteRef: current.Owner.Binding.SiteRef, NodeRef: current.Owner.Binding.NodeRef, ExecutionChannelRef: current.Owner.Binding.ChannelRef,
+		SiteRef: owner.SiteRef, NodeRef: owner.NodeRef, ExecutionChannelRef: owner.ChannelRef,
 	})
 	if err != nil {
 		return err
 	}
-	return nativehost.WithMarketplaceAccess(ctx, current.WorkspaceRoot, document, use)
+	return nativehost.WithMarketplaceAccess(ctx, current.workspace, document, use)
 }
 
 // appliedAppWorkload finds the applied workload that runs one alternative of a
 // use case. A companion has its own workload: Paperless-ngx is documents, which
 // belongs to files.
-func appliedAppWorkload(plan generationartifact.VerifiedPlan, useCase, alternative string) (workload, moduleRef string, err error) {
+func appliedAppWorkload(plan []byte, useCase, alternative string) (workload, moduleRef string, err error) {
 	var applied struct {
 		Workloads []struct {
 			ID          string `json:"id"`
@@ -372,8 +449,8 @@ func appliedAppWorkload(plan generationartifact.VerifiedPlan, useCase, alternati
 			} `json:"alternative"`
 		} `json:"workloads"`
 	}
-	if json.Unmarshal(plan.Canonical(), &applied) != nil {
-		return "", "", appAccessNotReady
+	if json.Unmarshal(plan, &applied) != nil {
+		return "", "", appAccessNotChecked
 	}
 	selected, modules := map[string]string{}, map[string]string{}
 	for _, entry := range applied.Workloads {
@@ -381,7 +458,7 @@ func appliedAppWorkload(plan generationartifact.VerifiedPlan, useCase, alternati
 	}
 	groups, err := architecturev2.GroupSelectedApplications(selected)
 	if err != nil {
-		return "", "", appAccessNotReady
+		return "", "", appAccessNotChecked
 	}
 	for id, choice := range groups[useCase] {
 		if choice == alternative {

@@ -10,11 +10,10 @@ import (
 	"strings"
 )
 
-// pterodactylPanel speaks the Pterodactyl Application and Client APIs.
-// Pelican keeps their shape without nests: its Eggs are a top-level list.
+// pterodactylPanel speaks the Pterodactyl 2 and Pelican Application and
+// Client APIs; both list Eggs at the top level, without nests.
 type pterodactylPanel struct {
 	panelHTTP
-	pelican bool
 }
 
 type pterodactylList[T any] struct {
@@ -138,38 +137,31 @@ type pterodactylEggList = pterodactylList[struct {
 }]
 
 func (c pterodactylPanel) findEgg(ctx context.Context, profile GameProfile) (pterodactylEgg, error) {
-	var lists []string
-	if c.pelican {
-		lists = []string{"/api/application/eggs?include=variables&per_page=100"}
-	} else {
-		var nests pterodactylList[struct {
-			ID   int    `json:"id"`
-			Name string `json:"name"`
-		}]
-		if err := c.do(ctx, http.MethodGet, "/api/application/nests?per_page=100", c.setupKey, nil, "", &nests); err != nil {
-			return pterodactylEgg{}, err
-		}
-		for _, nest := range nests.Data {
-			if nest.Attributes.Name == profile.NestName {
-				lists = append(lists, fmt.Sprintf("/api/application/nests/%d/eggs?include=variables", nest.Attributes.ID))
-			}
-		}
-	}
-	for _, path := range lists {
+	// Pterodactyl 2 and Pelican both list Eggs at the top level (Panel 2 replaced
+	// nests with tags and removed the nest endpoints). Names are not unique
+	// there, so every page is read and the oldest Egg of the curated name wins:
+	// the one seeded or imported at install, before an owner could add another.
+	found := false
+	var match pterodactylEgg
+	for page, pages := 1, 1; page <= pages; page++ {
 		var eggs pterodactylEggList
-		if err := c.do(ctx, http.MethodGet, path, c.setupKey, nil, "", &eggs); err != nil {
+		if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/application/eggs?include=variables&per_page=100&page=%d", page), c.setupKey, nil, "", &eggs); err != nil {
 			return pterodactylEgg{}, err
 		}
+		pages = eggs.Meta.Pagination.TotalPages
 		for _, egg := range eggs.Data {
-			if egg.Attributes.Name != profile.EggName {
+			if egg.Attributes.Name != profile.EggName || (found && egg.Attributes.ID >= match.ID) {
 				continue
 			}
 			variables := map[string]string{}
 			for _, variable := range egg.Attributes.Relationships.Variables.Data {
 				variables[variable.Attributes.EnvVariable] = variable.Attributes.DefaultValue
 			}
-			return pterodactylEgg{ID: egg.Attributes.ID, Startup: egg.Attributes.Startup, Variables: variables}, nil
+			found, match = true, pterodactylEgg{ID: egg.Attributes.ID, Startup: egg.Attributes.Startup, Variables: variables}
 		}
+	}
+	if found {
+		return match, nil
 	}
 	return pterodactylEgg{}, fmt.Errorf("curated Egg %q is not installed; re-run apply so the bootstrap imports it", profile.EggName)
 }

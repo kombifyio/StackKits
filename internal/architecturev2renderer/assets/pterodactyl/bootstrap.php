@@ -46,7 +46,7 @@ $dataHost = rtrim(envOrFail('STACKKIT_GAME_DATA_HOST_PATH'), '/');
 
 $user = User::query()->where('email', $email)->first();
 if ($user === null) {
-    $user = app(Pterodactyl\Services\Users\UserCreationService::class)->handle([
+    $user = app(Pterodactyl\Actions\Users\CreateUser::class)->create([
         'email' => $email, 'username' => 'owner', 'name_first' => 'Home', 'name_last' => 'Owner',
         'password' => envOrFail('STACKKIT_OWNER_PASSWORD'), 'root_admin' => true,
     ]);
@@ -68,12 +68,12 @@ $nodeAttributes = [
     'name' => 'stackkit-node', 'description' => 'StackKits game node', 'location_id' => $location->id,
     'fqdn' => $routeHost, 'scheme' => 'https', 'behind_proxy' => true, 'public' => false,
     'memory' => $memoryMb, 'memory_overallocate' => 0, 'disk' => $diskMb, 'disk_overallocate' => 0,
-    'upload_size' => 100, 'daemonListen' => 443, 'daemonSFTP' => 2022,
-    'daemonBase' => $dataHost . '/volumes', 'maintenance_mode' => false,
+    'upload_size' => 100, 'daemon_listen' => 443, 'daemon_sftp' => 2022,
+    'daemon_base' => $dataHost . '/volumes', 'maintenance_mode' => false,
 ];
 $node = Node::query()->where('name', 'stackkit-node')->first();
 if ($node === null) {
-    $node = app(Pterodactyl\Services\Nodes\NodeCreationService::class)->handle($nodeAttributes);
+    $node = app(Pterodactyl\Actions\Nodes\CreateNode::class)->create($nodeAttributes);
 } else {
     $node->forceFill(['fqdn' => $routeHost, 'scheme' => 'https', 'behind_proxy' => true, 'daemonListen' => 443,
         'daemonBase' => $dataHost . '/volumes', 'memory' => $memoryMb, 'disk' => $diskMb])->save();
@@ -96,7 +96,7 @@ $ensureKey = function (string $material, string $prefix, int $type, array $permi
     }
 };
 $full = ['r_servers' => 3, 'r_nodes' => 3, 'r_allocations' => 3, 'r_users' => 3, 'r_locations' => 3,
-    'r_nests' => 3, 'r_eggs' => 3, 'r_database_hosts' => 3, 'r_server_databases' => 3];
+    'r_eggs' => 3, 'r_database_hosts' => 3, 'r_server_databases' => 3];
 $ensureKey(envOrFail('STACKKIT_APPLICATION_API_KEY'), 'ptla_', ApiKey::TYPE_APPLICATION, $full);
 $ensureKey(envOrFail('STACKKIT_CLIENT_API_KEY'), 'ptlc_', ApiKey::TYPE_ACCOUNT, []);
 
@@ -105,7 +105,7 @@ $ports = ['19132', '25565', '25566', '25567', '25568', '25569', '25570', '7777',
 $existing = Allocation::query()->where('node_id', $node->id)->pluck('port')->map(fn ($p) => (string) $p)->all();
 $missing = array_values(array_diff($ports, $existing));
 if ($missing !== []) {
-    app(Pterodactyl\Services\Allocations\AssignmentService::class)->handle($node, ['allocation_ip' => '0.0.0.0', 'allocation_ports' => $missing]);
+    app(Pterodactyl\Actions\Allocations\CreateAllocations::class)->create($node, ['allocation_ip' => '0.0.0.0', 'allocation_ports' => $missing]);
 }
 
 foreach (glob('/stackkit/eggs/*.json') ?: [] as $eggFile) {
@@ -113,15 +113,10 @@ foreach (glob('/stackkit/eggs/*.json') ?: [] as $eggFile) {
     if (Egg::query()->where('name', $definition['name'])->exists()) {
         continue;
     }
-    $nestName = ['Vanilla Bedrock' => 'Minecraft', 'Terraria Vanilla' => 'Terraria', 'Valheim' => 'Valheim'][$definition['name']] ?? null;
-    if ($nestName === null) {
-        fwrite(STDERR, "stackkit: Egg {$definition['name']} has no curated nest\n");
-        exit(1);
-    }
-    $nest = Pterodactyl\Models\Nest::query()->where('name', $nestName)->first()
-        ?? app(Pterodactyl\Services\Nests\NestCreationService::class)->handle(['name' => $nestName, 'description' => 'Curated by StackKits'], 'stackkits@kombify.io');
-    app(Pterodactyl\Services\Eggs\Sharing\EggImporterService::class)
-        ->handle(new UploadedFile($eggFile, basename($eggFile), 'application/json', null, true), $nest->id);
+    // Panel 2 groups Eggs by tags instead of nests; the curated Eggs are
+    // found by name through the top-level Egg list.
+    app(Pterodactyl\Actions\Eggs\Sharing\ImportEgg::class)
+        ->import(new UploadedFile($eggFile, basename($eggFile), 'application/json', null, true));
 }
 
 $config = Yaml::parse($node->fresh()->getYamlConfiguration());

@@ -1,7 +1,7 @@
 name: stackkit-game-main
 services:
     panel:
-        image: ghcr.io/pterodactyl/panel:v1.15.3@sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa
+        image: ghcr.io/pterodactyl/panel:v2.0.0@sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4
         restart: unless-stopped
         logging:
             driver: json-file
@@ -41,8 +41,10 @@ services:
             MAIL_DRIVER: log
             PTERODACTYL_TELEMETRY_ENABLED: "false"
             QUEUE_DRIVER: redis
+            QUEUE_WORKER_ENABLED: "true"
             RECAPTCHA_ENABLED: "false"
             REDIS_HOST: panel-cache
+            SCHEDULER_ENABLED: "true"
             SESSION_DRIVER: redis
             STACKKIT_APP_KEY_FILE: /run/secrets/app-key
             STACKKIT_DB_PASSWORD_FILE: /run/secrets/database-password
@@ -71,7 +73,7 @@ services:
             - game.home.example:127.0.0.1
         stop_signal: SIGTERM
         labels:
-            io.stackkit.config-digest: sha256:aa5979ebaca3c068a92805ad565b75ea329dbb50e79c7db152a8a3c080e3018d
+            io.stackkit.config-digest: sha256:1ba55cd9760b51ca0fd3465e14fa90c32f2b7f7d20eddb9a9b8980c98de424b9
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
@@ -119,7 +121,7 @@ services:
               gid: "0"
               mode: 256
     panel-bootstrap:
-        image: ghcr.io/pterodactyl/panel:v1.15.3@sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa
+        image: ghcr.io/pterodactyl/panel:v2.0.0@sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4
         command:
             - /stackkit/bootstrap.sh
         entrypoint:
@@ -140,8 +142,10 @@ services:
             MAIL_DRIVER: log
             PTERODACTYL_TELEMETRY_ENABLED: "false"
             QUEUE_DRIVER: redis
+            QUEUE_WORKER_ENABLED: "true"
             RECAPTCHA_ENABLED: "false"
             REDIS_HOST: panel-cache
+            SCHEDULER_ENABLED: "true"
             SESSION_DRIVER: redis
             STACKKIT_APP_KEY_FILE: /run/secrets/app-key
             STACKKIT_APPLICATION_API_KEY_FILE: /run/secrets/application-api-key
@@ -168,7 +172,7 @@ services:
             - game-internal
         stop_signal: SIGTERM
         labels:
-            io.stackkit.config-digest: sha256:aa5979ebaca3c068a92805ad565b75ea329dbb50e79c7db152a8a3c080e3018d
+            io.stackkit.config-digest: sha256:1ba55cd9760b51ca0fd3465e14fa90c32f2b7f7d20eddb9a9b8980c98de424b9
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: one-shot
         secrets:

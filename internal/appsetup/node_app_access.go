@@ -74,6 +74,17 @@ type NodeAppAccessRequest struct {
 	// NameInstallation asks for the name an owner's decision to share the
 	// application is tied to.
 	NameInstallation bool
+	// WhileUnchanged runs whatever leaves something behind, in the application or
+	// in custody, while nothing else changes this server, or refuses it. A
+	// credential in use is only read without it.
+	WhileUnchanged func(change func() error) error
+}
+
+func (r NodeAppAccessRequest) whileUnchanged(change func() error) error {
+	if r.WhileUnchanged == nil {
+		return change()
+	}
+	return r.WhileUnchanged(change)
 }
 
 // nodeAppCredential is the encrypted custody record of one credential. The
@@ -99,7 +110,8 @@ type nodeAppIssuer struct {
 	ownerAction string
 	works       func(context.Context, NodeAppAccessRequest, nodeAppCredential) (bool, error)
 	issue       func(context.Context, NodeAppAccessRequest, nodeAppCredential) (nodeAppCredential, error)
-	// complete brings what the credential may see up to date.
+	// complete brings what the credential may see up to date. It changes the
+	// application only through the request's whileUnchanged.
 	complete func(context.Context, NodeAppAccessRequest, nodeAppCredential) error
 }
 
@@ -188,22 +200,30 @@ func EnsureNodeAppAccess(ctx context.Context, request NodeAppAccessRequest) (Nod
 	if !usable {
 		// Absent, refused by the application or no longer readable with this
 		// owner's key: a new one replaces it.
-		issued, issueErr := issuer.issue(ctx, request, current)
-		if issueErr != nil {
-			return NodeAppAccess{}, issueErr
-		}
-		issued.Permissions, issued.Installation = request.Permissions, current.Installation
-		if usable, err = issuer.works(ctx, request, issued); err != nil {
+		if err := request.whileUnchanged(func() error {
+			issued, err := issuer.issue(ctx, request, current)
+			if err != nil {
+				return err
+			}
+			issued.Permissions, issued.Installation = request.Permissions, current.Installation
+			works, err := issuer.works(ctx, request, issued)
+			if err != nil {
+				return err
+			}
+			if !works {
+				return errors.New("the application refused the credential it has just issued")
+			}
+			if err := storeNodeAppCredential(request.Workspace, ref, issued); err != nil {
+				return err
+			}
+			current = issued
+			return nil
+		}); err != nil {
 			return NodeAppAccess{}, err
 		}
-		if !usable {
-			return NodeAppAccess{}, errors.New("the application refused the credential it has just issued")
-		}
-		if err := storeNodeAppCredential(request.Workspace, ref, issued); err != nil {
-			return NodeAppAccess{}, err
-		}
-		current = issued
-	} else if unnamed && storeNodeAppCredential(request.Workspace, ref, current) != nil {
+	} else if unnamed && request.whileUnchanged(func() error {
+		return storeNodeAppCredential(request.Workspace, ref, current)
+	}) != nil {
 		// The access itself works. A name nobody kept would change with the next
 		// request, so none is given and the application cannot be shared yet.
 		current.Installation = ""

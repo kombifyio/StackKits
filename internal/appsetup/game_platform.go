@@ -91,7 +91,7 @@ func NewGamePanel(platform string, client *http.Client, baseURL, setupKey, clien
 	case GamePlatformCalagopus:
 		return GamePanel{platform: platform, api: calagopusPanel{api}}, nil
 	case GamePlatformPelican, GamePlatformPterodactyl:
-		return GamePanel{platform: platform, api: pterodactylPanel{panelHTTP: api, pelican: platform == GamePlatformPelican}}, nil
+		return GamePanel{platform: platform, api: pterodactylPanel{panelHTTP: api}}, nil
 	}
 	return GamePanel{}, fmt.Errorf("game platform %q is not admitted", platform)
 }

@@ -19,4 +19,9 @@ cp /stackkit/nginx-panel.conf /etc/nginx/http.d/panel.conf
 # config; with ours in place the stock default server would answer port 80
 # and hide the node proxy (and the live console) from the router.
 rm -f /etc/nginx/http.d/default.conf
+# Panel 2 no longer migrates on start. This home runs one Panel, so it waits
+# for the database and migrates (seeding the default Eggs) as 1.x did,
+# through the upstream entrypoint that prepares /app/var/.env first.
+until nc -z -w 5 "$DB_HOST" "$DB_PORT"; do sleep 2; done
+/bin/ash .github/docker/entrypoint.sh php artisan migrate --seed --force --no-interaction
 exec /bin/ash .github/docker/entrypoint.sh "$@"

@@ -246,12 +246,14 @@ func sharePaperlessOwnerDocuments(ctx context.Context, r NodeAppAccessRequest, c
 	}
 	// merge keeps each document's owner and everyone it is already shared with.
 	none := map[string]any{"users": []int64{}, "groups": []int64{}}
-	return r.call(ctx, http.MethodPost, "/api/documents/bulk_edit/", "sharing the owners' documents", map[string]any{
-		"documents": missing, "method": "set_permissions",
-		"parameters": map[string]any{"merge": true, "set_permissions": map[string]any{
-			"view": map[string]any{"users": []int64{account}, "groups": []int64{}}, "change": none,
-		}},
-	}, nil, owner)
+	return r.whileUnchanged(func() error {
+		return r.call(ctx, http.MethodPost, "/api/documents/bulk_edit/", "sharing the owners' documents", map[string]any{
+			"documents": missing, "method": "set_permissions",
+			"parameters": map[string]any{"merge": true, "set_permissions": map[string]any{
+				"view": map[string]any{"users": []int64{account}, "groups": []int64{}}, "change": none,
+			}},
+		}, nil, owner)
+	})
 }
 
 // Jellyfin: a separate hidden account without administration, playback or

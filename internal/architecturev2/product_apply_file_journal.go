@@ -140,6 +140,10 @@ func (j *ProductApplyFileJournal) Begin(ctx context.Context, operation runtimeap
 		if err != nil {
 			return err
 		}
+		note, err := nextApplyNote(transaction, operation.OperationID)
+		if err != nil {
+			return err
+		}
 		if !found {
 			token, err := newProductApplyFenceToken()
 			if err != nil {
@@ -156,6 +160,9 @@ func (j *ProductApplyFileJournal) Begin(ctx context.Context, operation runtimeap
 				Operation: operation, FenceToken: token, Snapshot: snapshot,
 			}
 			if err := j.writeProductApplyJournalRecord(recordPath, record); err != nil {
+				return err
+			}
+			if err := j.writeLastApplyNote(note); err != nil {
 				return err
 			}
 			reservation = runtimeapply.Reservation{Disposition: runtimeapply.DispositionAcquired, FenceToken: token}
@@ -180,6 +187,9 @@ func (j *ProductApplyFileJournal) Begin(ctx context.Context, operation runtimeap
 		}
 		record.FenceToken = token
 		if err := j.writeProductApplyJournalRecord(recordPath, record); err != nil {
+			return err
+		}
+		if err := j.writeLastApplyNote(note); err != nil {
 			return err
 		}
 		reservation = runtimeapply.Reservation{Disposition: runtimeapply.DispositionResume, FenceToken: token, Snapshot: &snapshot}

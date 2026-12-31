@@ -84,9 +84,9 @@ const (
 	ollamaModelPullImageDigest           = "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
 	ollamaModelPullRelease               = "0.40.26"
 	ollamaModelPullCommandJSON           = "[\"set -u; model=\\\"$1\\\"; i=0; until ollama list \\u003e/dev/null 2\\u003e\\u00261; do i=$((i+1)); if [ \\\"$i\\\" -ge 120 ]; then echo \\\"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\\\" \\u003e\\u00262; exit 1; fi; sleep 1; done; if ollama show \\\"$model\\\" \\u003e/dev/null 2\\u003e\\u00261; then echo \\\"$model is already present\\\"; else ollama pull \\\"$model\\\" || { echo \\\"Pulling $model into Ollama failed\\\" \\u003e\\u00262; exit 1; }; fi; ollama list | awk 'NR \\u003e 1 {print $1}' | grep -qxF \\\"$model\\\" || { echo \\\"$model is not in the Ollama model list (/api/tags) after the pull\\\" \\u003e\\u00262; exit 1; }; echo \\\"$model is installed\\\"\",\"ollama-model-pull\"]"
-	pterodactylPanelImageRef             = "ghcr.io/pterodactyl/panel:v1.15.3"
-	pterodactylPanelImageDigest          = "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
-	pterodactylPanelRelease              = "v1.15.3"
+	pterodactylPanelImageRef             = "ghcr.io/pterodactyl/panel:v2.0.0"
+	pterodactylPanelImageDigest          = "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"
+	pterodactylPanelRelease              = "v2.0.0"
 	pterodactylPanelCommandJSON          = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
 	pterodactylWingsImageRef             = "ghcr.io/pterodactyl/wings:v1.13.6"
 	pterodactylWingsImageDigest          = "sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7"
@@ -272,7 +272,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v0.14.3", Ref: "ghcr.io/open-webui/open-webui:v0.14.3", Digest: "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"},
 	}},
 	"stackkits-pterodactyl-runtime": {Component: "panel", Images: []workloadReleaseImage{
-		{Release: "v1.15.3", Ref: "ghcr.io/pterodactyl/panel:v1.15.3", Digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"},
+		{Release: "v2.0.0", Ref: "ghcr.io/pterodactyl/panel:v2.0.0", Digest: "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"},
 	}},
 	"stackkits-qdrant-runtime": {Component: "qdrant", Images: []workloadReleaseImage{
 		{Release: "v1.21.0", Ref: "docker.io/qdrant/qdrant:v1.21.0", Digest: "sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"},

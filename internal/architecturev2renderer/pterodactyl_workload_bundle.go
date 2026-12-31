@@ -72,6 +72,7 @@ func pterodactylRouteEnvironment(componentID, origin string) map[string]string {
 var pterodactylPanelEnvironment = map[string]string{
 	"APP_ENV": "production", "APP_ENVIRONMENT_ONLY": "false", "APP_TIMEZONE": "UTC",
 	"CACHE_DRIVER": "redis", "SESSION_DRIVER": "redis", "QUEUE_DRIVER": "redis",
+	"QUEUE_WORKER_ENABLED": "true", "SCHEDULER_ENABLED": "true",
 	"REDIS_HOST": "panel-cache", "DB_HOST": "panel-database", "DB_PORT": "3306",
 	"DB_DATABASE": "panel", "DB_USERNAME": "pterodactyl", "MAIL_DRIVER": "log",
 	"TRUSTED_PROXIES": "*", "PTERODACTYL_TELEMETRY_ENABLED": "false",

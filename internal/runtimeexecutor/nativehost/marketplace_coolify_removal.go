@@ -325,6 +325,25 @@ func (o *osMarketplaceOperations) marketplaceRemovalVolumes(ctx context.Context,
 	return result, nil
 }
 
+// MarketplaceRemoval reads whether the owner removed the Marketplace this Apply
+// installed, or began to. complete is false while that removal is unfinished.
+func MarketplaceRemoval(workspace, appliedRequestDigest string) (began, complete bool, returnErr error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	view, err := root.View(marketplaceDirectory)
+	if err != nil {
+		return false, false, err
+	}
+	journal, exists, err := readMarketplaceRemoval(view, workspace)
+	if err != nil || !exists || journal.AppliedRequestDigest != appliedRequestDigest {
+		return false, false, err
+	}
+	return true, journal.Complete, nil
+}
+
 func readMarketplaceRemoval(view confinedfs.View, workspace string) (marketplaceRemovalCustody, bool, error) {
 	var record marketplaceRemovalRecord
 	file, err := view.Open("removal.json")

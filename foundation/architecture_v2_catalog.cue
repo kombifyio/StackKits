@@ -103,7 +103,7 @@ _architectureV2PaperlessValkeyImage: {ref: "docker.io/valkey/valkey:9-alpine", d
 // Pterodactyl (ADR-0043) is the single Game platform version authority. The
 // Panel and Wings releases are the upstream pair; MariaDB and Valkey follow
 // the upstream Panel Compose example and are pinned independently.
-_architectureV2PterodactylPanelImage: {ref: "ghcr.io/pterodactyl/panel:v1.15.3", digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"}
+_architectureV2PterodactylPanelImage: {ref: "ghcr.io/pterodactyl/panel:v2.0.0", digest: "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"}
 _architectureV2PterodactylWingsImage: {ref: "ghcr.io/pterodactyl/wings:v1.13.6", digest: "sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7"}
 _architectureV2PterodactylDatabaseImage: {ref: "docker.io/library/mariadb:11.8", digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"}
 _architectureV2PterodactylCacheImage: {ref: "docker.io/valkey/valkey:8.1-alpine", digest: "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"}
@@ -11051,7 +11051,7 @@ _architectureV2Modules: list.Concat([[
 			id: "pterodactyl", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/pterodactyl/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:5f69bd14fcc242f329939d655e75a337834f2fd7491ab9c79d9d0be6a11756c5"
+			contractHash: "sha256:565bae45bfd7603326b6ace74f270c9a65f58a96c094f1f89d74a156042c04ea"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: _architectureV2PterodactylSecretSlots

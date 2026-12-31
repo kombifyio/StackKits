@@ -325,6 +325,19 @@ func (o *osStandaloneComposeWorkloadOperations) withRuntimeProjectHTTP(ctx conte
 	return nil
 }
 
+// ErrApplicationNotRunning says that the containers were read and one of the
+// application's services is stopped, unhealthy, still starting or gone. Every
+// other failure says nothing about the application.
+var ErrApplicationNotRunning = errors.New("the application is not running")
+
+func standaloneComposeStopped(components []architecturev2renderer.ApplicationDeliveryComponentDescriptor, statuses map[string]standaloneComposePS) bool {
+	return slices.ContainsFunc(components, func(component architecturev2renderer.ApplicationDeliveryComponentDescriptor) bool {
+		status, exists := statuses[component.ID]
+		return component.Lifecycle != "one-shot" && component.HealthFailure != "degraded" &&
+			(!exists || status.State != "running" || status.Health != "" && status.Health != "healthy")
+	})
+}
+
 // admitEntryContainer returns the running entry container of the project, after
 // its persisted files, pinned images, health and route, which includes the
 // core network, have been verified.
@@ -341,6 +354,9 @@ func (o *osStandaloneComposeWorkloadOperations) admitEntryContainer(ctx context.
 		return standaloneComposePS{}, err
 	}
 	if _, err := observeStandaloneComposeComponentsWithIdentity(project.bundle.Components, statuses, true); err != nil {
+		if standaloneComposeStopped(project.bundle.Components, statuses) {
+			err = fmt.Errorf("%w: %w", ErrApplicationNotRunning, err)
+		}
 		return standaloneComposePS{}, err
 	}
 	entry := statuses[project.bundle.EntryComponent]

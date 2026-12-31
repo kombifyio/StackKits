@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-pterodactyl-runtime",
   "workloadRef": "game",
   "alternativeRef": "pterodactyl",
-  "release": "v1.15.3",
+  "release": "v2.0.0",
   "entryComponent": "panel",
   "capabilities": {
     "required": [
@@ -302,8 +302,8 @@
       "lifecycle": "one-shot",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/pterodactyl/panel:v1.15.3",
-        "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
+        "ref": "ghcr.io/pterodactyl/panel:v2.0.0",
+        "digest": "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"
       },
       "command": [
         "/stackkit/bootstrap.sh"
@@ -327,8 +327,10 @@
         "MAIL_DRIVER": "log",
         "PTERODACTYL_TELEMETRY_ENABLED": "false",
         "QUEUE_DRIVER": "redis",
+        "QUEUE_WORKER_ENABLED": "true",
         "RECAPTCHA_ENABLED": "false",
         "REDIS_HOST": "panel-cache",
+        "SCHEDULER_ENABLED": "true",
         "SESSION_DRIVER": "redis",
         "TRUSTED_PROXIES": "*"
       },
@@ -421,8 +423,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/pterodactyl/panel:v1.15.3",
-        "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
+        "ref": "ghcr.io/pterodactyl/panel:v2.0.0",
+        "digest": "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"
       },
       "command": [
         "supervisord",
@@ -471,8 +473,10 @@
         "MAIL_DRIVER": "log",
         "PTERODACTYL_TELEMETRY_ENABLED": "false",
         "QUEUE_DRIVER": "redis",
+        "QUEUE_WORKER_ENABLED": "true",
         "RECAPTCHA_ENABLED": "false",
         "REDIS_HOST": "panel-cache",
+        "SCHEDULER_ENABLED": "true",
         "SESSION_DRIVER": "redis",
         "TRUSTED_PROXIES": "*"
       },

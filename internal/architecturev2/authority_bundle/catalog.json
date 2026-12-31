@@ -40988,7 +40988,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:5f69bd14fcc242f329939d655e75a337834f2fd7491ab9c79d9d0be6a11756c5",
+          "contractHash": "sha256:565bae45bfd7603326b6ace74f270c9a65f58a96c094f1f89d74a156042c04ea",
           "id": "pterodactyl",
           "inputBindings": [
             {
@@ -41226,8 +41226,8 @@
             },
             "id": "panel",
             "image": {
-              "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
-              "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
+              "digest": "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4",
+              "ref": "ghcr.io/pterodactyl/panel:v2.0.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -41394,8 +41394,8 @@
             },
             "id": "panel-bootstrap",
             "image": {
-              "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
-              "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
+              "digest": "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4",
+              "ref": "ghcr.io/pterodactyl/panel:v2.0.0"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -41525,8 +41525,8 @@
         "entryComponentRef": "panel",
         "execution": "executable",
         "image": {
-          "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
-          "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
+          "digest": "sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4",
+          "ref": "ghcr.io/pterodactyl/panel:v2.0.0"
         },
         "kind": "container"
       },

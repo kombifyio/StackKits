@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 )
 
@@ -173,6 +174,51 @@ func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, appl
 	return unfinished, err
 }
 
+// ChangedSince reports an Apply that began to change this server after the
+// given one and was not rolled back, also one that ended: without a signed
+// result of its own, nobody stated what it left.
+//
+// The journal names the last Apply that began and the records before it, so
+// neither the clock nor the time of a file decides, and an Apply by a release
+// that keeps no such note is still seen. A server whose Applies all come from
+// such a release is judged by the time of its records; the given Apply's own
+// records are not a later one, they end after its time.
+func (j *ProductApplyFileJournal) ChangedSince(ctx context.Context, apply RetainedApplyRecord) (bool, error) {
+	var standing string
+	if err := j.inspectApplyJournal(ctx, func(transaction *confinedfs.Transaction) error {
+		last, err := readLastApplyNote(transaction)
+		if err != nil {
+			return err
+		}
+		standing, err = last.standing(transaction)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	if standing != "" {
+		return standing != apply.requestDigest, nil
+	}
+	stepsOf := map[string][]string{}
+	if err := j.eachApplySince(ctx, apply.AppliedAt, func(record productApplyRecord) (bool, error) {
+		if record.state != runtimeapply.OperationCompensated {
+			stepsOf[record.requestDigest] = record.steps
+		}
+		return true, nil
+	}); err != nil {
+		return false, err
+	}
+	var own func(digest string)
+	own = func(digest string) {
+		steps := stepsOf[digest]
+		delete(stepsOf, digest)
+		for _, step := range steps {
+			own(step)
+		}
+	}
+	own(apply.requestDigest)
+	return len(stepsOf) != 0, nil
+}
+
 // UnfinishedApplyPlacesWorkload reports whether an Apply that wrote its journal
 // after the given one, and neither completed nor was rolled back, was to run
 // the application on the node. An unfinished Apply whose request is unreadable
@@ -241,7 +287,77 @@ func (j *ProductApplyFileJournal) UnfinishedApplyPlacesWorkload(ctx context.Cont
 
 // eachUnfinishedApplySince visits the request digest and the step digests of
 // every unfinished Apply record until visit returns false.
-func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, applied time.Time, visit func(requestDigest string, steps []string) (bool, error)) (returnErr error) {
+func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, applied time.Time, visit func(requestDigest string, steps []string) (bool, error)) error {
+	return j.eachApplySince(ctx, applied, func(record productApplyRecord) (bool, error) {
+		if record.state == runtimeapply.OperationCompleted || record.state == runtimeapply.OperationCompensated {
+			return true, nil
+		}
+		return visit(record.requestDigest, record.steps)
+	})
+}
+
+type productApplyRecord struct {
+	requestDigest string
+	steps         []string
+	state         runtimeapply.OperationState
+}
+
+// eachApplySince visits every Apply record written after applied until visit
+// returns false.
+func (j *ProductApplyFileJournal) eachApplySince(ctx context.Context, applied time.Time, visit func(productApplyRecord) (bool, error)) error {
+	return j.inspectApplyJournal(ctx, func(transaction *confinedfs.Transaction) error {
+		entries, err := applyRecords(transaction)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if !entry.Info.ModTime().After(applied) {
+				continue
+			}
+			record, err := readProductApplyRecord(transaction, entry.Path)
+			if err != nil {
+				return err
+			}
+			if more, err := visit(record); err != nil || !more {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// applyRecords are the records of every Apply the journal keeps, without the
+// requests stored beside them.
+func applyRecords(transaction *confinedfs.Transaction) ([]confinedfs.TreeEntry, error) {
+	entries, err := transaction.Walk(productApplyJournalRoot)
+	if err != nil {
+		return nil, fmt.Errorf("read the Product Apply journal: %w", err)
+	}
+	return slices.DeleteFunc(entries, func(entry confinedfs.TreeEntry) bool {
+		return path.Dir(entry.Path) != productApplyJournalRoot || !entry.Info.Mode().IsRegular() ||
+			!strings.HasSuffix(entry.Path, ".json") || strings.HasSuffix(entry.Path, ".recovery.json")
+	}), nil
+}
+
+// applyRecordName is the start of the content address a record is stored under;
+// 64 bits tell the records of one server apart.
+func applyRecordName(recordPath string) string {
+	name := strings.TrimSuffix(path.Base(recordPath), ".json")
+	return name[:min(len(name), 16)]
+}
+
+func applyRecordNames(transaction *confinedfs.Transaction) ([]string, error) {
+	entries, err := applyRecords(transaction)
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = applyRecordName(entry.Path)
+	}
+	return names, err
+}
+
+// inspectApplyJournal reads an existing journal; a server without one has
+// nothing to read.
+func (j *ProductApplyFileJournal) inspectApplyJournal(ctx context.Context, read func(*confinedfs.Transaction) error) (returnErr error) {
 	if err := validateProductApplyJournalContext(ctx); err != nil {
 		return err
 	}
@@ -258,45 +374,35 @@ func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, 
 	if exists, _, err := transaction.Exists(productApplyJournalRoot); err != nil || !exists {
 		return err
 	}
-	entries, err := transaction.Walk(productApplyJournalRoot)
+	return read(transaction)
+}
+
+// readProductApplyRecord reads one record by field, so one written by any
+// release counts.
+func readProductApplyRecord(transaction *confinedfs.Transaction, recordPath string) (productApplyRecord, error) {
+	data, _, err := transaction.ReadStable(recordPath)
 	if err != nil {
-		return fmt.Errorf("read the Product Apply journal: %w", err)
+		return productApplyRecord{}, fmt.Errorf("read Product Apply journal record: %w", err)
 	}
-	for _, entry := range entries {
-		if path.Dir(entry.Path) != productApplyJournalRoot || !entry.Info.Mode().IsRegular() || !entry.Info.ModTime().After(applied) ||
-			!strings.HasSuffix(entry.Path, ".json") || strings.HasSuffix(entry.Path, ".recovery.json") {
-			continue
-		}
-		data, _, err := transaction.ReadStable(entry.Path)
-		if err != nil {
-			return fmt.Errorf("read Product Apply journal record: %w", err)
-		}
-		var record struct {
-			Operation struct {
-				ParentRequestDigest string `json:"parent_request_digest"`
-				Steps               []struct {
-					RequestDigest string `json:"request_digest"`
-				} `json:"steps"`
-			} `json:"operation"`
-			Snapshot struct {
-				State runtimeapply.OperationState `json:"state"`
-			} `json:"snapshot"`
-		}
-		if err := json.Unmarshal(data, &record); err != nil {
-			return fmt.Errorf("decode Product Apply journal record: %w", err)
-		}
-		if record.Snapshot.State == runtimeapply.OperationCompleted || record.Snapshot.State == runtimeapply.OperationCompensated {
-			continue
-		}
-		steps := make([]string, len(record.Operation.Steps))
-		for i, step := range record.Operation.Steps {
-			steps[i] = step.RequestDigest
-		}
-		if more, err := visit(record.Operation.ParentRequestDigest, steps); err != nil || !more {
-			return err
-		}
+	var record struct {
+		Operation struct {
+			ParentRequestDigest string `json:"parent_request_digest"`
+			Steps               []struct {
+				RequestDigest string `json:"request_digest"`
+			} `json:"steps"`
+		} `json:"operation"`
+		Snapshot struct {
+			State runtimeapply.OperationState `json:"state"`
+		} `json:"snapshot"`
 	}
-	return nil
+	if err := json.Unmarshal(data, &record); err != nil {
+		return productApplyRecord{}, fmt.Errorf("decode Product Apply journal record: %w", err)
+	}
+	steps := make([]string, len(record.Operation.Steps))
+	for i, step := range record.Operation.Steps {
+		steps[i] = step.RequestDigest
+	}
+	return productApplyRecord{requestDigest: record.Operation.ParentRequestDigest, steps: steps, state: record.Snapshot.State}, nil
 }
 
 // readSignedPlan takes the kit, the output root and the off-site targets from

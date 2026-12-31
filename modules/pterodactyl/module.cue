@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel"
 			type:     "application"
 			image:    "ghcr.io/pterodactyl/panel"
-			tag:      "v1.15.3@sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
+			tag:      "v2.0.0@sha256:2df53b61accc529c602cacd4d66f9d2664b9ca47badcd8c70987cd615a4f79f4"
 			required: false
 			status:   "implemented"
 
@@ -350,8 +350,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				MAIL_DRIVER:                   "log"
 				PTERODACTYL_TELEMETRY_ENABLED: "false"
 				QUEUE_DRIVER:                  "redis"
+				QUEUE_WORKER_ENABLED:          "true"
 				RECAPTCHA_ENABLED:             "false"
 				REDIS_HOST:                    "panel-cache"
+				SCHEDULER_ENABLED:             "true"
 				SESSION_DRIVER:                "redis"
 				TRUSTED_PROXIES:               "*"
 			}
@@ -402,8 +404,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				MAIL_DRIVER:                   "log"
 				PTERODACTYL_TELEMETRY_ENABLED: "false"
 				QUEUE_DRIVER:                  "redis"
+				QUEUE_WORKER_ENABLED:          "true"
 				RECAPTCHA_ENABLED:             "false"
 				REDIS_HOST:                    "panel-cache"
+				SCHEDULER_ENABLED:             "true"
 				SESSION_DRIVER:                "redis"
 				TRUSTED_PROXIES:               "*"
 			}

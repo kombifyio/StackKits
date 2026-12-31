@@ -138,45 +138,66 @@ func (a nativeV2BackupAuthority) warning() *retainedBackupWarning {
 	return &retainedBackupWarning{ReasonCode: detail.ReasonCode, Message: detail.Message, AccessPolicyRefs: detail.AccessPolicyRefs}
 }
 
-func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nativeV2BackupAuthority, error) {
+// retainedApplyAuthority is the newest signed Apply together with the owner and
+// the sign-in binding that hold on this server now.
+type retainedApplyAuthority struct {
+	workspace   string
+	retained    *nativeV2RetainedApply
+	receiptHash string
+	binding     localevidence.OwnerRuntimeBinding
+}
+
+func loadRetainedApplyAuthority(ctx context.Context, workspace string, admitsModern bool) (retainedApplyAuthority, error) {
 	root, err := confinedfs.Open(workspace)
 	if err != nil {
-		return nativeV2BackupAuthority{}, err
+		return retainedApplyAuthority{}, err
 	}
 	defer func() { _ = root.Close() }()
 	workspace = root.Name()
 	record, signedResult, receiptHash, err := readNewestSignedApply(workspace, root)
 	if err != nil {
-		return nativeV2BackupAuthority{}, err
+		return retainedApplyAuthority{}, err
 	}
 	journal, err := architecturev2.NewProductApplyFileJournal(workspace)
 	if err != nil {
-		return nativeV2BackupAuthority{}, err
+		return retainedApplyAuthority{}, err
 	}
 	defer func() { _ = journal.Close() }()
 	apply, err := journal.LoadRetainedApply(ctx, record)
 	if err != nil {
-		return nativeV2BackupAuthority{}, err
+		return retainedApplyAuthority{}, err
 	}
-	if apply.KitSlug == productkits.Modern && !modernHomeBackupAdmitted(ctx) {
-		return nativeV2BackupAuthority{}, modernLocalLifecycleRefusal(workspace)
+	if apply.KitSlug == productkits.Modern && !admitsModern {
+		return retainedApplyAuthority{}, modernLocalLifecycleRefusal(workspace)
 	}
 	owner, err := localevidence.LoadOwnerCustody(workspace)
 	if err != nil {
-		return nativeV2BackupAuthority{}, fmt.Errorf("verify local owner custody: %w", err)
+		return retainedApplyAuthority{}, fmt.Errorf("verify local owner custody: %w", err)
 	}
 	binding, err := localevidence.CurrentOwnerRuntimeBinding(workspace)
 	if err != nil {
-		return nativeV2BackupAuthority{}, fmt.Errorf("verify the sign-in owner binding: %w", err)
+		return retainedApplyAuthority{}, fmt.Errorf("verify the sign-in owner binding: %w", err)
 	}
 	if binding.OwnerRef != owner.OwnerRef {
-		return nativeV2BackupAuthority{}, errors.New("the sign-in owner binding differs from local owner custody")
+		return retainedApplyAuthority{}, errors.New("the sign-in owner binding differs from local owner custody")
 	}
 	unfinished, err := journal.ApplyUnfinishedSince(ctx, apply.AppliedAt)
 	if err != nil {
+		return retainedApplyAuthority{}, err
+	}
+	return retainedApplyAuthority{
+		workspace: workspace, receiptHash: receiptHash, binding: binding,
+		retained: &nativeV2RetainedApply{apply: apply, artifacts: apply.Artifacts(), signedResult: signedResult, owner: owner, unfinishedApply: unfinished},
+	}, nil
+}
+
+func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nativeV2BackupAuthority, error) {
+	last, err := loadRetainedApplyAuthority(ctx, workspace, modernHomeBackupAdmitted(ctx))
+	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
-	retained := &nativeV2RetainedApply{apply: apply, artifacts: apply.Artifacts(), signedResult: signedResult, owner: owner, unfinishedApply: unfinished}
+	workspace, retained := last.workspace, last.retained
+	apply, owner, binding := retained.apply, retained.owner, last.binding
 	policy, err := retained.backupPolicy()
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
@@ -193,7 +214,7 @@ func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nati
 		OutputRoot: apply.OutputRoot,
 		Lineage: backuplifecycle.AuthorityLineage{
 			Binding: apply.Binding, ManifestHash: apply.ManifestHash, GenerationReceiptHash: apply.GenerationReceiptHash,
-			ApplyResultHash: apply.ResultHash, ApplyReceiptHash: receiptHash,
+			ApplyResultHash: apply.ResultHash, ApplyReceiptHash: last.receiptHash,
 			OwnerBindingDigest: localevidence.OwnerRuntimeBindingDigest(binding), PocketIDSubject: binding.PocketIDSubject,
 		},
 		PolicyDigest: policyDigest, PolicyArtifact: policyArtifact, Policy: policy, Retained: retained, Unsettled: unsettled,
@@ -521,15 +542,21 @@ func verifyRetainedBackupRuntime(ctx context.Context, current nativeV2BackupAuth
 	}, nil
 }
 
-// marketplaceRequest is the complete signed Apply request. Only the Marketplace
-// installation needs it, and only while this release still reads its contract.
-func (r *nativeV2RetainedApply) marketplaceRequest(ctx context.Context, workspace string) (runtimeexecutor.ExecutionRequest, error) {
+// custody is the complete signed Apply request.
+func (r *nativeV2RetainedApply) custody(ctx context.Context, workspace string) (architecturev2.HistoricalAppliedRuntimeCustody, error) {
 	journal, err := architecturev2.NewProductApplyFileJournal(workspace)
 	if err != nil {
-		return runtimeexecutor.ExecutionRequest{}, err
+		return architecturev2.HistoricalAppliedRuntimeCustody{}, err
 	}
 	defer func() { _ = journal.Close() }()
-	custody, err := journal.LoadHistoricalAppliedRuntimeCustody(ctx, r.apply.Binding, r.apply.OutputRoot, r.signedResult)
+	return journal.LoadHistoricalAppliedRuntimeCustody(ctx, r.apply.Binding, r.apply.OutputRoot, r.signedResult)
+}
+
+// marketplaceRequest is the complete signed Apply request. Of the backup only
+// the Marketplace installation needs it, and only while this release still
+// reads its contract.
+func (r *nativeV2RetainedApply) marketplaceRequest(ctx context.Context, workspace string) (runtimeexecutor.ExecutionRequest, error) {
+	custody, err := r.custody(ctx, workspace)
 	if err != nil {
 		return runtimeexecutor.ExecutionRequest{}, fmt.Errorf("read the Marketplace installation of the last Apply: %w", err)
 	}

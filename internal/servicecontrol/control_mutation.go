@@ -145,7 +145,17 @@ func (c *Controller) mutateLocked(ctx context.Context, result Result, expectedPl
 
 // WorkloadStoppedByOwner reads signed desired state before a service gate.
 func (c *Controller) WorkloadStoppedByOwner(workload string) (bool, error) {
-	state, exists, err := c.loadSignedStateIfExists()
+	return workloadStopped(c.workspace, c.signer, workload)
+}
+
+// WorkloadStoppedByOwner reads the same signed state without a controller. A
+// stop counts until the owner starts the application again.
+func WorkloadStoppedByOwner(workspace, workload string) (bool, error) {
+	return workloadStopped(workspace, ownerSigner{}, workload)
+}
+
+func workloadStopped(workspace string, verifier signer, workload string) (bool, error) {
+	state, exists, err := readSignedStateIfExists(workspace, verifier)
 	if err != nil || !exists {
 		return false, err
 	}
