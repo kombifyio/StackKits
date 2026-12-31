@@ -97,7 +97,7 @@ func Assess(input Input) (Assessment, error) {
 	if err != nil {
 		return Assessment{}, err
 	}
-	if len(demands) == 0 {
+	if len(demands) == 0 && (input.StoragePlan == nil || len(input.Modules) != 0) {
 		return Assessment{}, fmt.Errorf("capacity assessment requires placed resource-bearing modules")
 	}
 	capacities := make(map[string]NodeCapacity, len(input.Capacities))
@@ -173,6 +173,22 @@ func Assess(input Input) (Assessment, error) {
 		}
 		result.Nodes = append(result.Nodes, assessment)
 		result.Overall = Overall(result.Overall, assessment.Overall)
+	}
+	if input.StoragePlan != nil {
+		recommendation, err := RecommendStorage(*input.StoragePlan)
+		if err != nil {
+			return Assessment{}, err
+		}
+		result.StorageRecommendation = &recommendation
+		result.Overall = Overall(result.Overall, recommendation.Status)
+		if len(result.Nodes) > 0 {
+			for _, evidence := range recommendation.Evidence {
+				if slices.Contains(evidence.TargetRefs, recommendation.SelectedTarget) {
+					return WithDataStorageChecks(result, map[string]Check{evidence.NodeRef: evidence.check()})
+				}
+			}
+			return Assessment{}, fmt.Errorf("missing selected storage target")
+		}
 	}
 	return result, nil
 }

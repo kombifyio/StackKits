@@ -231,7 +231,7 @@ containers only.
 
 ## PocketID membership CAS compatibility derivative
 
-The optional `modules/pocketid/compat` source recipe builds PocketID 3.5.0, upstream commit `0721bf9a2b3787dad819a307f466d6dd4bc1b00f`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `3.5.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The catalog adopts a published derivative only after authenticated native publication and both platform qualifications.
+The optional `modules/pocketid/compat` source recipe builds PocketID 3.6.0, upstream commit `aae038b0e39bfe2f3f33d3379e999b20afb64bdd`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `3.6.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The catalog adopts a published derivative only after authenticated native publication and both platform qualifications.
 
 ## kombify SpeechKit voice server (Private AI speech)
 

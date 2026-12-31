@@ -13,7 +13,10 @@ import (
 // runs after each mount of it, and the drop-ins that make systemd start both:
 // the drive's device wants the mount, so a drive that is plugged in later is
 // mounted too, and the mount wants the helper.
-func keepMediaEntry(ctx context.Context, drive Drive, point string, table []byte) error {
+//
+// A library that is only read is mounted read-only by fstab itself and marked,
+// so the helper never makes it writable.
+func keepMediaEntry(ctx context.Context, drive Drive, point string, table []byte, readOnly bool) error {
 	device, err := deviceUnit(ctx, drive.UUID)
 	if err != nil {
 		return err
@@ -24,7 +27,7 @@ func keepMediaEntry(ctx context.Context, drive Drive, point string, table []byte
 	}
 	helper, wants := readersUnit(drive.UUID), ""
 	files := map[string]string{
-		filepath.Join(unitDirectory, helper): readersService(drive.FSType, point, unit),
+		filepath.Join(unitDirectory, helper): readersService(drive.FSType, point, unit, readOnly),
 		dropIn(device):                       "[Unit]\nWants=" + unit + "\n",
 	}
 	if _, ok := driverPackage(); ok && removable(supportedFilesystems[drive.FSType]) {
@@ -42,7 +45,10 @@ func keepMediaEntry(ctx context.Context, drive Drive, point string, table []byte
 		}
 	}
 	options := "nosuid,nodev,noatime"
-	if drive.FSType == "ntfs" {
+	switch {
+	case readOnly:
+		options = "ro," + options + "," + readOnlyLibraryOption
+	case drive.FSType == "ntfs":
 		// Read-only until the helper has seen that no sleeping Windows holds it.
 		options = "ro," + options
 	}
@@ -113,9 +119,12 @@ func removeReaders(ctx context.Context, uuid, point string) error {
 // own, in which the drive is not mounted.
 //
 // point and unit are built from the drive's validated identifier.
-func readersService(fsType, point, unit string) string {
+func readersService(fsType, point, unit string, readOnly bool) string {
 	script := "p=" + point + "\nmountpoint -q \"$p\" || exit 0\n"
-	if fsType == "ntfs" {
+	if readOnly {
+		// A library that is only read stays read-only whatever mounted it.
+		script += "mount -o remount,ro \"$p\" || true\n"
+	} else if fsType == "ntfs" {
 		script += `w=yes
 ls -A "$p" >/dev/null || w=no
 for f in "$p"/*; do

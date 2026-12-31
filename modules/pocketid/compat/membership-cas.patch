@@ -13,7 +13,7 @@ index 2b393f8..b955e06 100644
  
  // FieldError describes one safe, client-actionable validation failure
 diff --git a/backend/internal/ldapsync/service.go b/backend/internal/ldapsync/service.go
-index bc0bf49..2e31b02 100644
+index ec5aa77..9f76e25 100644
 --- a/backend/internal/ldapsync/service.go
 +++ b/backend/internal/ldapsync/service.go
 @@ -29,6 +29,7 @@ import (
@@ -707,7 +707,7 @@ index b140646..415a685 100644
  	_, removed = utils.Changes(removed, knownIDs, sameID)
  
 diff --git a/backend/internal/users/handler.go b/backend/internal/users/handler.go
-index 1ef0a28..7c7e72e 100644
+index cde5b02..7a01e6f 100644
 --- a/backend/internal/users/handler.go
 +++ b/backend/internal/users/handler.go
 @@ -4,6 +4,7 @@ import (
@@ -1202,7 +1202,7 @@ index 88a0135..cc4b32c 100644
  		option.Summary("Get user by ID"),
  		option.Description("Retrieve detailed information about a specific user"),
 diff --git a/backend/internal/users/service.go b/backend/internal/users/service.go
-index 2d41d5b..13b72aa 100644
+index c50963e..7d2ed27 100644
 --- a/backend/internal/users/service.go
 +++ b/backend/internal/users/service.go
 @@ -10,6 +10,7 @@ import (
@@ -1260,7 +1260,7 @@ index 2d41d5b..13b72aa 100644
  		Save(&user).
  		Error
  	if errors.Is(err, gorm.ErrDuplicatedKey) {
-@@ -896,6 +914,15 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
+@@ -906,6 +924,15 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
  		tx.Rollback()
  	}()
  
@@ -1276,7 +1276,7 @@ index 2d41d5b..13b72aa 100644
  	// Lock the groups the user leaves or joins, like a change of a group's members does, so neither change puts back a membership the other one removed
  	err = lockGroupsOfUser(ctx, tx, id, userGroupIds)
  	if err != nil {
-@@ -924,6 +951,10 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
+@@ -934,6 +961,10 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
  	}
  
  	// Replace the current groups with the new set of groups
@@ -1288,7 +1288,7 @@ index 2d41d5b..13b72aa 100644
  		WithContext(ctx).
  		Model(&user).
 diff --git a/backend/internal/usersignup/service.go b/backend/internal/usersignup/service.go
-index 62d114d..d136f0b 100644
+index b1b86d1..0f74b73 100644
 --- a/backend/internal/usersignup/service.go
 +++ b/backend/internal/usersignup/service.go
 @@ -20,6 +20,7 @@ import (
@@ -1453,7 +1453,7 @@ index 37c4f0a..d1a7063 100644
  
  	signup = async (data: UserSignUp) => {
 diff --git a/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte b/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
-index 58bd40c..5cad06c 100644
+index fb36c01..c882ec3 100644
 --- a/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
 +++ b/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
 @@ -48,6 +48,7 @@
@@ -1522,7 +1522,7 @@ index 2948050..e87803d 100644
 +	};
  };
 diff --git a/frontend/src/routes/settings/admin/users/+page.svelte b/frontend/src/routes/settings/admin/users/+page.svelte
-index 9e1ff1c..2d5a7fb 100644
+index 8fcd4bd..509c22b 100644
 --- a/frontend/src/routes/settings/admin/users/+page.svelte
 +++ b/frontend/src/routes/settings/admin/users/+page.svelte
 @@ -170,7 +170,12 @@
@@ -1540,7 +1540,7 @@ index 9e1ff1c..2d5a7fb 100644
  		await afterBulk();
  	}
 diff --git a/frontend/src/routes/settings/admin/users/[id]/+page.svelte b/frontend/src/routes/settings/admin/users/[id]/+page.svelte
-index d641560..7d8c31e 100644
+index 59d8a48..dcccede 100644
 --- a/frontend/src/routes/settings/admin/users/[id]/+page.svelte
 +++ b/frontend/src/routes/settings/admin/users/[id]/+page.svelte
 @@ -39,6 +39,7 @@

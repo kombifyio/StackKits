@@ -57,6 +57,19 @@ type Drive struct {
 	// Package is installed before the first use, because the kernel of this
 	// server came without the driver for this drive.
 	Package string `json:"package,omitempty"`
+	// Physical is the disk this entry lies on. Several entries share one when
+	// a disk holds several partitions; PhysicalDisks counts it once.
+	Physical Physical `json:"physical"`
+	// FreeBytes is measured on a mounted filesystem and absent otherwise.
+	FreeBytes *int64 `json:"freeBytes,omitempty"`
+	// WriteAccess is one of the Write* values. Only a mount shows that a
+	// filesystem can be written, so one that is not mounted is unverified.
+	WriteAccess string `json:"writeAccess,omitempty"`
+	// Roles are what the drive may be offered for, see Qualify.
+	Roles []string `json:"roles,omitempty"`
+	// ObservedAt is when the server looked. An entry older than
+	// InventoryMaxAge is stale and decides nothing.
+	ObservedAt time.Time `json:"observedAt,omitzero"`
 	// readable is a write-protected drive whose files can still be read.
 	readable bool
 }
@@ -95,13 +108,16 @@ type blockDevice struct {
 	Model    string        `json:"model"`
 	Vendor   string        `json:"vendor"`
 	Tran     string        `json:"tran"`
+	Serial   string        `json:"serial"`
+	WWN      string        `json:"wwn"`
+	Rota     flexibleBool  `json:"rota"`
 	RM       flexibleBool  `json:"rm"`
 	RO       flexibleBool  `json:"ro"`
 	Hotplug  flexibleBool  `json:"hotplug"`
 	Children []blockDevice `json:"children"`
 }
 
-const lsblkColumns = "NAME,PATH,MAJ:MIN,SIZE,TYPE,FSTYPE,PTTYPE,UUID,LABEL,MODEL,VENDOR,TRAN,RM,RO,HOTPLUG"
+const lsblkColumns = "NAME,PATH,MAJ:MIN,SIZE,TYPE,FSTYPE,PTTYPE,UUID,LABEL,MODEL,VENDOR,TRAN,RM,RO,HOTPLUG,SERIAL,WWN,ROTA"
 
 // flexibleInt and flexibleBool read both the native and the quoted JSON values
 // that different util-linux releases print.
@@ -140,6 +156,8 @@ type mount struct {
 func Detect(ctx context.Context, protected ...string) ([]Drive, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// Taken first: a drive plugged in while the server looks makes the result stale.
+	mark, observed := hotplugMark(), time.Now().UTC().Truncate(time.Second)
 	raw, err := exec.CommandContext(ctx, "lsblk", "--json", "-b", "-o", lsblkColumns).Output()
 	if err != nil {
 		return nil, fmt.Errorf("list the attached drives: %w", err)
@@ -159,9 +177,13 @@ func Detect(ctx context.Context, protected ...string) ([]Drive, error) {
 	if err != nil {
 		return nil, err
 	}
+	guest, links := virtualMachine(), physicalPaths()
 	for i := range drives {
 		drives[i].inspect()
+		drives[i].Physical.settle(guest, links[drives[i].Physical.Device])
+		drives[i].observe(observed)
 	}
+	lastMark.Store(&mark)
 	return drives, nil
 }
 
@@ -177,82 +199,41 @@ func mountedFilesystems() (string, error) {
 	return string(server) + string(own), nil
 }
 
-// inspect adds what only the drive and the kernel can tell. A disk is empty
-// only when it reads as empty, not merely when nothing on it is recognised.
+// inspect adds what only the kernel can tell. A blank disk is not read here:
+// that nothing on it is recognised does not make it empty, and only
+// PrepareBlank reads all of it, when the owner asks for it to be formatted.
 func (drive *Drive) inspect() {
-	switch drive.State {
-	case StateBlank:
-		empty, err := holdsOnlyZeros(drive.Path, drive.SizeBytes)
-		switch {
-		case errors.Is(err, os.ErrPermission):
-			drive.State, drive.Reason = StateUnusable, reasonUnchecked
-		case err != nil || !empty:
-			drive.State, drive.Reason = StateUnusable, reasonNotEmpty
-		}
-	case StateReady:
-		// A drive that is mounted is used where it is, with whatever driver.
-		if drive.MountPoint != "" {
-			return
-		}
-		driver := supportedFilesystems[drive.FSType]
-		if driverAvailable(driver) {
-			return
-		}
-		if pkg, ok := driverPackage(); ok {
-			drive.Package = pkg
-			return
-		}
-		drive.State, drive.Reason = StateUnusable, missingDriver(drive.FSType)
+	if drive.State != StateReady || drive.MountPoint != "" {
+		return // a drive that is mounted is used where it is, with whatever driver
 	}
+	driver := supportedFilesystems[drive.FSType]
+	if driverAvailable(driver) {
+		return
+	}
+	if pkg, ok := driverPackage(); ok {
+		drive.Package = pkg
+		return
+	}
+	drive.State, drive.Reason = StateUnusable, missingDriver(drive.FSType)
 }
 
-// Sizes of the reads that decide whether a disk may be formatted: the whole
-// start and end, where partition tables, filesystems and their copies lie, and
-// regions spread evenly over the rest. Data lying only between two of those
-// regions is not seen, so such a disk is never called empty to the owner.
-const (
-	emptyHead    = 64 << 20
-	emptyTail    = 64 << 20
-	emptySample  = 64 << 10
-	emptySamples = 512
-)
-
-// holdsOnlyZeros reports whether every sampled region of the disk holds only
-// zeros. Encrypted volumes and disks whose partition table was wiped have no
-// signature a probe could find.
-func holdsOnlyZeros(device string, size int64) (bool, error) {
-	if !safeDevicePath.MatchString(device) || size <= 0 {
-		return false, errors.New("not a disk")
+// observe adds what was measured at this moment.
+func (drive *Drive) observe(at time.Time) {
+	drive.ObservedAt = at
+	switch {
+	case drive.State == StateUnusable && (drive.readable || drive.Reason == "write-protected"):
+		drive.WriteAccess = WriteReadOnly
+	case drive.MountPoint != "" && drive.State == StateReady:
+		drive.WriteAccess = WriteWritable
+	default:
+		drive.WriteAccess = WriteUnverified
 	}
-	disk, err := os.Open(device) // #nosec G304 -- validated device path, read only.
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = disk.Close() }()
-	buffer := make([]byte, 1<<20)
-	zero := func(offset, length int64) (bool, error) {
-		for end := min(offset+length, size); offset < end; {
-			part := buffer[:min(int64(len(buffer)), end-offset)]
-			if _, err := disk.ReadAt(part, offset); err != nil {
-				return false, err
-			}
-			if slices.ContainsFunc(part, func(b byte) bool { return b != 0 }) {
-				return false, nil
-			}
-			offset += int64(len(part))
-		}
-		return true, nil
-	}
-	regions := [][2]int64{{0, emptyHead}, {max(0, size-emptyTail), emptyTail}}
-	for i := range int64(emptySamples) {
-		regions = append(regions, [2]int64{size / emptySamples * i &^ 4095, emptySample})
-	}
-	for _, region := range regions {
-		if empty, err := zero(region[0], region[1]); err != nil || !empty {
-			return false, err
+	if drive.MountPoint != "" {
+		if free, err := freeBytes(drive.MountPoint); err == nil {
+			drive.FreeBytes = &free
 		}
 	}
-	return true, nil
+	drive.Roles = Qualify(*drive).Roles
 }
 
 func classify(raw []byte, mountInfo, swaps string, protected []string) ([]Drive, error) {
@@ -316,7 +297,7 @@ func anyDevice(device blockDevice, match func(blockDevice) bool) bool {
 }
 
 func (disk blockDevice) drives(mounts []mount) []Drive {
-	base := Drive{Name: disk.displayName(), Removable: bool(disk.RM) || bool(disk.Hotplug) || disk.Tran == "usb"}
+	base := Drive{Name: disk.displayName(), Removable: bool(disk.RM) || bool(disk.Hotplug) || disk.Tran == "usb", Physical: disk.physical()}
 	if disk.FSType != "" || len(disk.Children) == 0 {
 		return []Drive{disk.volume(base, mounts, true)}
 	}

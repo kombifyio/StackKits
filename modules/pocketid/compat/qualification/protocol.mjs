@@ -9,6 +9,7 @@ const out=process.env.POCKETID_NATIVE_EVIDENCE_ROOT;
 if(!out)throw Error('native evidence root required');
 const preflight=JSON.parse(readFileSync(`${out}/source-preflight.json`));
 const image=JSON.parse(readFileSync(`${out}/image-content.json`));
+const expectedMigrations=Object.values(JSON.parse(readFileSync(new URL('../build-recipe.json',import.meta.url))).migrations).sort((a,b)=>a-b);
 const require=createRequire(import.meta.url);
 const {Client}=require('pg');
 const nonce=randomBytes(5).toString('hex'), prefix=`m03-pid-${nonce}`;
@@ -55,8 +56,8 @@ try {
  cmd(['run','--name',names.app,'--network',names.network,'--cpus','2','--memory','384m','--publish',`127.0.0.1:${port}:1411`,'--env','STATIC_API_KEY','--env','ENCRYPTION_KEY','--env','DB_CONNECTION_STRING','--env','APP_URL','--env','ANALYTICS_DISABLED=true','--env','VERSION_CHECK_DISABLED=true','--env','GOMAXPROCS=2','--env','GOMEMLIMIT=256MiB','--detach',image.imageId],{env:appEnv});resources.push('app');
  const capability=await ready();assert.equal(capability.body.contract,'pocketid-membership-cas-v1');
  // v3 keeps its schema in goose tables; the derivative migration and upstream's newest one must both be applied
- const migrations=await admin.query('SELECT version_id,is_applied FROM goose_db_version WHERE version_id IN (20261210090000,20261226120000) ORDER BY version_id');
- assert.deepEqual(migrations.rows.map(row=>[Number(row.version_id),row.is_applied]),[[20261210090000,true],[20261226120000,true]]);
+ const migrations=await admin.query('SELECT version_id,is_applied FROM goose_db_version WHERE version_id = ANY($1::bigint[]) ORDER BY version_id',[expectedMigrations]);
+ assert.deepEqual(migrations.rows.map(row=>[Number(row.version_id),row.is_applied]),expectedMigrations.map(version=>[version,true]));
  const posture=await admin.query("SELECT rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname='pocketid'");
  const version=await admin.query('SHOW server_version');
  writeFileSync(`${out}/runtime-custody.json`,JSON.stringify({names,origin:base,imageId:image.imageId,postgres:preflight.bases['postgres:18'].manifest,migrations:migrations.rows,role:posture.rows,serverVersion:version.rows,localIsolated:true},null,2));

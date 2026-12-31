@@ -130,9 +130,10 @@ type Policy struct {
 }
 
 type Input struct {
-	Modules    []Module       `json:"modules"`
-	Capacities []NodeCapacity `json:"capacities"`
-	Policy     *Policy        `json:"policy,omitempty"`
+	StoragePlan *StoragePlan   `json:"storagePlan,omitempty"`
+	Modules     []Module       `json:"modules"`
+	Capacities  []NodeCapacity `json:"capacities"`
+	Policy      *Policy        `json:"policy,omitempty"`
 }
 
 type Demand struct {
@@ -175,8 +176,9 @@ type NodeAssessment struct {
 }
 
 type Assessment struct {
-	SchemaVersion string           `json:"schemaVersion"`
-	Nodes         []NodeAssessment `json:"nodes"`
-	Overall       Verdict          `json:"overall"`
-	PolicyRef     string           `json:"policyRef,omitempty"`
+	StorageRecommendation *StorageRecommendation `json:"storageRecommendation,omitempty"`
+	SchemaVersion         string                 `json:"schemaVersion"`
+	Nodes                 []NodeAssessment       `json:"nodes"`
+	Overall               Verdict                `json:"overall"`
+	PolicyRef             string                 `json:"policyRef,omitempty"`
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
@@ -67,6 +68,10 @@ func (o *osCloudOffsiteBackupOperations) target(ctx context.Context, expected Cl
 	material, err := backupcustody.LoadS3Target(o.workspace, authority)
 	if err != nil {
 		return policy, zero, empty, errors.New("Cloud offsite target custody does not verify")
+	}
+	if _, err := CheckCloudOffsite(ctx, hostdrive.OffsiteTarget{BackupTargetRef: b.BackupTargetRef, CustodyAttestationRef: b.CustodyAttestationRef, Prefix: material.Prefix}, policy); err != nil {
+		backupcustody.Clear(material.Passphrase)
+		return policy, zero, empty, err
 	}
 	engine, err := o.newEngine(policy)
 	if err != nil {
@@ -194,6 +199,14 @@ func (o *osCloudOffsiteBackupOperations) VerifyOffsiteBackupTarget(ctx context.C
 		return CloudOffsiteBackupObservation{}, err
 	}
 	observation := cloudOffsiteOSObservation(e, "verify-offsite-backup-target", "ready")
+	if m, ok := IncludedOffsite(ctx); ok {
+		_, usage, err := m.Check(ctx, hostdrive.OffsiteTarget{BackupTargetRef: e.BackupTargetRef, CustodyAttestationRef: e.CustodyAttestationRef, Prefix: material.Prefix})
+		// A verified snapshot can fill the final byte. Only the next write pauses.
+		if err != nil && !errors.Is(err, hostdrive.ErrOffsiteLimit) {
+			return CloudOffsiteBackupObservation{}, err
+		}
+		observation.Usage = usage
+	}
 	observation.BackupObservationDigest, observation.RestoreReadbackDigest = backupDigest, restoreDigest
 	observation.BackupObservationRef = "backup-observation://sha256/" + strings.TrimPrefix(backupDigest, "sha256:")
 	observation.RestoreReadbackRef = "restore-readback://sha256/" + strings.TrimPrefix(restoreDigest, "sha256:")

@@ -23,6 +23,11 @@ const (
 	// RetryBackoff is how long a failed automatic rebind waits before the
 	// next attempt, so a broken apply does not loop every minute.
 	RetryBackoff = 5 * time.Minute
+	// SettleTime is how long the server must keep a new address before the
+	// watcher applies it, and AppliedPause how long it waits after one it applied:
+	// an address that changes back and forth must not apply the stack each time.
+	SettleTime   = 3 * time.Minute
+	AppliedPause = 15 * time.Minute
 	// staleLockAge bounds a lock left behind by a killed process.
 	staleLockAge = 45 * time.Minute
 
@@ -178,6 +183,39 @@ type State struct {
 	// regenerate-and-apply that follows succeeds, so a failed apply is retried
 	// even though the recorded addresses already match.
 	ApplyPending bool `json:"applyPending,omitempty"`
+	// SeenAddress is the new address the watcher sees and SeenSince since when,
+	// without another one in between.
+	SeenAddress string     `json:"seenAddress,omitempty"`
+	SeenSince   *time.Time `json:"seenSince,omitempty"`
+	// LastApplied is when the watcher last applied the stack.
+	LastApplied *time.Time `json:"lastApplied,omitempty"`
+}
+
+// See records the address the server has now and reports whether the record
+// changed. Without a move there is none to remember.
+func (s *State) See(address string, moved bool, now time.Time) bool {
+	switch {
+	case !moved:
+		changed := s.SeenAddress != "" || s.SeenSince != nil
+		s.SeenAddress, s.SeenSince = "", nil
+		return changed
+	case s.SeenAddress == address && s.SeenSince != nil && !s.SeenSince.After(now):
+		return false
+	}
+	s.SeenAddress, s.SeenSince = address, &now
+	return true
+}
+
+// Unsettled says why a new address is not applied yet, or "". A time in the
+// future comes from a wrong clock and holds nothing up.
+func (s State) Unsettled(now time.Time) string {
+	if s.SeenSince == nil || now.Sub(*s.SeenSince) < SettleTime {
+		return "the new address is not kept for " + SettleTime.String() + " yet"
+	}
+	if s.LastApplied != nil && !s.LastApplied.After(now) && now.Sub(*s.LastApplied) < AppliedPause {
+		return "the last address was applied less than " + AppliedPause.String() + " ago"
+	}
+	return ""
 }
 
 // ShouldBackOff reports whether the previous attempt failed too recently.

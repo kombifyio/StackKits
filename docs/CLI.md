@@ -1675,7 +1675,8 @@ destination WiFi beforehand. See [network-move.md](network-move.md).
   LAN resolver record for the new address (the previous bundle is kept under
   `.stackkit/custody/backups`), then runs `generate` and `apply`. It is a no-op
   when the server did not move. `--auto` is the unattended mode used by the
-  watcher.
+  watcher: it waits until the new address has stayed for three minutes and does
+  nothing while the stack is stopped.
 - `network wifi add|list|remove` stages destination WiFi through
   NetworkManager (keyfile) or netplan (`/etc/netplan/90-kombify-wifi.yaml`).
   Pass the passphrase with `--password-stdin`; it is never printed.

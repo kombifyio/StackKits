@@ -903,6 +903,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.69 (2026-12-31)
+
+### Added
+
+* **storage:** keep each application's data on its chosen drive, never on the server's disk when the drive is gone, and copy a memory card without touching it
+* **backup:** guard included off-site copies and scope Kopia migration
+* **backup:** show for each kind of data what a restore brings back, and check the saved recovery key
+* **catalog:** the Wiki of a home follows our newest verified image
+* **drive:** a disk is formatted only after all of it was read as empty, and every drive states its physical disk, age and uses
+* **storage:** recommend household storage from measured free space and planned growth
+* **catalog:** core versions wait for the owner, and a home is set up with them first
+
+### Fixed
+
+* **catalog:** raise installed images to their newest versions
+* **network:** apply a new address only once it stays and only to a running home
+* **backup:** a home with Kopia 0.23 gets its local backup again
+
 ## 0.72.68 (2026-12-31)
 
 ### Added

@@ -1,14 +1,18 @@
 {
   "schema": "stackkits.pocketid-cas-build.v1",
-  "upstream_version": "3.5.0",
-  "derivative_version": "3.5.0-kombify-cas.1",
+  "upstream_version": "3.6.0",
+  "derivative_version": "3.6.0-kombify-cas.1",
   "contract": "pocketid-membership-cas-v1",
-  "upstream_commit": "0721bf9a2b3787dad819a307f466d6dd4bc1b00f",
-  "archive_sha256": "c46a37bfa530f876909b3b6f92c069bbd8a66872299061d429c60297b44258b3",
-  "patch_sha256": "0d35974aad8b71c9f6e99f8218a453b008da440273e36742ad0cc4445f9a0e17",
+  "upstream_commit": "aae038b0e39bfe2f3f33d3379e999b20afb64bdd",
+  "archive_sha256": "dfcbc48e4f2387254db582de1b355027e8347db7572a0ba48daf48467d3ba41c",
+  "patch_sha256": "6c07cfce9efb9a977ee2dee11ee21d5e0a61536dfecedb3e1bfc488fed91875c",
+  "migrations": {
+    "derivative": 20261210090000,
+    "newest_upstream": 20261230120000
+  },
   "license": "BSD-2-Clause",
   "license_sha256": "c4822dc23fddabd9aef6cd1b1e5dfe307cbc36dc0f1d662e82d58ebc886d9d0f",
-  "dockerfile_sha256": "cf7d5b52efb97a51ac26562d38f1c017f80724a98df83ac56f78ba7fec6696c4",
+  "dockerfile_sha256": "cf5363bd7b1c43783b1271cb90864f1c0675713c93f688b37f588e9bb57d72fc",
   "build_tags": "",
   "platforms": {
     "linux/amd64": {

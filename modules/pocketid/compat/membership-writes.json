@@ -1,0 +1,40 @@
+{
+  "schema": "stackkits.pocketid-membership-writes.v1",
+  "writes": [
+    {"function": "(*internal/auditlogs.service).ListClientNames", "call": "Raw unknown SQL", "fence": "none", "reason": "reads client names from audit_logs; only the column expression depends on the database"},
+    {"function": "(*internal/emailverification.Service).Release", "call": "Updates of users", "fence": "none", "reason": "clears the unconfirmed address of a user, by named columns"},
+    {"function": "(*internal/emailverification.Service).Verify", "call": "Updates of an unknown table", "fence": "none", "reason": "confirms the address of a user, by named columns"},
+    {"function": "(*internal/ldapsync.Service).loadGroupMembers", "call": "Table user_groups_users", "fence": "none", "reason": "only reads the members"},
+    {"function": "(*internal/storage.databaseStorage).OpenRange", "call": "Raw unknown SQL", "fence": "none", "reason": "reads a part of a stored file; both statements are constants"},
+    {"function": "(*internal/usergroups.Service).FillMemberCounts", "call": "Table user_groups_users", "fence": "none", "reason": "only counts the members"},
+    {"function": "(*internal/usergroups.Service).changeUsersInternal", "call": "CreateInBatches of user_groups_users", "fence": "own"},
+    {"function": "(*internal/usergroups.Service).changeUsersInternal", "call": "Delete of user_groups_users", "fence": "own"},
+    {"function": "(*internal/usergroups.Service).createInternal", "call": "Create of user_groups", "fence": "none", "reason": "a new group has no members yet"},
+    {"function": "(*internal/usergroups.Service).deleteInternal", "call": "Delete of user_groups", "fence": "own"},
+    {"function": "(*internal/usergroups.Service).memberIDs", "call": "Table user_groups_users", "fence": "none", "reason": "only reads the members"},
+    {"function": "(*internal/usergroups.Service).updateInternal", "call": "Updates of user_groups", "fence": "none", "reason": "renames a group, by named columns"},
+    {"function": "(*internal/users.Service).UpdateUserGroups", "call": "Replace of users through UserGroups without UserGroups.*", "fence": "own"},
+    {"function": "(*internal/users.Service).applyDefaultGroups", "call": "Replace of users through UserGroups without UserGroups.*", "fence": "callers"},
+    {"function": "(*internal/users.Service).createUserInternal", "call": "Create of users without UserGroups.*", "fence": "own"},
+    {"function": "(*internal/users.Service).deleteUserInternal", "call": "Delete of users", "fence": "own"},
+    {"function": "(*internal/users.Service).disableUserInternal", "call": "Updates of users", "fence": "none", "reason": "disables a user, by named columns"},
+    {"function": "(*internal/users.Service).updateUserInternal", "call": "Save of users without UserGroups", "fence": "none", "reason": "our patch leaves the groups out of the saved user"},
+    {"function": "internal/backup.dropPocketIDTablesPostgres", "call": "ExecContext unknown SQL", "fence": "none", "reason": "the command line import takes the database exclusively and replaces all of it"},
+    {"function": "internal/backup.dropPocketIDTablesSQLite", "call": "ExecContext unknown SQL", "fence": "none", "reason": "the command line import takes the database exclusively and replaces all of it"},
+    {"function": "internal/backup.dumpTable", "call": "Raw unknown SQL", "fence": "none", "reason": "reads one table for the export"},
+    {"function": "internal/backup.insertTable", "call": "Create in ?", "fence": "none", "reason": "the command line import takes the database exclusively and replaces all of it"},
+    {"function": "internal/backup.insertTable", "call": "Create in ?", "fence": "none", "reason": "the command line import takes the database exclusively and replaces all of it"},
+    {"function": "internal/membership.GroupMembers", "call": "Table user_groups_users", "fence": "callers"},
+    {"function": "internal/oidc.endBrowserSession", "call": "Update of an unknown table", "fence": "none", "reason": "ends rows of the sessions table"},
+    {"function": "internal/scimsync.groupMembersForClient", "call": "Table user_groups_users", "fence": "none", "reason": "only reads the members"},
+    {"function": "internal/users.lockGroupsOfUser", "call": "Table user_groups_users", "fence": "callers"},
+    {"function": "internal/utils.LoadDBSchemaTypes", "call": "Raw unknown SQL", "fence": "none", "reason": "reads the columns of a table"},
+    {"function": "internal/utils.TableExists", "call": "QueryRowContext unknown SQL", "fence": "none", "reason": "asks whether a table exists; both statements are constants"}
+  ],
+  "migrations": [
+    "postgres/20261114130000_baseline.sql",
+    "postgres/20261210090000_membership_cas.up.sql",
+    "sqlite/20261114130000_baseline.sql",
+    "sqlite/20261210090000_membership_cas.up.sql"
+  ]
+}

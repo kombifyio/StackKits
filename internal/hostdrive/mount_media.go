@@ -33,8 +33,15 @@ func stillReadOnly(point string) bool {
 // finishMount waits for the helper of the drive, which makes an NTFS drive
 // writable, or read-only when a sleeping Windows holds it. It fails when the
 // drive can only be read, and when it should be but an application writes to it.
-func finishMount(ctx context.Context, drive Drive, point string) error {
+// A library that is only read must be mounted read-only, or it is not used.
+func finishMount(ctx context.Context, drive Drive, point string, readOnly bool) error {
 	_, _ = run(ctx, "systemctl", "start", readersUnit(drive.UUID))
+	if readOnly {
+		if at, mounted := mountAt(point); !mounted || !at.readOnly {
+			return fmt.Errorf("%s is not mounted read-only, so it is not used as a library", drive.Name)
+		}
+		return nil
+	}
 	if drive.FSType != "ntfs" {
 		return nil
 	}
@@ -73,6 +80,8 @@ type MediaDrive struct {
 	// Connected is whether the applications can read it. An attached drive that
 	// is not connected was plugged in after a start without it.
 	Connected bool `json:"connected"`
+	// ReadOnly is a library nothing on this server may change.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // MediaDrives returns every drive MountForMedia keeps mounted.
@@ -94,7 +103,7 @@ func MediaDrives(drives []Drive) ([]MediaDrive, error) {
 		if !ok {
 			continue
 		}
-		media = append(media, MediaDrive{DriveID: uuid, MediaRoot: fields[1], Connected: slices.ContainsFunc(drives, func(d Drive) bool {
+		media = append(media, MediaDrive{DriveID: uuid, MediaRoot: fields[1], ReadOnly: keptReadOnly(line, uuid), Connected: slices.ContainsFunc(drives, func(d Drive) bool {
 			return d.UUID == uuid && d.MountPoint != ""
 		})})
 	}
@@ -191,6 +200,24 @@ func withoutEntry(table, uuid, point string) string {
 		kept.WriteString(line)
 	}
 	return kept.String()
+}
+
+// readOnlyLibraryOption marks the fstab entry of a library that is only read.
+// mount ignores options that start with x-, so it only tells this package and
+// the helper of the drive to leave the drive read-only.
+const readOnlyLibraryOption = "x-kombify.readonly"
+
+// keptReadOnly reports whether the media entry of the drive is a library that
+// is only read.
+func keptReadOnly(table, uuid string) bool {
+	for line := range strings.Lines(table) {
+		fields := strings.Fields(line)
+		if len(fields) > 3 && fields[0] == "UUID="+uuid && path.Dir(fields[1]) == mediaMountRoot &&
+			slices.Contains(strings.Split(fields[3], ","), readOnlyLibraryOption) {
+			return true
+		}
+	}
+	return false
 }
 
 func fstabMountPoint(table, uuid string) string {

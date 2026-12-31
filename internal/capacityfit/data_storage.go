@@ -14,13 +14,19 @@ func DataStorageCheck(required float64, observed *float64) (Check, error) {
 	if observed != nil && (math.IsNaN(*observed) || math.IsInf(*observed, 0) || *observed < 0) {
 		return Check{}, fmt.Errorf("observed free GiB must be finite and nonnegative")
 	}
-	check := Check{Axis: DataStorage, Minimum: &required, Observed: observed, Status: Pass, ReasonCode: "DATA_CAPACITY_PASS"}
+	status, reason := compareStorage(required, observed)
+	return Check{Axis: DataStorage, Minimum: &required, Observed: observed, Status: status, ReasonCode: reason}, nil
+}
+
+// Keep byte comparisons exact even when the advisory GiB display rounds.
+func compareStorage[T int64 | float64](required T, observed *T) (Verdict, string) {
 	if observed == nil {
-		check.Status, check.ReasonCode = Unverified, "DATA_CAPACITY_UNVERIFIED"
-	} else if *observed < required {
-		check.Status, check.ReasonCode = Fail, "DATA_CAPACITY_UNSATISFIED"
+		return Unverified, "DATA_CAPACITY_UNVERIFIED"
 	}
-	return check, nil
+	if *observed < required {
+		return Fail, "DATA_CAPACITY_UNSATISFIED"
+	}
+	return Pass, "DATA_CAPACITY_PASS"
 }
 
 // WithDataStorageChecks composes the same compiler checks into advisory fit.
@@ -38,7 +44,9 @@ func WithDataStorageChecks(assessment Assessment, checks map[string]Check) (Asse
 		if check.Status != Pass {
 			node.ReasonCodes = uniqueStrings(append(node.ReasonCodes, check.ReasonCode))
 		}
-		if check.Status == Fail {
+		if assessment.StorageRecommendation != nil && assessment.StorageRecommendation.NodeRef == node.NodeRef {
+			node.Advice = uniqueStrings(append(node.Advice, assessment.StorageRecommendation.Actions...))
+		} else if check.Status == Fail {
 			node.Advice = uniqueStrings(append(node.Advice, "reduce-data-budget-or-provide-storage"))
 		} else if check.Status == Unverified {
 			advice := "observe-resolved-storage-free-space"

@@ -257,9 +257,11 @@ func runNativeV2BackupRequest(
 	if operation == nativeV2BackupStatus {
 		switch status := result.(type) {
 		case backuplifecycle.RepositoryStatus:
-			result = backupStatusWithOffsite{RepositoryStatus: status, Offsite: inspectAttachedCopy(initial)}
+			offsite := inspectAttachedCopy(initial)
+			result = backupStatusWithOffsite{RepositoryStatus: status, Offsite: offsite, RecoveryReceipts: inspectRecoveryReceipts(ctx, initial, offsite)}
 		case retainedBackupStatus:
 			status.Offsite = inspectAttachedCopy(initial)
+			status.RecoveryReceipts = inspectRecoveryReceipts(ctx, initial, status.Offsite)
 			result = status
 		}
 	}

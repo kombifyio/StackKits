@@ -38,8 +38,11 @@ current address differs from a recorded one it:
 2. runs `stackkit generate` and `stackkit apply`, so listeners bind to the new
    address.
 
-It is silent while nothing moved, runs one rebind at a time and waits five
-minutes after a failed attempt. A failed apply is retried even though the
+It starts once the server has kept the new address for three minutes without
+another one in between, at the earliest 15 minutes after the last address it
+applied, and only while core containers of this stack run: it never starts a
+home somebody stopped. It is silent while nothing moved, runs one rebind at a
+time and waits five minutes after a failed attempt. A failed apply is retried even though the
 recorded addresses already match.
 
 `stackkit apply` enables the watcher on systemd hosts when run as root (skipped

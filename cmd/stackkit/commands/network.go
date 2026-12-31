@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/netmove"
@@ -244,6 +247,24 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 		}
 		return result, nil
 	}
+	if options.auto {
+		state := netmove.LoadState(wd)
+		if state.See(report.CurrentAddress, report.Verdict == netmove.VerdictMoved, now) {
+			if err := netmove.SaveState(wd, state); err != nil {
+				return result, err
+			}
+		}
+		if report.Verdict == netmove.VerdictMoved {
+			result.Moved = true
+			result.Skipped = state.Unsettled(now)
+			if result.Skipped == "" && !homeCoreRuns(ctx, wd) {
+				result.Skipped = "the core of this home does not run"
+			}
+			if result.Skipped != "" {
+				return result, nil
+			}
+		}
+	}
 	if report.Verdict != netmove.VerdictMoved {
 		if !options.auto {
 			printSuccess("Network unchanged (%s): nothing to re-bind.", orDash(report.CurrentAddress))
@@ -268,7 +289,7 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 			state.LastError = retErr.Error()
 		}
 		if retErr == nil && result.Applied {
-			state.ApplyPending = false
+			state.ApplyPending, state.LastApplied = false, &now
 		}
 		_ = netmove.SaveState(wd, state)
 	}()
@@ -315,6 +336,31 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 		printInfo("LAN clients must resolve this server's names at %s. Point the router's DNS (or each client's DNS) at %s.", report.CurrentAddress, report.CurrentAddress)
 	}
 	return result, nil
+}
+
+// homeCoreRuns reads from Docker whether containers of this stack's core run
+// now. The unattended run must not start a home that somebody stopped, and it
+// waits while Docker does not answer. A question never wakes a stopped Docker.
+func homeCoreRuns(ctx context.Context, wd string) bool {
+	run := netmove.DefaultSys().Run
+	if docker.EngineMayBeAsked(func(unit string) (string, error) {
+		output, err := run(ctx, "systemctl", "show", "--property=ActiveState", unit)
+		return string(output), err
+	}) != nil {
+		return false
+	}
+	output, err := run(ctx, "docker", "ps", "--filter", "status=running", "--format",
+		`{{.Label "com.docker.compose.project"}}`+"\t"+`{{.Label "com.docker.compose.project.working_dir"}}`)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(output)) {
+		project, folder, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if slices.Contains(docker.CanonicalComposeProjects, project) && strings.HasPrefix(folder, filepath.Join(wd, ".stackkit")+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 func firstNonEmpty(values ...string) string {

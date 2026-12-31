@@ -2,11 +2,13 @@ package hostdrive
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"filippo.io/age"
@@ -55,6 +57,9 @@ identity="--override-hostname=kombify --override-username=`+offsiteRecordUser+`"
 
 // Homes lists what the store holds, the newest copy first.
 func (s OffsiteStore) Homes(ctx context.Context, image string) ([]StoredHome, error) {
+	if err := s.Export.Authorize(ctx, time.Now()); err != nil {
+		return nil, err
+	}
 	snapshots, err := s.reader(s.Prefix, image, io.Discard).list(ctx)
 	if err != nil {
 		return nil, err
@@ -73,12 +78,18 @@ func (s OffsiteStore) Homes(ctx context.Context, image string) ([]StoredHome, er
 // Record reads the settings and keys that belong to the copy. The caller
 // clears them.
 func (s OffsiteStore) Record(ctx context.Context, home StoredHome, image string) ([]byte, error) {
+	if err := s.Export.Authorize(ctx, time.Now()); err != nil {
+		return nil, err
+	}
 	return readHomeRecord(ctx, s.reader(s.Prefix, image, io.Discard), home)
 }
 
 // Photos returns the newest copy of every photo library, by Docker volume. A
 // store without photos returns none.
 func (s OffsiteStore) Photos(ctx context.Context, _ StoredHome, image string) (map[string]StoredFolder, error) {
+	if err := s.Export.Authorize(ctx, time.Now()); err != nil {
+		return nil, err
+	}
 	snapshots, err := s.reader(s.Prefix+offsitePhotosPrefix, image, io.Discard).list(ctx)
 	if err != nil {
 		if strings.Contains(err.Error(), offsiteEmptyPlace) {
@@ -91,6 +102,9 @@ func (s OffsiteStore) Photos(ctx context.Context, _ StoredHome, image string) (m
 
 // RestoreFolder writes one folder of a copy into target.
 func (s OffsiteStore) RestoreFolder(ctx context.Context, folder StoredFolder, target, image string, log io.Writer) error {
+	if err := s.Export.Authorize(ctx, time.Now()); err != nil {
+		return err
+	}
 	prefix := s.Prefix
 	if strings.HasPrefix(folder.Source, librarySourcePrefix) {
 		prefix += offsitePhotosPrefix
@@ -118,4 +132,67 @@ func presentBytes(folder string) int64 {
 // recovery key (SealKey) and stored next to its copies.
 func OpenSealedKey(sealed []byte, recovery age.Identity) ([]byte, error) {
 	return openKey(sealed, recovery)
+}
+
+// OffsiteExport describes a single authenticated read session. The delivery
+// channel binds this to the store and key before releasing any read credential.
+// An expired write grant or unavailable meter must not strand retained copies.
+type OffsiteExport struct {
+	State           string
+	EndedAt         time.Time
+	KeyRef          string
+	OwnerInitiated  bool
+	Operator        bool
+	ManagedHardware bool
+	OperatorOptIn   bool
+	// Opening a formerly operator-readable copy after a custody change
+	// requires the owner. Never apply a later opt-in to a prior key.
+	CurrentKeyRef string
+	NotifyOpening func(context.Context, string) error
+	notice        sync.Once
+	noticeErr     error
+}
+
+var (
+	ErrOffsiteReadOnly     = errors.New("an export cannot change off-site copies")
+	ErrOffsiteExportDenied = errors.New("off-site export is unavailable for this plan window or key")
+)
+
+// Deadline is exclusive, including at the exact end of the thirtieth day.
+func (a *OffsiteExport) Deadline() time.Time {
+	if a.EndedAt.IsZero() {
+		return time.Time{}
+	}
+	return a.EndedAt.UTC().Add(30 * 24 * time.Hour)
+}
+
+func (a *OffsiteExport) Authorize(ctx context.Context, now time.Time) error {
+	if a == nil {
+		return nil // direct owner store
+	}
+	if !a.OwnerInitiated || a.KeyRef == "" || now.IsZero() {
+		return ErrOffsiteExportDenied
+	}
+	switch a.State {
+	case "included", "paused":
+		if !a.EndedAt.IsZero() {
+			return ErrOffsiteExportDenied
+		}
+	case "none":
+		if a.EndedAt.IsZero() || now.Before(a.EndedAt) || !now.Before(a.Deadline()) {
+			return ErrOffsiteExportDenied
+		}
+	default:
+		return ErrOffsiteExportDenied
+	}
+	if a.Operator {
+		if !a.ManagedHardware || !a.OperatorOptIn || a.CurrentKeyRef != a.KeyRef || a.NotifyOpening == nil {
+			return ErrOffsiteExportDenied
+		}
+		a.notice.Do(func() { a.noticeErr = a.NotifyOpening(ctx, a.KeyRef) })
+		if a.noticeErr != nil {
+			return ErrOffsiteExportDenied
+		}
+	}
+	return nil
 }

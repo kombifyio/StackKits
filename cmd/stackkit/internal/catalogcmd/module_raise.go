@@ -63,9 +63,13 @@ func init() {
 	moduleCmd.AddCommand(moduleRaiseCmd)
 }
 
-// ownImages are built from this repository or by kombify. A StackKits release
-// moves them, no upstream registry does.
+// ownImages are built by kombify. A StackKits release moves them, no upstream
+// registry does. The Wiki image follows its receipt (scripts/release/adopt-wiki.mjs).
 var ownImages = []string{"ghcr.io/kombifyio/", "api.kombify.io/"}
+
+func ownImage(repository string) bool {
+	return slices.ContainsFunc(ownImages, func(prefix string) bool { return strings.HasPrefix(repository+"/", prefix) })
+}
 
 // heldImages stay on their line for a reason a version number cannot show.
 var heldImages = map[string]string{
@@ -77,8 +81,6 @@ var heldImages = map[string]string{
 var minorIsMajor = map[string]bool{
 	"docker.io/library/mariadb": true, "docker.io/library/mysql": true, "docker.io/library/mongo": true,
 	"docker.io/library/python": true, "docker.io/valkey/valkey": true,
-	// StackKits checks the exact set of its settings (internal/pocketid).
-	"ghcr.io/pocket-id/pocket-id": true,
 }
 
 // assumedStarts names the entrypoint and command StackKits replays itself
@@ -263,6 +265,10 @@ func replayedImages(path string, groups [][]*pinnedImage) ([][]raiseResult, erro
 		skipped := slices.ContainsFunc(group, func(pin *pinnedImage) bool { return slices.Contains(moduleRaiseSkip, pin.repository) })
 		for _, pin := range group {
 			result, ok := decided[pin.repository+":"+pin.tag+"@"+pin.digest]
+			if !ok && ownImage(pin.repository) {
+				// The driver may have adopted a build of ours after the report was read.
+				result, ok = raiseResult{Image: pin.repository, From: pin.tag, Digest: pin.digest, Status: "held", Reason: "a StackKits release moves it"}, true
+			}
 			if !ok {
 				return nil, fmt.Errorf("--replay does not name %s:%s", pin.repository, pin.tag)
 			}
@@ -443,7 +449,7 @@ func (o *releaseObserver) newestImages(ctx context.Context, group []*pinnedImage
 		if slices.Contains(moduleRaiseSkip, pin.repository) {
 			hold = skippedReason
 		}
-		own := slices.ContainsFunc(ownImages, func(prefix string) bool { return strings.HasPrefix(pin.repository+"/", prefix) })
+		own := ownImage(pin.repository)
 		if own {
 			hold = "a StackKits release moves it"
 		}

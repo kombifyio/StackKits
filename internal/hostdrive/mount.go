@@ -45,50 +45,14 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 	return text, nil
 }
 
-// Prepare puts one new filesystem on a blank disk and returns the drive as it
-// is afterwards. A drive with any filesystem, partition table or other known
-// signature is refused: this package never replaces data. lsblk may answer from
-// a stale udev database, so the disk itself is probed again right before.
+// Prepare is PrepareBlank for the drive as it was listed: what the listing
+// showed is what the owner confirmed. Progress of the read goes to the error
+// output, so the result on the standard output stays what it was.
 func Prepare(ctx context.Context, drive Drive, forMedia bool) (Drive, error) {
 	if drive.State != StateBlank || !safeDevicePath.MatchString(drive.Path) {
 		return Drive{}, fmt.Errorf("%s is not an empty drive, so it is not formatted", drive.Name)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	// A device name is given to the next disk that is plugged in, so the kernel
-	// is asked which disk this is before and after the checks.
-	checked, err := identifyDisk(drive.Path)
-	if err != nil || checked.size != drive.SizeBytes {
-		return Drive{}, fmt.Errorf("%s changed since it was listed, so it is not formatted", drive.Name)
-	}
-	if err := probeEmpty(ctx, drive); err != nil {
-		return Drive{}, err
-	}
-	if empty, err := holdsOnlyZeros(drive.Path, checked.size); err != nil || !empty {
-		return Drive{}, fmt.Errorf("%s %s", drive.Name, reasonNotEmpty)
-	}
-	if err := probeEmpty(ctx, drive); err != nil {
-		return Drive{}, err
-	}
-	if now, err := identifyDisk(drive.Path); err != nil || now != checked {
-		return Drive{}, fmt.Errorf("%s was replaced while it was checked, so it is not formatted", drive.Name)
-	}
-	label := backupLabel
-	if forMedia {
-		label = mediaLabel
-	}
-	if _, err := run(ctx, "mkfs.ext4", "-q", "-m", "0", "-L", label, drive.Path); err != nil {
-		return Drive{}, fmt.Errorf("prepare %s: %w", drive.Name, err)
-	}
-	// The next step finds the drive through udev, which learns of the new
-	// filesystem a moment later.
-	_, _ = run(ctx, "udevadm", "settle", "--timeout=10")
-	uuid, err := run(ctx, "blkid", "--probe", "-s", "UUID", "-o", "value", drive.Path)
-	if err != nil || !safeUUID.MatchString(uuid) {
-		return Drive{}, fmt.Errorf("%s was formatted but its identifier could not be read; unplug it, plug it in again and repeat", drive.Name)
-	}
-	drive.ID, drive.UUID, drive.FSType, drive.Label, drive.State, drive.Reason = uuid, uuid, "ext4", label, StateReady, ""
-	return drive, nil
+	return PrepareBlank(ctx, drive.Confirmation(), PrepareOptions{ForMedia: forMedia, Progress: reportTo(os.Stderr, drive.Name)})
 }
 
 // probeEmpty asks the disk itself for a filesystem, partition table or other
@@ -350,36 +314,51 @@ func ownershipOptions(fsType, umask string) string {
 
 // MountForMedia keeps the drive mounted across reboots and returns the folder
 // applications read media from. Existing files are left as they are. A missing
-// drive never stops the server from booting (nofail).
+// drive never stops the server from booting (nofail). A drive that is kept as
+// a read-only library stays one until it is released.
 func MountForMedia(ctx context.Context, drive Drive) (string, error) {
-	if drive.State != StateReady && !drive.NotClosed() {
+	return mountForMedia(ctx, drive, false)
+}
+
+// MountLibraryReadOnly keeps a drive with an existing library, such as films,
+// mounted so that nothing on this server can change it: the filesystem itself
+// is mounted read-only, no repair runs on it and no helper makes it writable.
+// A write-protected drive is as good as any other.
+func MountLibraryReadOnly(ctx context.Context, drive Drive) (string, error) {
+	return mountForMedia(ctx, drive, true)
+}
+
+func mountForMedia(ctx context.Context, drive Drive, readOnly bool) (string, error) {
+	table, err := os.ReadFile(fstabPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	readOnly = readOnly || keptReadOnly(string(table), drive.UUID)
+	if drive.State != StateReady && !drive.NotClosed() && !(readOnly && drive.readable) {
 		return "", fmt.Errorf("%s cannot be used: %s", drive.Name, drive.Reason)
 	}
 	if !safeUUID.MatchString(drive.UUID) || !safeDevicePath.MatchString(drive.Path) {
 		return "", fmt.Errorf("%s has no usable identifier", drive.Name)
 	}
 	// Installs a missing driver and refuses a volume Windows left open before
-	// anything is set up; a drive that is mounted already is left alone.
+	// anything is set up; a drive that is mounted already is left alone. A
+	// library that is only read is opened for reading, so nothing repairs it.
 	if drive.MountPoint == "" && (drive.FSType == "ntfs" || drive.FSType == "exfat" || drive.FSType == "vfat") {
-		if err := WithMounted(ctx, drive, false, func(string) error { return nil }); err != nil {
+		if err := WithMounted(ctx, drive, readOnly, func(string) error { return nil }); err != nil {
 			return "", err
 		}
 	}
-	table, err := os.ReadFile(fstabPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
 	if entry := fstabMountPoint(string(table), drive.UUID); entry != "" {
 		if entry == path.Join(mediaMountRoot, strings.ToLower(drive.UUID)) {
-			if err := keepMediaEntry(ctx, drive, entry, table); err != nil {
+			if err := keepMediaEntry(ctx, drive, entry, table, readOnly); err != nil {
 				return "", err
 			}
 		}
 		if drive.MountPoint != "" {
-			if err := finishMount(ctx, drive, drive.MountPoint); err != nil {
+			if err := finishMount(ctx, drive, drive.MountPoint, readOnly); err != nil {
 				return "", err
 			}
-			if !drive.NotClosed() {
+			if !drive.NotClosed() || readOnly {
 				return drive.MountPoint, nil
 			}
 			// A running container keeps the drive as it was: read-only.
@@ -388,7 +367,7 @@ func MountForMedia(ctx context.Context, drive Drive) (string, error) {
 		if err := mountEntry(ctx, entry); err != nil {
 			return "", fmt.Errorf("open %s: %w", drive.Name, err)
 		}
-		if err := finishMount(ctx, drive, entry); err != nil {
+		if err := finishMount(ctx, drive, entry, readOnly); err != nil {
 			return "", err
 		}
 		return entry, restartReaders(ctx, entry)
@@ -400,12 +379,18 @@ func MountForMedia(ctx context.Context, drive Drive) (string, error) {
 	if err := os.MkdirAll(point, 0o755); err != nil { // #nosec G301 -- media applications read through this folder.
 		return "", err
 	}
+	// Nothing may land in the folder below the drive: without the drive it is
+	// closed to everyone and cannot be written, so a write fails instead of
+	// filling the disk of the server.
+	if _, mounted := mountAt(point); !mounted {
+		_ = os.Chmod(point, 0) // #nosec G302 -- deliberately closed; the mounted drive brings its own mode.
+	}
 	_, _ = run(ctx, "chattr", "+i", point) // as the helper does after each mount
-	err = keepMediaEntry(ctx, drive, point, table)
+	err = keepMediaEntry(ctx, drive, point, table, readOnly)
 	if err == nil {
 		if err = mountEntry(ctx, point); err != nil {
 			err = fmt.Errorf("open %s: %w", drive.Name, err)
-		} else if err = finishMount(ctx, drive, point); err == nil {
+		} else if err = finishMount(ctx, drive, point, readOnly); err == nil {
 			return point, nil
 		}
 	}

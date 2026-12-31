@@ -1905,6 +1905,7 @@
         "stackkit backup ensure",
         "stackkit backup init",
         "stackkit backup photos",
+        "stackkit backup recovery-key",
         "stackkit backup relocate-abort",
         "stackkit backup relocate-candidate",
         "stackkit backup relocate-finish",
@@ -2238,6 +2239,64 @@
           "description": "Emit stackkit.command-result/v1 JSON",
           "required": false,
           "inheritedFrom": "stackkit backup photos"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup recovery-key",
+      "name": "recovery-key",
+      "parent": "stackkit backup",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup recovery-key [flags]",
+      "short": "Check the owner's recovery key against the backup",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit backup recovery-key verify"
+      ]
+    },
+    {
+      "path": "stackkit backup recovery-key verify",
+      "name": "verify",
+      "parent": "stackkit backup recovery-key",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup recovery-key verify [flags]",
+      "short": "Prove that the separately saved recovery key opens the backup copies",
+      "description": "Read the recovery key you saved outside this server and prove that it opens\nthe backup copies. Until then 'stackkit backup status' does not call any data\nprotected against the loss of this server.\n\nType or paste the key, or name a file on another disk with --key-file. A file\non this server's own disk, inside the backup or on the drive with the backup\ncopies is refused: it would be lost or found together with them. The key is\nonly used in memory; it is never stored, logged or sent anywhere. A wrong key\nchanges nothing, and backups keep running.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup recovery-key verify --owner-approve",
+          "description": "Enter the saved key"
+        },
+        {
+          "command": "stackkit backup recovery-key verify --key-file /media/keys/kombify-recovery.txt --owner-approve",
+          "description": "Read it from a separate stick"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Print a JSON result",
+          "required": false
+        },
+        {
+          "name": "key-file",
+          "type": "string",
+          "description": "Read the key from this file on another disk instead of asking for it",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Authorize checking the recovery key",
+          "required": false
         }
       ],
       "subcommands": []
@@ -8778,7 +8837,7 @@
       "group": "reference",
       "usage": "stackkit host security [flags]",
       "short": "Verify and repair the host security baseline with versioned evidence",
-      "description": "Observe this node against the StackKits host security baseline, and restore what\ndrifted without cutting the management path.\n\n'verify' never changes the host. It produces stackkit.host-security-evidence/v1\nfor the firewall, sshd, brute-force protection, automatic and pending security\nupdates, reboot state, kernel parameters, exposed listeners and certificate\nexpiry, and for the SSH CA trust and host certificate delivered to this node\n('host ssh apply') once they are recorded. Every control is compliant, drifted, unknown or an owner-approved\nexception, and the evidence expires: a stale observation is unknown, and an\nunknown control never counts as compliant.\n\nIt works on its own (Standard Mode, no account) and through the pinned CLI when\nHomelab manages the deployment (--mode advanced).",
+      "description": "Observe this node against the StackKits host security baseline, and restore what\ndrifted without cutting the management path.\n\n'verify' changes nothing but this: it creates the empty runtime folder of sshd\n(/run/sshd) if it is missing. It produces stackkit.host-security-evidence/v1\nfor the firewall, sshd, brute-force protection, automatic and pending security\nupdates, reboot state, kernel parameters, exposed listeners and certificate\nexpiry, and for the SSH CA trust and host certificate delivered to this node\n('host ssh apply') once they are recorded. Every control is compliant, drifted, unknown or an owner-approved\nexception, and the evidence expires: a stale observation is unknown, and an\nunknown control never counts as compliant.\n\nIt works on its own (Standard Mode, no account) and through the pinned CLI when\nHomelab manages the deployment (--mode advanced).",
       "runnable": false,
       "examples": [],
       "flags": [],
@@ -8862,7 +8921,7 @@
       "group": "reference",
       "usage": "stackkit host security repair [flags]",
       "short": "Restore drifted baseline controls without cutting the management path",
-      "description": "Plan, or with --apply carry out, the restoration of drifted controls.\n\nWithout --apply nothing is changed: the command measures the host and prints\nwhat each repair would do. With --apply only the named (--control) or drifted\ncontrols are touched, and every change is checked first:\n\n  - the firewall always keeps admitting the ssh sessions in use and every\n    --management-source on every sshd port, and a policy that would not is\n    refused before it is loaded;\n  - password logins, root's included, are disabled only after the account in\n    use signed in to this server with its own SSH key in the last two hours and\n    that key still works; until then they stay on, the step is refused with\n    reason no_authorized_key and the rest of the baseline is still repaired. The previous sshd and\n    firewall configuration is restored if the new one does not validate or does\n    not take effect;\n  - fail2ban never bans the management path.\n\nA control that cannot be observed, or that the owner approved an exception for,\nis not touched. A Cloud site's firewall and root login are restored by 'stackkit\napply'. Each step records the control before and after, and a repeated repair\nof a compliant control changes nothing.",
+      "description": "Plan, or with --apply carry out, the restoration of drifted controls.\n\nWithout --apply nothing is changed, except that the empty runtime folder of sshd\n(/run/sshd) is created if it is missing: the command measures the host and prints\nwhat each repair would do. With --apply only the named (--control) or drifted\ncontrols are touched, and every change is checked first:\n\n  - the firewall always keeps admitting the ssh sessions in use and every\n    --management-source on every sshd port, and a policy that would not is\n    refused before it is loaded;\n  - password logins, root's included, are disabled only after the account in\n    use signed in to this server with its own SSH key in the last two hours and\n    that key still works; until then they stay on, the step is refused with\n    reason no_authorized_key and the rest of the baseline is still repaired. The previous sshd and\n    firewall configuration is restored if the new one does not validate or does\n    not take effect;\n  - fail2ban never bans the management path.\n\nA control that cannot be observed, or that the owner approved an exception for,\nis not touched. A Cloud site's firewall and root login are restored by 'stackkit\napply'. Each step records the control before and after, and a repeated repair\nof a compliant control changes nothing.",
       "runnable": true,
       "examples": [
         {
@@ -9007,7 +9066,7 @@
       "group": "reference",
       "usage": "stackkit host security verify [flags]",
       "short": "Observe the host security baseline and write versioned evidence",
-      "description": "Observe every baseline control on this node and produce\nstackkit.host-security-evidence/v1. Nothing on the host is changed.\n\nMost controls need root to be observed; one that cannot be observed is reported\nunknown with the reason, not as a failure. The evidence is written to\n.stackkit/host-security-evidence.json in the workspace unless --no-record is\ngiven, and it expires after --freshness.",
+      "description": "Observe every baseline control on this node and produce\nstackkit.host-security-evidence/v1. Nothing on the host is changed, except that\nthe empty runtime folder of sshd (/run/sshd) is created if it is missing.\n\nMost controls need root to be observed; one that cannot be observed is reported\nunknown with the reason, not as a failure. The evidence is written to\n.stackkit/host-security-evidence.json in the workspace unless --no-record is\ngiven, and it expires after --freshness.",
       "runnable": true,
       "examples": [
         {

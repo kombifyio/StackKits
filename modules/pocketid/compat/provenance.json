@@ -2,13 +2,13 @@
   "schema": "pocketid-membership-cas-source-v1",
   "contract": "pocketid-membership-cas-v1",
   "upstreamRepository": "https://github.com/pocket-id/pocket-id",
-  "upstreamTag": "v3.5.0",
-  "upstreamCommit": "0721bf9a2b3787dad819a307f466d6dd4bc1b00f",
-  "archiveURL": "https://codeload.github.com/pocket-id/pocket-id/tar.gz/0721bf9a2b3787dad819a307f466d6dd4bc1b00f",
-  "archiveSHA256": "c46a37bfa530f876909b3b6f92c069bbd8a66872299061d429c60297b44258b3",
+  "upstreamTag": "v3.6.0",
+  "upstreamCommit": "aae038b0e39bfe2f3f33d3379e999b20afb64bdd",
+  "archiveURL": "https://codeload.github.com/pocket-id/pocket-id/tar.gz/aae038b0e39bfe2f3f33d3379e999b20afb64bdd",
+  "archiveSHA256": "dfcbc48e4f2387254db582de1b355027e8347db7572a0ba48daf48467d3ba41c",
   "license": "BSD-2-Clause",
   "licenseSHA256": "c4822dc23fddabd9aef6cd1b1e5dfe307cbc36dc0f1d662e82d58ebc886d9d0f",
-  "patchSHA256": "0d35974aad8b71c9f6e99f8218a453b008da440273e36742ad0cc4445f9a0e17",
+  "patchSHA256": "6c07cfce9efb9a977ee2dee11ee21d5e0a61536dfecedb3e1bfc488fed91875c",
   "files": [
     {
       "path": "backend/internal/apperror/error.go",
@@ -17,8 +17,8 @@
     },
     {
       "path": "backend/internal/ldapsync/service.go",
-      "beforeSHA256": "5d180a2a848f8a47687fbe120167f22a5a4274067ee53cd8c3a8110efa5b7df1",
-      "afterSHA256": "fa84f88ec81cf62dc7e27c2ca3a71fc9b0fac84270fdff717bb7bffec52dee65"
+      "beforeSHA256": "c5e8fa44b3359ede3fc052545ba64d9a51598f13044c13f2fa30552abbf1d238",
+      "afterSHA256": "edaafca494f51c401ab1e23d889e2899bec361dc5bc75b62307b8425cb8e6bfb"
     },
     {
       "path": "backend/internal/membership/fence.go",
@@ -57,8 +57,8 @@
     },
     {
       "path": "backend/internal/users/handler.go",
-      "beforeSHA256": "eeae279083c59ec13855be114c0f7793374af4b7b2ff00a116eb3b92285cb901",
-      "afterSHA256": "dfa87b1c09463e9585e2f3fda7491f3c11ea010ca410660fad3446b5734be284"
+      "beforeSHA256": "e3a92781921e0e76675c60fd0da20fd6be316f2bbce4b790c6e2403f65d1db3e",
+      "afterSHA256": "d87f03f38e7c12321b42f57c42b964cc534bf013443c66a5f4c74c2bd6b60a30"
     },
     {
       "path": "backend/internal/users/membership_protocol_test.go",
@@ -77,13 +77,13 @@
     },
     {
       "path": "backend/internal/users/service.go",
-      "beforeSHA256": "5cab3271dc6543bb0aaf75be519e64707e6b35c7fb7e75354c4dea6a44c6b63f",
-      "afterSHA256": "3596a3ccbd46e8aef0418a50650bbf3de8e42fffa885dc9850212fa5eafc628e"
+      "beforeSHA256": "8ac88a2705bc71bda785691c64fe5dc6dcc74a36c2fbaa24368010d012f7a653",
+      "afterSHA256": "8016495f124f3b7be3d281b558d7c2a585b5fa8791637f9f123d103bf2354e58"
     },
     {
       "path": "backend/internal/usersignup/service.go",
-      "beforeSHA256": "d66f2ee7ef13ae2abd772d430532dc8fe7d3cb691e8e2de7d65db82199747be9",
-      "afterSHA256": "0c80eaa4e2c6906c2ac8cbbd29bff69591351c15e46c97a7cc9550c2db729c31"
+      "beforeSHA256": "74ddf3b80a32655ea069365469e3310b1389ca63281c0f5a1747e3824ec72500",
+      "afterSHA256": "91995d98abcf875eb98fd520bb182b2953e817727d220d123f8439ea74139422"
     },
     {
       "path": "backend/resources/migrations/postgres/20261210090000_membership_cas.up.sql",
@@ -107,8 +107,8 @@
     },
     {
       "path": "frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte",
-      "beforeSHA256": "8c84d0e48847dbe663aab29b2118f9edb4c3891d137447a1389de162ef70f28d",
-      "afterSHA256": "df0c59e8a6d02f52dc8b0c2938aa24084028fb421e277d9390bd4049e7486c3a"
+      "beforeSHA256": "16b20d5eebd6f265794b79392e8369b04fd5ae9160729531af29ec74adde8b86",
+      "afterSHA256": "d3a4f7acd05d2d7f111f60ddf3b9ba7856cfa8cbd3d6badefbb3a77d17522b56"
     },
     {
       "path": "frontend/src/routes/settings/admin/user-groups/[id]/+page.ts",
@@ -117,13 +117,13 @@
     },
     {
       "path": "frontend/src/routes/settings/admin/users/+page.svelte",
-      "beforeSHA256": "4d7da33c96e9c72b04aab95c9ae19e06793c1e3d2646d32ca3506157e0d601cc",
-      "afterSHA256": "2851e8cf9c9dafe0192929c6e70274f329fe5426866bcd0f1c9155e984a3ec5a"
+      "beforeSHA256": "e8bbcaecceb20451f92634a9145980660846dc523a276f0360eccd4298c0cccb",
+      "afterSHA256": "93f01b36218d61750061aad30d9548c35adb655081c2805ba2d429b7b501383a"
     },
     {
       "path": "frontend/src/routes/settings/admin/users/[id]/+page.svelte",
-      "beforeSHA256": "a7a90a0dc36d09b3882d58917f5bad3ad9d62c20c7cedc486c1308f8fec58d6e",
-      "afterSHA256": "d8d93796d80b8721be8b392da78ae5b2d93143dd5c0a8f8cf274935f2476bf99"
+      "beforeSHA256": "98595c370c56a01dc07e47ad9ed3e426ea7a24559f3f76aaaf7d75a2c61e4462",
+      "afterSHA256": "423ec963d3feba4cc8cdfd183aaff00e9c6f53b949edb281ff34abd3cd5606ac"
     },
     {
       "path": "frontend/src/routes/settings/admin/users/[id]/+page.ts",
@@ -137,10 +137,10 @@
     }
   ],
   "buildInputs": {
-    "backend/go.mod": "33aa358143e325a443e0be73abd4ccdade70979a4a80a97e57df8d27a344790f",
-    "backend/go.sum": "b1c9c197da585e89c6d13dde1206efcf0b5886b27e2963f05ef00bf17837bb41",
-    "pnpm-lock.yaml": "ee12840de6c08358131776946fea2c40e4ab152296d92d9bb99104ce928ff21a",
-    "pnpm-workspace.yaml": "91acfeb18ef1fe973fa63e64827c6c919c2c19499005dad75271cdc943a71a07",
+    "backend/go.mod": "88392123b74184beb61ffc3e78e60e7753f25f645e853c902024fc07828f46e5",
+    "backend/go.sum": "d2d1e6e43d454a377f21f8b4a4cc9447f1fa490fe0dd219ce02ae50fc5ae321b",
+    "pnpm-lock.yaml": "8cd5f21b755f4ea1be44aaa09f8af70a2f2598272ff0469b9aa94c2722b2351b",
+    "pnpm-workspace.yaml": "da137d3e48a54ec76dde46c1ee16f66fe41e5fcc09d870fb689a504be18ac7de",
     ".node-version": "5f9c4ab08cac7457e9111a30e4664920607ea2c115a1433d7be98e97e64244ca",
     "docker/Dockerfile": "6e4a94dfa7393664723a3a0090e7b575877467ce6df26b4553f2abc9fccc0623"
   },

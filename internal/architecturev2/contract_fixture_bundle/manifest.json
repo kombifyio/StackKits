@@ -39,7 +39,7 @@
     "foundation/architecture_v2_profiles.cue": "sha256:1b80546a4156f4aeba80f8149f5847fbd2315f2269ed8128fe3cb8b36e7128f3",
     "foundation/architecture_v2_smart_home.cue": "sha256:f47bddf8721d1ca8934e800e9e249314f1557712dff8d29dc311e4de84e1d0ce",
     "foundation/architecture_v2_storage.cue": "sha256:16991ed128af7038c62ca2e77d4c3dce1f9e429f6c8bf29413a1e13b531bfcd2",
-    "foundation/architecture_v2_wiki.cue": "sha256:55011fbec0b842cf439a2999e22897bd3753f311e2ca3cc15bbd95513bad67d3",
+    "foundation/architecture_v2_wiki.cue": "sha256:157732f07ab8cc2897b92f6ce91976f3c94886c527ca0cca615b740ea3fa6c1f",
     "foundation/architecture_v2_workbench_host.cue": "sha256:bae9efecf0eb301167c42766d5147cec1f1f8a7379a8fb53d2e48cbdc9b83055",
     "foundation/placement.cue": "sha256:dc8b4e7feb05168bb9e6270a98ee1f8c48fcf8040d01627ca9cee8440d341048",
     "foundation/platform_catalog.cue": "sha256:63e69de03077033e37ad16ad323b36ed288ac4bef8f43749d5d5077b8a3477ee",

@@ -141,7 +141,9 @@ if(mode==='build'){
     saveCreation();
     command('docker',['buildx','build','--builder',builder,'--platform',platform,'--provenance=mode=max','--sbom=true',
       '--build-arg','FRONTEND_IMAGE='+bases.frontend.reference,'--build-arg','GO_IMAGE='+bases.go.reference,
-      '--build-arg','RUNTIME_IMAGE='+bases.runtime.reference,'--build-arg','SOURCE_SHA='+source,'--build-arg','BUILD_TAGS=',
+      '--build-arg','RUNTIME_IMAGE='+bases.runtime.reference,'--build-arg','SOURCE_SHA='+source,
+      '--build-arg','DERIVATIVE_VERSION='+recipe.derivative_version,'--build-arg','UPSTREAM_COMMIT='+recipe.upstream_commit,'--build-arg','PATCH_SHA256='+recipe.patch_sha256,
+      '--build-arg','BUILD_TAGS=',
       '--metadata-file',path.join(out,'build-metadata.json'),'--output','type=oci,dest='+path.join(out,'image.oci.tar'),checkout],
       {timeout:20*60*1000,maxBuffer:16*1024*1024,stdio:'inherit'});
   }catch(error){buildFailure=error;throw error;}finally{if(createAttempted){try{await cleanupNativeBuilder(builder,creation);}catch(cleanupFailure){if(buildFailure)throw new AggregateError([buildFailure,cleanupFailure],'pocketid_native_build_and_cleanup_failed');throw cleanupFailure;}}}

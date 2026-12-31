@@ -13,6 +13,8 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/hostdrive"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
 const (
@@ -89,6 +91,8 @@ type CloudOffsiteBackupObservation struct {
 	BackupObservationDigest string `json:"backupObservationDigest,omitempty"`
 	RestoreReadbackRef      string `json:"restoreReadbackRef,omitempty"`
 	RestoreReadbackDigest   string `json:"restoreReadbackDigest,omitempty"`
+
+	Usage *hostdrive.OffsiteUsage `json:"usage,omitempty"`
 }
 
 type CloudOffsiteBackupEvidence struct {
@@ -398,3 +402,66 @@ func opaqueEvidenceRef(value, kind string) bool {
 }
 
 var _ runtimeexecutor.Executor = (*CloudOffsiteBackupExecutor)(nil)
+
+type includedOffsiteKey struct{}
+
+// WithIncludedOffsite binds the authenticated dispatch to its quota authority.
+// The absence of this dispatch leaves existing target bindings alone. In
+// particular never infer an entitlement or replace an own target by name.
+func WithIncludedOffsite(ctx context.Context, included hostdrive.IncludedOffsite) context.Context {
+	return context.WithValue(ctx, includedOffsiteKey{}, included)
+}
+
+func IncludedOffsite(ctx context.Context) (hostdrive.IncludedOffsite, bool) {
+	m, ok := ctx.Value(includedOffsiteKey{}).(hostdrive.IncludedOffsite)
+	return m, ok
+}
+
+// CheckCloudOffsite resolves the actual grant before the engine can create
+// even its first repository object. Neither the local schedule nor its
+// retention policy is changed to match a different Cloud grant.
+func CheckCloudOffsite(ctx context.Context, target hostdrive.OffsiteTarget, policy localbackuppolicy.Policy) (*hostdrive.OffsiteUsage, error) {
+	m, ok := IncludedOffsite(ctx)
+	if !ok {
+		return nil, nil
+	}
+	terms, usage, err := m.Check(ctx, target)
+	if err != nil {
+		return usage, err
+	}
+	sources, err := policy.SnapshotSources()
+	if err != nil || len(sources) == 0 {
+		// Whole-root policies cannot prove the scope of a managed upload.
+		return usage, hostdrive.ErrOffsiteUnverified
+	}
+	for _, source := range sources {
+		if !IncludedSource(policy, source, terms.Photos) {
+			return usage, hostdrive.ErrOffsiteUnverified
+		}
+		keep, err := policy.RetentionForDataClass(source.DataClass)
+		if err != nil || keep == nil || keep.KeepDaily != terms.Daily || keep.KeepWeekly != terms.Weekly ||
+			keep.KeepMonthly != terms.Monthly || keep.KeepYearly != terms.Yearly {
+			return usage, hostdrive.ErrOffsiteUnverified
+		}
+	}
+	return usage, nil
+}
+
+// IncludedSource accepts only classified sources within the resolved grant.
+func IncludedSource(policy localbackuppolicy.Policy, source localbackuppolicy.SnapshotSource, photos bool) bool {
+	for _, volume := range policy.Source.ApplicationVolumes {
+		if volume.VolumeName == source.VolumeName && (volume.Target == "/media" || strings.HasPrefix(volume.Target, "/media/")) {
+			return false
+		}
+	}
+	switch source.DataClass {
+	case "config", "secret-material", "platform-state", "database", "user-content", "documents", "serverless-config":
+		return true
+	case "photos":
+		return photos
+	default:
+		// A generic large-media volume (including Jellyfin) is not evidence
+		// that this is a personal photo/video library.
+		return false
+	}
+}

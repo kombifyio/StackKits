@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/hostdrive"
 )
 
 // MediaLibrarySourceError refuses an unavailable owner-mounted library without
@@ -28,6 +30,9 @@ func (e *MediaLibrarySourceError) ActionableError() actionableerror.Contract {
 	} else if e.reason == "media_root_not_directory" {
 		message = "The declared media library source is not a directory."
 		guidance = "Point storage.hostRoots.mediaRoot at an existing readable directory on the target host, then retry."
+	} else if strings.HasPrefix(e.reason, "media_drive_") {
+		message = "The attached drive that holds this folder is not connected, is another drive or cannot be checked."
+		guidance = "Connect the drive that was chosen for this data and run `stackkit drive list`, then retry. StackKits does not start the application on the disk of the server instead."
 	} else if e.reason == "media_root_unobservable" {
 		message = "The declared media library is not an absolute filesystem path on this execution host."
 		guidance = "Run workload Apply on the authorized target host with a directly accessible absolute mediaRoot path; the controller's filesystem is not media-path evidence."
@@ -41,7 +46,23 @@ func (e *MediaLibrarySourceError) ActionableError() actionableerror.Contract {
 func (o *osStandaloneComposeWorkloadOperations) requireMediaLibrarySource(ctx context.Context, bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
 	for _, component := range bundle.Components {
 		for _, volume := range component.Volumes {
-			if volume.HostPath == "" || !architecturev2renderer.GovernedMediaLibraryMount(bundle.ModuleRef, component.ID, volume.ID, volume.Target) {
+			if volume.HostPath == "" {
+				continue
+			}
+			// A folder below an attached drive is given to an application only
+			// while that drive is mounted there and is the one that was chosen.
+			// Without it the folder lies on the disk of the server: Docker would
+			// start the application on an empty folder and fill the wrong disk.
+			if o.mediaRootProbe == nil {
+				if err := (hostdrive.BindingHost{}).RequireMountedPath(o.workspaceRoot, volume.HostPath); err != nil {
+					var refusal *hostdrive.BindingError
+					if errors.As(err, &refusal) {
+						return &MediaLibrarySourceError{reason: "media_drive_" + strings.ReplaceAll(refusal.Check.Health, "-", "_")}
+					}
+					return &MediaLibrarySourceError{reason: "media_drive_unverifiable"}
+				}
+			}
+			if !architecturev2renderer.GovernedMediaLibraryMount(bundle.ModuleRef, component.ID, volume.ID, volume.Target) {
 				continue
 			}
 			if err := ctx.Err(); err != nil {

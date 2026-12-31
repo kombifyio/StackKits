@@ -490,15 +490,22 @@ func containsAllPaths(actual, required []string) bool {
 var composeReplaceLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*-[0-9]+$`)
 
 func validateDockerV2LabelsForProject(container *docker.ContainerInfo, v2ComposeProject string) error {
-	labels := container.Config.Labels
-	expected := 12
+	// The image brings its own OCI labels, which change with its version; the
+	// pinned digest vouches for them. Everything else is Compose's.
+	labels := make(map[string]string, len(container.Config.Labels))
+	for name, value := range container.Config.Labels {
+		if !strings.HasPrefix(name, "org.opencontainers.image.") {
+			labels[name] = value
+		}
+	}
+	expected := 10
 	if replaced, ok := labels["com.docker.compose.replace"]; ok {
 		// Compose marks a recreated container with the container it replaced
 		// (<service>-<number>); every other extra label stays refused.
 		if !composeReplaceLabel.MatchString(replaced) || !strings.HasPrefix(replaced, v2ComposeService+"-") {
 			return fmt.Errorf("container Compose labels differ from the governed runtime")
 		}
-		expected = 13
+		expected = 11
 	}
 	if len(labels) != expected ||
 		labels["com.docker.compose.container-number"] != "1" ||
@@ -509,9 +516,7 @@ func validateDockerV2LabelsForProject(container *docker.ContainerInfo, v2Compose
 		labels["com.docker.compose.project.config_files"] == "" ||
 		labels["com.docker.compose.project.working_dir"] == "" ||
 		labels["com.docker.compose.service"] != v2ComposeService ||
-		labels["com.docker.compose.version"] == "" ||
-		labels["org.opencontainers.image.ref.name"] != "ubuntu" ||
-		labels["org.opencontainers.image.version"] != "22.04" {
+		labels["com.docker.compose.version"] == "" {
 		return fmt.Errorf("container Compose labels differ from the governed runtime")
 	}
 	configHash, err := hex.DecodeString(labels["com.docker.compose.config-hash"])

@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "a4012ddf8436de6c69647d01a442c5ac1de8fe35",
-  "authority_bundle_sha256": "e771cf8d772dfc6d900ec74c7ce458c79f055d8430545d9b0de9ca6ec4bd60e7",
+  "source_sha": "5e4bc74b89c0dbf7b1120417409658c284ed7f3e",
+  "authority_bundle_sha256": "a00145455dd1f1f623778bb5051b6f5d46c93aadb06f3259e49ef44191f7c980",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -21358,5 +21358,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "1803aee0fc4fc20fa91ab1b9c90731c46a8f7dffa94d9c93691d246393082534"
+  "catalog_sha256": "b05cbe7a152062cc8d6fd31599f4c573a77fa2265d7a55db190ed241bd6b43b4"
 }

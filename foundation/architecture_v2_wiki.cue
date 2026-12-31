@@ -14,11 +14,11 @@ import (
 	receipt:   =~"^https://github.com/kombify/kombify-AI-Platform/actions/runs/[0-9]+$"
 }
 
-// The admitted artifact is the exact-main ai-knowledge-node Delivery image:
-// parent publication run 45242842246 built it, and the authenticated mirror
-// child run 45243200601 (delivery-knowledge-node-image.yml, artifact
-// 14853710294) read the same immutable digest back. GHCR stays private
-// upstream; the customer pull reference is the api.kombify.io OCI endpoint.
+// The admitted artifact is the exact-main ai-knowledge-node Delivery image. The
+// run named here built it, and the authenticated mirror read the same immutable
+// digest back. scripts/release/adopt-wiki.mjs moves all three values to the newest
+// verified receipt. GHCR stays private upstream; the customer pull reference is
+// the api.kombify.io OCI endpoint.
 _architectureV2WikiPublication: #WikiPublishedArtifact & {
 	sourceSHA: "092c18ccacfaa36acfa7cefa424c1136c0092481"
 	digest:    "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b"

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # This file uses multi-stage builds to build the application from source, including the front-end
-# It follows upstream Pocket ID v3.5.0, whose runtime stage is distroless and rootless, and pins every
+# It follows the Dockerfile of upstream Pocket ID v3, whose runtime stage is distroless and rootless, and pins every
 # base image by digest through the build arguments the native release adapter passes for its platform
 
 # Tags passed to "go build"
@@ -64,13 +64,16 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Stage 3: Production Image
 FROM ${RUNTIME_IMAGE}
 ARG SOURCE_SHA
+ARG DERIVATIVE_VERSION
+ARG UPSTREAM_COMMIT
+ARG PATCH_SHA256
 LABEL org.opencontainers.image.title="PocketID membership CAS compatibility derivative" \
-      org.opencontainers.image.version="3.5.0-kombify-cas.1" \
+      org.opencontainers.image.version="${DERIVATIVE_VERSION}" \
       org.opencontainers.image.source="https://github.com/kombifyio/stackKits" \
       org.opencontainers.image.revision="${SOURCE_SHA}" \
       org.opencontainers.image.licenses="BSD-2-Clause" \
-      io.kombify.pocketid.upstream="0721bf9a2b3787dad819a307f466d6dd4bc1b00f" \
-      io.kombify.pocketid.patch="0d35974aad8b71c9f6e99f8218a453b008da440273e36742ad0cc4445f9a0e17"
+      io.kombify.pocketid.upstream="${UPSTREAM_COMMIT}" \
+      io.kombify.pocketid.patch="${PATCH_SHA256}"
 WORKDIR /app
 
 COPY --from=backend-builder /build/pocket-id /app/pocket-id

@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -50,6 +53,8 @@ type OffsiteStore struct {
 	AccessKeyID, SecretAccessKey     string
 	Passphrase                       []byte
 	Keep                             OffsiteKeep
+	// Export is set only for a managed read, never for a local owner target.
+	Export *OffsiteExport `json:"-"`
 }
 
 func (s OffsiteStore) secrets() [][]byte {
@@ -117,7 +122,10 @@ func (s OffsiteStore) args(prefix string) []string {
 // Open proves that the key opens the repository in the store and changes
 // nothing. It returns ErrOffsiteStoreEmpty or ErrOffsiteOtherKey when it does not.
 func (s OffsiteStore) Open(ctx context.Context, image string, log io.Writer) error {
-	err := s.connect(ctx, image, log, `attach connect >&2`)
+	if err := s.Export.Authorize(ctx, time.Now()); err != nil {
+		return err
+	}
+	_, err := s.reader(s.Prefix, image, log).run(ctx, "")
 	switch {
 	case err == nil:
 		return nil
@@ -133,6 +141,9 @@ func (s OffsiteStore) Open(ctx context.Context, image string, log io.Writer) err
 // creates one only where nothing else lies, so it comes before any object next
 // to the copies.
 func (s OffsiteStore) CreateRepository(ctx context.Context, image string, log io.Writer) error {
+	if s.Export != nil {
+		return ErrOffsiteReadOnly
+	}
 	return s.connect(ctx, image, log, `attach create >&2`)
 }
 
@@ -173,6 +184,9 @@ func wholeBackup(snapshots []offsiteSnapshot, runs [][]string) ([]offsiteSnapsho
 // CleanUpOffsite applies. Nothing is removed from the store here.
 // finishedRuns returns the operation tags of every finished run of the home.
 func CopyRepositoryOffsite(ctx context.Context, repository string, passphrase []byte, store OffsiteStore, finishedRuns func() ([][]string, error), image string, log io.Writer) (OffsiteCopy, error) {
+	if store.Export != nil {
+		return OffsiteCopy{}, ErrOffsiteReadOnly
+	}
 	local, err := driveRepository(repository, passphrase, false, image, log)
 	if err != nil {
 		return OffsiteCopy{}, err
@@ -190,6 +204,10 @@ func CopyRepositoryOffsite(ctx context.Context, repository string, passphrase []
 	if err != nil {
 		return OffsiteCopy{}, err
 	}
+	backup, args, err := migrationSources(ctx, backup, store.args(store.Prefix))
+	if err != nil {
+		return OffsiteCopy{}, err
+	}
 	mount, err := bindMount(repository, "/repository", true)
 	if err != nil {
 		return OffsiteCopy{}, err
@@ -204,10 +222,10 @@ identity="` + offsiteIdentity + `"
 here repository connect filesystem --path /repository --readonly --persist-credentials --no-use-keyring \
   --cache-directory /work/here-cache --content-cache-size-mb 200 --metadata-cache-size-mb 500 >&2
 offsite policy set --global $keep >&2
-offsite snapshot migrate --source-config=` + keysFolder + `/here.config --all --latest-only --no-policies --persist-credentials --no-use-keyring >&2
+offsite snapshot migrate --source-config=` + keysFolder + `/here.config "$@" --latest-only --no-policies --persist-credentials --no-use-keyring >&2
 offsite snapshot list --all --json
 offsite repository status --json`
-	out, err := kopia.run(ctx, script, store.args(store.Prefix)...)
+	out, err := kopia.run(ctx, script, args...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return OffsiteCopy{}, fmt.Errorf("the copy was interrupted and continues with the next run: %w", ctx.Err())
@@ -222,6 +240,9 @@ offsite repository status --json`
 // of the copy: the store keeps each volume for a time of its own, so a copy can
 // lose one of them.
 func StoreHomeRecord(ctx context.Context, store OffsiteStore, copied OffsiteCopy, record []byte, at time.Time, image string, log io.Writer) error {
+	if store.Export != nil {
+		return ErrOffsiteReadOnly
+	}
 	return storeHomeRecord(ctx, store.recordWriter(image, log), copied, record, at, copied.Members...)
 }
 
@@ -230,6 +251,9 @@ func StoreHomeRecord(ctx context.Context, store OffsiteStore, copied OffsiteCopy
 // its own, so a new copy that lacks a part would cost an earlier whole one the
 // others.
 func CleanUpOffsite(ctx context.Context, store OffsiteStore, copied OffsiteCopy, image string, log io.Writer) error {
+	if store.Export != nil {
+		return ErrOffsiteReadOnly
+	}
 	if copied.outdated {
 		return errors.New("a part of this server was saved again after the copied backup")
 	}
@@ -295,6 +319,9 @@ func compareOffsite(out []byte, backup []offsiteSnapshot) (OffsiteCopy, error) {
 // CopyLibrariesOffsite brings every photo library into the store while its
 // application keeps running, and records each outcome for the store named storeID.
 func CopyLibrariesOffsite(ctx context.Context, workspace string, store OffsiteStore, storeID string, libraries []Library, image string, log io.Writer) error {
+	if store.Export != nil {
+		return ErrOffsiteReadOnly
+	}
 	var failures error
 	for _, library := range libraries {
 		record := loadCopies(workspace, offsiteFolder, offsitePhotosName)[library.Volume]
@@ -382,4 +409,220 @@ func OffsiteCopyRunning(workspace string) bool {
 		return false
 	}
 	return errors.Is(withLock(workspace, offsiteFolder, func() error { return nil }), ErrCopyRunning)
+}
+
+// Migrate only the members of the finished run. --all would also copy
+// unrelated sources retained from an earlier local coverage policy.
+func migrationSources(ctx context.Context, backup []offsiteSnapshot, args []string) ([]offsiteSnapshot, []string, error) {
+	if allowed, restricted := ctx.Value(includedSourcesKey{}).([]string); restricted {
+		var selected []offsiteSnapshot
+		for _, path := range allowed {
+			i := slices.IndexFunc(backup, func(s offsiteSnapshot) bool { return s.Source.Path == path })
+			if i < 0 {
+				return nil, nil, ErrOffsiteUnverified
+			}
+			selected = append(selected, backup[i])
+		}
+		backup = selected
+	}
+	if len(backup) == 0 {
+		return nil, nil, ErrOffsiteUnverified
+	}
+	for _, snapshot := range backup {
+		source := snapshot.Source
+		if source.User == "" || source.Host == "" || strings.ContainsAny(source.User+source.Host, "@:") || !path.IsAbs(source.Path) {
+			return nil, nil, ErrOffsiteUnverified
+		}
+		args = append(args, "--sources="+source.User+"@"+source.Host+":"+source.Path)
+	}
+	return backup, args, nil
+}
+
+type includedSourcesKey struct{}
+
+// WithIncludedSources limits migration to approved paths from the signed
+// policy, even when the last finished backup used an older selection.
+func WithIncludedSources(ctx context.Context, paths []string) context.Context {
+	return context.WithValue(ctx, includedSourcesKey{}, slices.Clone(paths))
+}
+
+// IncludedOffsite is supplied by the authenticated host channel only for the
+// included copy. A bucket name, a passphrase or a photos preference is not a
+// grant. Own targets continue to use their separate node custody.
+type IncludedOffsite struct {
+	Target OffsiteTarget
+	Scope  string
+	// Resolve rereads the Cloud grant for this exact target and quota scope.
+	Resolve func(context.Context, OffsiteTarget, string) (OffsiteGrant, error)
+	Storage OffsiteQuota
+}
+
+type OffsiteTarget struct {
+	BackupTargetRef, CustodyAttestationRef, Prefix string
+}
+
+// OffsiteGrant projects Cloud's remote-copy terms. The channel verifies the
+// subject and tenant and binds the response to the node before returning it.
+type OffsiteGrant struct {
+	State string        `json:"state"`
+	Copy  *OffsiteTerms `json:"copy"`
+}
+
+type OffsiteTerms struct {
+	Cadence  string `json:"cadence"`
+	Daily    int    `json:"keep_daily"`
+	Weekly   int    `json:"keep_weekly"`
+	Monthly  int    `json:"keep_monthly"`
+	Yearly   int    `json:"keep_yearly"`
+	Photos   bool   `json:"photos"`
+	MaxBytes *int64 `json:"max_bytes,omitempty"`
+}
+
+func (t OffsiteTerms) valid() bool {
+	if (t.Cadence != "daily" && t.Cadence != "weekly") || t.Daily < 1 || t.Daily > 365 ||
+		t.Weekly < 0 || t.Weekly > 104 || t.Monthly < 0 || t.Monthly > 60 || t.Yearly < 0 || t.Yearly > 10 {
+		return false
+	}
+	// Starter is retention-limited. Never infer a Pro allowance from Photos.
+	if !t.Photos {
+		return t.MaxBytes == nil
+	}
+	return t.MaxBytes != nil && (*t.MaxBytes == 200_000_000_000 || *t.MaxBytes == 500_000_000_000)
+}
+
+// OffsiteQuota is a storage-side fence across ALL writers of the scope, not
+// a node lock. Lock must refuse raw, unbounded S3 credentials, or a store
+// without separate maintenance headroom. It must fence interrupted writers.
+type OffsiteQuota interface {
+	Lock(context.Context, OffsiteTarget, string) (OffsiteLease, error)
+}
+
+type OffsiteLease interface {
+	// Reconcile settles incomplete uploads and reservations before reporting
+	// the entire scope, including every retained version. Unknown is an error.
+	Reconcile(context.Context) (OffsiteMeasurement, error)
+	// Reserve durably reserves the upper bound against the current grant and
+	// returns a single-use, storage-enforced write. No unrestricted PUT.
+	Reserve(ctx context.Context, object string, upperBound, limit int64) (put func(context.Context, []byte) error, err error)
+	Release()
+}
+
+type OffsiteMeasurement struct {
+	StoredBytes int64     `json:"stored_bytes"`
+	MeasuredAt  time.Time `json:"measured_at"`
+	// Overhead is the storage-enforced maximum additional bytes per object.
+	Overhead int64 `json:"-"`
+	// The backend must positively attest a hard bound and space for
+	// maintenance outside the allowance, including when it is full.
+	BoundEnforced       bool `json:"-"`
+	MaintenanceReserved bool `json:"-"`
+}
+
+// OffsiteUsage is independent of logical restore bytes and commercial rates.
+type OffsiteUsage struct {
+	OffsiteMeasurement
+	RemoteCopyGB float64 `json:"remote_copy_gb"`
+}
+
+var (
+	ErrOffsiteUnverified  = errors.New("included copy unverified; retry when metering and storage enforcement recover")
+	ErrOffsiteLimit       = errors.New("included copy paused; retry after retained versions expire")
+	ErrOffsiteNotIncluded = errors.New("the plan does not currently include new copies")
+)
+
+// Check is a fresh preflight, never a permit to PUT. Kopia must be bound to
+// the same enforcing endpoint as Lock. Every object is admitted separately.
+func (m IncludedOffsite) Check(ctx context.Context, target OffsiteTarget) (OffsiteTerms, *OffsiteUsage, error) {
+	return m.admit(ctx, target, "", nil)
+}
+
+// StoreChunk is the mediator's write boundary for an already encrypted
+// object. Reserve its full length, even when it may deduplicate to nothing.
+func (m IncludedOffsite) StoreChunk(ctx context.Context, object string, encrypted []byte) (*OffsiteUsage, error) {
+	prefix := strings.TrimSuffix(m.Target.Prefix, "/")
+	if !validOffsiteKey(prefix) || !validOffsiteKey(object) || !strings.HasPrefix(object, prefix+"/") || len(encrypted) == 0 {
+		return nil, ErrOffsiteUnverified
+	}
+	_, usage, err := m.admit(ctx, m.Target, object, encrypted)
+	return usage, err
+}
+
+// Even a bucket dedicated to a single home needs a scoped prefix for
+// mediated writes. A sibling with the same leading characters is foreign.
+func validOffsiteKey(key string) bool {
+	return fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\\x00\r\n")
+}
+
+func (m IncludedOffsite) admit(ctx context.Context, target OffsiteTarget, object string, encrypted []byte) (OffsiteTerms, *OffsiteUsage, error) {
+	var terms OffsiteTerms
+	if target != m.Target || target.BackupTargetRef == "" || target.CustodyAttestationRef == "" ||
+		!validOffsiteKey(strings.TrimSuffix(target.Prefix, "/")) || strings.TrimSpace(m.Scope) == "" || m.Resolve == nil || m.Storage == nil {
+		return terms, nil, ErrOffsiteUnverified
+	}
+	lease, err := m.Storage.Lock(ctx, target, m.Scope)
+	if err != nil || lease == nil {
+		return terms, nil, ErrOffsiteUnverified
+	}
+	defer lease.Release()
+	grant, err := m.Resolve(ctx, target, m.Scope)
+	if err != nil {
+		return terms, nil, ErrOffsiteUnverified
+	}
+	if grant.State == "none" || grant.State == "paused" {
+		return terms, nil, ErrOffsiteNotIncluded
+	}
+	if grant.State != "included" || grant.Copy == nil || !grant.Copy.valid() {
+		return terms, nil, ErrOffsiteUnverified
+	}
+	terms = *grant.Copy
+	var limit int64
+	if terms.MaxBytes != nil {
+		limit = *terms.MaxBytes
+	}
+	before, err := measureOffsite(ctx, lease)
+	if err != nil {
+		return terms, nil, err
+	}
+	if limit > 0 && limit-before.StoredBytes <= before.Overhead {
+		return terms, before, ErrOffsiteLimit
+	}
+	if object == "" {
+		return terms, before, nil
+	}
+	size := int64(len(encrypted))
+	if before.Overhead > math.MaxInt64-size {
+		return terms, before, ErrOffsiteUnverified
+	}
+	bound := size + before.Overhead
+	if limit > 0 && bound > limit-before.StoredBytes {
+		return terms, before, ErrOffsiteLimit
+	}
+	put, err := lease.Reserve(ctx, object, bound, limit)
+	if errors.Is(err, ErrOffsiteLimit) {
+		return terms, before, ErrOffsiteLimit
+	}
+	if err != nil || put == nil {
+		return terms, nil, ErrOffsiteUnverified
+	}
+	writeErr := put(ctx, encrypted)
+	// A lost answer may have committed. Settle even on cancellation; after a
+	// process death the next lease does this before any new reservation.
+	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	after, err := measureOffsite(settle, lease)
+	if err != nil || after.MeasuredAt.Before(before.MeasuredAt) || after.StoredBytes-before.StoredBytes > bound ||
+		(limit > 0 && after.StoredBytes > limit) || writeErr != nil {
+		return terms, after, ErrOffsiteUnverified
+	}
+	return terms, after, nil
+}
+
+func measureOffsite(ctx context.Context, lease OffsiteLease) (*OffsiteUsage, error) {
+	measurement, err := lease.Reconcile(ctx)
+	if err != nil || !measurement.BoundEnforced || !measurement.MaintenanceReserved ||
+		measurement.StoredBytes < 0 || measurement.Overhead < 0 || measurement.MeasuredAt.IsZero() ||
+		measurement.MeasuredAt.After(time.Now()) || time.Since(measurement.MeasuredAt) > 5*time.Minute {
+		return nil, ErrOffsiteUnverified
+	}
+	return &OffsiteUsage{OffsiteMeasurement: measurement, RemoteCopyGB: float64(measurement.StoredBytes) / 1e9}, nil
 }

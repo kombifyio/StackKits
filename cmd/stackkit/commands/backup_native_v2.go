@@ -12,6 +12,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/localbackupruntime"
 	"github.com/spf13/cobra"
 )
 
@@ -142,7 +143,7 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Warning: %s (%s)\nShowing backups for the last verified Apply.\n", retained.Warning.Message, retained.Warning.ReasonCode); err != nil {
 			return err
 		}
-		result = backupStatusWithOffsite{RepositoryStatus: retained.RepositoryStatus, Offsite: retained.Offsite}
+		result = backupStatusWithOffsite{RepositoryStatus: retained.RepositoryStatus, Offsite: retained.Offsite, RecoveryReceipts: retained.RecoveryReceipts}
 	}
 	if status, ok := result.(backupStatusWithOffsite); operation == nativeV2BackupStatus && ok {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Repository ready: %t\nConsistency: %s\n", status.Ready, status.Consistency); err != nil {
@@ -230,6 +231,9 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 				return err
 			}
 		}
+		if err := printRecoveryReceipts(cmd.OutOrStdout(), status.RecoveryReceipts); err != nil {
+			return err
+		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "A recorded receipt or present manifest does not prove complete backup content or successful application recovery.")
 		return err
 	}
@@ -251,13 +255,16 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 type backupStatusWithOffsite struct {
 	backuplifecycle.RepositoryStatus
 	Offsite *attachedCopyStatus `json:"offsite,omitempty"`
+	// RecoveryReceipts say for each kind of data what a restore brings back.
+	RecoveryReceipts *localbackupruntime.RecoveryReceipts `json:"recoveryReceipts,omitempty"`
 }
 
 type retainedBackupStatus struct {
 	backuplifecycle.RepositoryStatus
-	Offsite         *attachedCopyStatus   `json:"offsite,omitempty"`
-	AppliedPlanHash string                `json:"appliedPlanHash"`
-	Warning         retainedBackupWarning `json:"warning"`
+	Offsite          *attachedCopyStatus                  `json:"offsite,omitempty"`
+	RecoveryReceipts *localbackupruntime.RecoveryReceipts `json:"recoveryReceipts,omitempty"`
+	AppliedPlanHash  string                               `json:"appliedPlanHash"`
+	Warning          retainedBackupWarning                `json:"warning"`
 }
 
 type retainedBackupWarning struct {
