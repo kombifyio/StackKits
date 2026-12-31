@@ -16,59 +16,75 @@ import (
 // of truth; this helper never creates a second lease. A restore that was broken
 // off before it had a staged copy holds nothing: it is closed here.
 func (s *Service) admitSnapshotRetention(ctx context.Context, configuration Configuration) error {
+	lease, err := s.blockingRestore(ctx, configuration, true)
+	if err != nil || lease == nil {
+		return err
+	}
+	return fmt.Errorf(
+		"backuplifecycle: retention-bearing snapshot is blocked by restore operation %s for source anchor %s; resume or complete that restore before creating another snapshot",
+		lease.operationID, lease.anchorID,
+	)
+}
+
+// blockingRestore is the unfinished restore that holds back the next backup, or
+// nil. One that was broken off before it had a staged copy holds nothing back;
+// only a backup run closes it.
+func (s *Service) blockingRestore(ctx context.Context, configuration Configuration, closeUnstaged bool) (*restoreRetentionLease, error) {
 	if configuration.Policy.Retention == nil {
-		return nil
+		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	operationIDs, err := s.historyIDs(ctx, restoreOperationDirectory)
 	if err != nil {
-		return fmt.Errorf("backuplifecycle: inspect restore operations before retention snapshot: %w", err)
+		return nil, fmt.Errorf("backuplifecycle: inspect restore operations before retention snapshot: %w", err)
 	}
 	leases := make([]restoreRetentionLease, 0, len(operationIDs))
 	for _, operationID := range operationIDs {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		path := restoreOperationDirectory + "/" + strings.TrimPrefix(operationID, "sha256:") + ".json"
 		operation, err := s.loadRestoreOperation(path)
 		if err != nil {
-			return restoreRetentionJournalError(operationID, err)
+			return nil, restoreRetentionJournalError(operationID, err)
 		}
 		// Scope itself comes from signed evidence. A damaged owner/repository
 		// field must not hide an unfinished source from retention admission.
 		if err := VerifyRestoreRecoveryAnchor(s.workspaceRoot, operation.Recovery); err != nil {
-			return restoreRetentionJournalError(operationID, err)
+			return nil, restoreRetentionJournalError(operationID, err)
 		}
 		if strings.TrimPrefix(operationID, "sha256:") != operationKey(operation.Recovery.OperationID) {
-			return restoreRetentionJournalError(operationID, errors.New("restore journal path differs from its signed operation identity"))
+			return nil, restoreRetentionJournalError(operationID, errors.New("restore journal path differs from its signed operation identity"))
 		}
 		if !restoreOperationUsesRetentionScope(operation, configuration) {
 			continue
 		}
 		anchor, err := s.validateRestoreRetentionOperation(operation, configuration)
 		if err != nil {
-			return restoreRetentionJournalError(operation.Input.OperationID, err)
+			return nil, restoreRetentionJournalError(operation.Input.OperationID, err)
 		}
 		if operation.State == "pending" && !anchor.ProtectRecovery {
-			// Restores and backups run one at a time, so the run of this one is
-			// over: it was broken off before it had a staged copy.
-			status, err := s.repositoryStatus(ctx, configuration)
-			if err != nil {
-				return err
-			}
-			if !status.Ready {
-				return errors.New("backuplifecycle: repository is not ready for a crash-consistent snapshot")
-			}
-			if err := s.closeUnstagedRestore(ctx, configuration, operation.Input, operation.Recovery); err != nil {
-				return fmt.Errorf("backuplifecycle: close restore operation %s, which was broken off: %w", operation.Input.OperationID, err)
+			if closeUnstaged {
+				// Restores and backups run one at a time, so the run of this one is
+				// over: it was broken off before it had a staged copy.
+				status, err := s.repositoryStatus(ctx, configuration)
+				if err != nil {
+					return nil, err
+				}
+				if !status.Ready {
+					return nil, errors.New("backuplifecycle: repository is not ready for a crash-consistent snapshot")
+				}
+				if err := s.closeUnstagedRestore(ctx, configuration, operation.Input, operation.Recovery); err != nil {
+					return nil, fmt.Errorf("backuplifecycle: close restore operation %s, which was broken off: %w", operation.Input.OperationID, err)
+				}
 			}
 			continue
 		}
 		if operation.State == "staged" && !anchor.ProtectRecovery {
 			if err := validateRestoreSource(configuration, anchor); err != nil {
-				return restoreRetentionJournalError(operation.Input.OperationID, err)
+				return nil, restoreRetentionJournalError(operation.Input.OperationID, err)
 			}
 			leases = append(leases, restoreRetentionLease{
 				operationID: operation.Input.OperationID,
@@ -78,22 +94,19 @@ func (s *Service) admitSnapshotRetention(ctx context.Context, configuration Conf
 		}
 	}
 	if len(leases) == 0 {
-		return nil
+		return nil, nil
 	}
 	completed, err := s.completedRestoreRetentionSources(ctx, configuration, leases)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, lease := range leases {
 		if approvedAt, released := completed[lease.anchorID]; released && approvedAt.After(lease.approvedAt) {
 			continue
 		}
-		return fmt.Errorf(
-			"backuplifecycle: retention-bearing snapshot is blocked by restore operation %s for source anchor %s; resume or complete that restore before creating another snapshot",
-			lease.operationID, lease.anchorID,
-		)
+		return &lease, nil
 	}
-	return nil
+	return nil, nil
 }
 
 type restoreRetentionLease struct {

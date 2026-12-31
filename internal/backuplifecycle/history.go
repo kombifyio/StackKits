@@ -25,11 +25,22 @@ type History struct {
 	// RecoveryPoints are the recorded backups without those that are certainly
 	// gone from the repository. A backup its retention removed keeps its signed
 	// record.
-	RecoveryPoints     []EvidenceAge                 `json:"recoveryPoints,omitempty"`
-	StagedRestore      EvidenceAge                   `json:"stagedRestore"`
+	RecoveryPoints []EvidenceAge `json:"recoveryPoints,omitempty"`
+	StagedRestore  EvidenceAge   `json:"stagedRestore"`
+	// OpenRestore is a restore that was started and not finished. Until it is
+	// finished or abandoned no backup is made.
+	OpenRestore        *OpenRestore                  `json:"openRestore,omitempty"`
 	Availability       *SnapshotAvailability         `json:"availability,omitempty"`
 	RestoreSize        *RestoreSize                  `json:"restoreSize,omitempty"`
 	RecoveryObjectives []RecoveryObjectiveAssessment `json:"recoveryObjectives,omitempty"`
+}
+
+// OpenRestore names the restore that holds back the backups and the recovery
+// point it was started for. Preparing that point again releases them.
+type OpenRestore struct {
+	OperationID      string    `json:"operationId"`
+	SnapshotAnchorID string    `json:"snapshotAnchorId"`
+	StartedAt        time.Time `json:"startedAt"`
 }
 
 // RestoreSize is how much data a restore of the newest snapshot writes: the
@@ -63,6 +74,11 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 	currentSource, err := localbackuppolicy.SourceDigest(configuration.Policy.SourceProjection())
 	if err != nil {
 		return History{}, err
+	}
+	// A journal that cannot be read is the business of the next backup, which
+	// then says so.
+	if lease, err := s.blockingRestore(ctx, configuration, false); err == nil && lease != nil {
+		result.OpenRestore = &OpenRestore{OperationID: lease.operationID, SnapshotAnchorID: lease.anchorID, StartedAt: lease.approvedAt}
 	}
 	result.PhotoLibraries = photoLibraries(s.workspaceRoot, configuration)
 	var latest *SnapshotAnchor
