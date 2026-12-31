@@ -1,9 +1,12 @@
 package architecturev2
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
@@ -27,6 +30,9 @@ const (
 // signed result for exactly this Apply states what the server runs. Before is
 // the Apply it replaced, and stands again when this one was rolled back.
 //
+// Complete is the last Apply before it that ended, however many were broken off
+// since: what those left unchanged is still from that one.
+//
 // Known are the short names of the records that were there when the note was
 // written. A release
 // that keeps no note leaves a record the note does not know, and with it a
@@ -35,6 +41,7 @@ const (
 type lastApplyNote struct {
 	RequestDigest string   `json:"requestDigest"`
 	Before        string   `json:"before,omitempty"`
+	Complete      string   `json:"complete,omitempty"`
 	Known         []string `json:"known,omitempty"`
 }
 
@@ -59,6 +66,11 @@ func nextApplyNote(transaction *confinedfs.Transaction, requestDigest string) ([
 	// what the server runs.
 	last, lastErr := readLastApplyNote(transaction)
 	standing, standingErr := last.standing(transaction)
+	if lastErr == nil && standingErr == nil && standing != applyUnstated {
+		if complete, _, completeErr := last.complete(transaction); completeErr == nil {
+			note.Complete = complete
+		}
+	}
 	switch {
 	case lastErr != nil || standingErr != nil:
 		note.Before = applyUnstated
@@ -94,7 +106,8 @@ func readLastApplyNote(transaction *confinedfs.Transaction) (lastApplyNote, erro
 		return lastApplyNote{}, fmt.Errorf("read the note of the last Apply: %w", err)
 	}
 	if json.Unmarshal(data, &note) != nil || !validProductApplyDigest(note.RequestDigest) ||
-		note.Before != "" && note.Before != applyUnstated && !validProductApplyDigest(note.Before) {
+		note.Before != "" && note.Before != applyUnstated && !validProductApplyDigest(note.Before) ||
+		note.Complete != "" && !validProductApplyDigest(note.Complete) {
 		return lastApplyNote{}, errors.New("the note of the last Apply is unreadable")
 	}
 	return note, nil
@@ -154,4 +167,100 @@ func (n lastApplyNote) standing(transaction *confinedfs.Transaction) (string, er
 		return n.Before, nil
 	}
 	return n.RequestDigest, nil
+}
+
+// complete is the last Apply that ended and was not rolled back, and whether a
+// later one was broken off. It is empty when this note does not know it. The
+// caller has asked standing first: a record the note does not know could be a
+// later one.
+func (n lastApplyNote) complete(transaction *confinedfs.Transaction) (digest string, brokenOff bool, err error) {
+	state, err := applyState(transaction, n.RequestDigest)
+	if err != nil || state == runtimeapply.OperationCompleted {
+		return n.RequestDigest, false, err
+	}
+	brokenOff = n.RequestDigest != "" && state != runtimeapply.OperationCompensated
+	if n.Complete != "" {
+		return n.Complete, brokenOff, nil
+	}
+	if n.Before == applyUnstated {
+		return "", brokenOff, nil
+	}
+	// The release that wrote this note named only the Apply right before it.
+	if state, err = applyState(transaction, n.Before); err != nil || state != runtimeapply.OperationCompleted {
+		return "", brokenOff, err
+	}
+	return n.Before, brokenOff, nil
+}
+
+// applyState is the state the record of one Apply names, empty without a record.
+func applyState(transaction *confinedfs.Transaction, digest string) (runtimeapply.OperationState, error) {
+	if digest == "" {
+		return "", nil
+	}
+	recordPath, _, err := productApplyJournalPaths(digest)
+	if err != nil {
+		return "", err
+	}
+	if exists, _, err := transaction.Exists(recordPath); err != nil || !exists {
+		return "", err
+	}
+	record, err := readProductApplyRecord(transaction, recordPath)
+	return record.state, err
+}
+
+// LastCompleteApply is the request digest of the last Apply on this server that
+// ended, and whether a later one was broken off. Neither the clock nor a result
+// decides. It is empty without a note that names one, and an error when an Apply
+// is there that the note does not know.
+func (j *ProductApplyFileJournal) LastCompleteApply(ctx context.Context) (digest string, brokenOff bool, err error) {
+	err = j.inspectApplyJournal(ctx, func(transaction *confinedfs.Transaction) error {
+		last, err := readLastApplyNote(transaction)
+		if err != nil || last.RequestDigest == "" {
+			return err
+		}
+		standing, err := last.standing(transaction)
+		if err != nil {
+			return err
+		}
+		if standing == applyUnstated {
+			return errors.New("an Apply ran on this server that its journal does not state")
+		}
+		digest, brokenOff, err = last.complete(transaction)
+		return err
+	})
+	return digest, brokenOff, err
+}
+
+// RequireLastComplete refuses the newest signed Apply by time when the journal
+// contradicts it: an Apply that ended after it has no signed result, or its own
+// time is still to come because the clock was changed.
+func (j *ProductApplyFileJournal) RequireLastComplete(ctx context.Context, apply RetainedApplyRecord, now time.Time) error {
+	if apply.AppliedAt.After(now) {
+		return errors.New("the newest signed Apply is dated later than now")
+	}
+	return j.inspectApplyJournal(ctx, func(transaction *confinedfs.Transaction) error {
+		entries, err := applyRecords(transaction)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if !entry.Info.ModTime().After(apply.AppliedAt) {
+				continue
+			}
+			record, err := readProductApplyRecord(transaction, entry.Path)
+			if err != nil {
+				return err
+			}
+			// A runtime operation of an Apply keeps no request of its own.
+			request := strings.TrimSuffix(entry.Path, ".json") + ".recovery.json"
+			exists, _, err := transaction.Exists(request)
+			if err != nil {
+				return err
+			}
+			if exists && record.state == runtimeapply.OperationCompleted && record.requestDigest != apply.requestDigest {
+				return errors.New("an Apply after the newest signed one ended without a signed result")
+			}
+		}
+		return nil
+	})
 }

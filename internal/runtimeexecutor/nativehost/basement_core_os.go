@@ -199,11 +199,50 @@ func (o *osBasementCoreOperations) prepareSignInZones(ctx context.Context, defin
 	if _, err := os.Lstat(composePath); errors.Is(err, os.ErrNotExist) {
 		return nil // A new core: its first start reads the new file.
 	}
+	if o.lanDNSFileIsForeign(ctx, composePath, environment) {
+		return nil
+	}
 	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "reload-lan-dns"), filepath.Dir(composePath), environment); err != nil {
 		return fmt.Errorf("reload the LAN resolver with the sign-in names: %w", err)
 	}
 	return nil
 }
+
+// lanDNSFileIsForeign proves that the Compose file on disk does not define the
+// resolver container that exists: Compose cannot read it as a definition, or
+// both have a configuration hash and the two differ. An Apply that was broken
+// off leaves such a file; reloading from it would fail or replace the resolver
+// by another one, and the Apply that follows writes it whole. Whatever proves
+// nothing (no container, several, no answer from Docker) is not foreign.
+func (o *osBasementCoreOperations) lanDNSFileIsForeign(ctx context.Context, composePath string, environment []string) bool {
+	directory := filepath.Dir(composePath)
+	output, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "hash-lan-dns"), directory, environment)
+	if err != nil {
+		// Only Compose's own refusal says something about the file.
+		var refused *exec.ExitError
+		return ctx.Err() == nil && errors.As(err, &refused) && refused.ExitCode() > 0
+	}
+	defined, named := strings.CutPrefix(strings.TrimSpace(string(output)), "lan-dns ")
+	if !named || !composeConfigHash.MatchString(defined) {
+		return false
+	}
+	raw, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "ps"), directory, environment)
+	if err != nil {
+		return false
+	}
+	statuses, err := parseStandaloneComposeStatuses(raw)
+	if err != nil {
+		return false
+	}
+	for _, label := range strings.Split(statuses["lan-dns"].Labels, ",") {
+		if running, isHash := strings.CutPrefix(label, "com.docker.compose.config-hash="); isHash {
+			return composeConfigHash.MatchString(running) && running != defined
+		}
+	}
+	return false
+}
+
+var composeConfigHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func tinyAuthZoneCustodyClients(clients []architecturev2renderer.TinyAuthZoneClient) []localevidence.TinyAuthZoneClient {
 	result := make([]localevidence.TinyAuthZoneClient, 0, len(clients))
@@ -640,6 +679,8 @@ func basementCoreComposeArgs(composePath, operation string) []string {
 		return append(prefix, basementCoreRecreateServerArgs...)
 	case "down":
 		return append(prefix, basementCoreDownArgs...)
+	case "hash-lan-dns":
+		return append(prefix, basementCoreHashLANDNSArgs...)
 	case "reload-lan-dns":
 		return append(prefix, basementCoreReloadLANDNSArgs...)
 	case "remove-retired-zones":
@@ -649,6 +690,7 @@ func basementCoreComposeArgs(composePath, operation string) []string {
 }
 
 var (
+	basementCoreHashLANDNSArgs   = []string{"config", "--hash", "lan-dns"}
 	basementCoreReloadLANDNSArgs = []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "lan-dns"}
 	// basementCoreRemoveRetiredZonesArgs runs only after the project's
 	// orphans are proven to be retired owned-zone TinyAuth containers.
@@ -801,6 +843,7 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 			!slices.Equal(args[5:], basementCoreDownArgs) &&
 			!slices.Equal(args[5:], []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "step-ca"}) &&
 			!slices.Equal(args[5:], []string{"stop", "--timeout", "60", "router"}) &&
+			!slices.Equal(args[5:], basementCoreHashLANDNSArgs) &&
 			!slices.Equal(args[5:], basementCoreReloadLANDNSArgs) &&
 			!slices.Equal(args[5:], basementCoreRemoveRetiredZonesArgs) &&
 			!slices.Equal(args[5:], ownApplicationBackupUpArgs) &&
@@ -823,8 +866,8 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 	command.Env = append([]string(nil), environment...)
 	output := &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}
 	diagnostic := output
-	if args[operation] == "ps" {
-		// Keep warnings out of the JSON. Expose only Write so os/exec cannot
+	if args[operation] == "ps" || args[operation] == "config" {
+		// Keep warnings out of the result. Expose only Write so os/exec cannot
 		// bypass its byte limit via the embedded bytes.Buffer.ReadFrom.
 		diagnostic = &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}
 		command.Stdout = struct{ io.Writer }{output}

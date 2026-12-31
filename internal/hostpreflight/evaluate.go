@@ -351,13 +351,14 @@ func checkPorts(facts Facts) Check {
 	const maxReported = 8
 	owned := false
 	var conflicts []string
-	omitted := 0
+	omitted, foreign := 0, false
 	for _, port := range facts.Ports {
 		unverified := port.Transport != "" && !port.Observed
 		if !unverified && (!port.InUse || port.OwnedByCurrentRuntime) {
 			owned = owned || port.InUse
 			continue
 		}
+		foreign = foreign || port.RefusalReason != earlierChangeBrokenOff
 		if len(conflicts) == maxReported {
 			omitted++
 			continue
@@ -384,6 +385,11 @@ func checkPorts(facts Facts) Check {
 			"Preserve existing services. Refresh incomplete host evidence and verify the binding against the workspace's Compose definition.",
 			"Choose another target or a supported binding, then regenerate and review the plan and its endpoints.",
 			"Changing an existing owner requires a separate reviewed migration.",
+		}
+		if !foreign {
+			check.Remediation = []string{
+				"Return to the change that was broken off (for example the earlier server address), run `stackkit generate` and `stackkit apply` to finish it, then make the new change.",
+			}
 		}
 		return check
 	}

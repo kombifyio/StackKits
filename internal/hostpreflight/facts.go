@@ -148,6 +148,7 @@ const (
 	composeDiffers            PortRefusalReason = "compose_hash_mismatch"
 	priorComposeUnavailable   PortRefusalReason = "prior_compose_unavailable"
 	priorComposeDiffers       PortRefusalReason = "prior_compose_hash_mismatch"
+	earlierChangeBrokenOff    PortRefusalReason = "earlier_change_unfinished"
 	publicationDiffers        PortRefusalReason = "publication_mismatch"
 )
 
@@ -168,6 +169,7 @@ var portExplanations = map[PortRefusalReason]string{
 	composeDiffers:            "has a container that differs from the current Compose definition",
 	priorComposeUnavailable:   "could not be verified against the current or saved Compose definition",
 	priorComposeDiffers:       "failed current verification and differs from the saved Compose definition",
+	earlierChangeBrokenOff:    "belongs to a core container that names this homelab and matches neither its last completed Apply nor its current definition. An earlier change of this homelab was broken off",
 	publicationDiffers:        "has no unique publication for the requested address and protocol",
 }
 

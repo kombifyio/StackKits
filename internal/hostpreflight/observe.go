@@ -25,12 +25,17 @@ const osReleaseQuotes = "\"" + "\x27"
 // ObserveRequest names the paths and ports this Apply will actually use, so the
 // probe measures the host the rollout touches rather than a generic machine.
 type ObserveRequest struct {
-	WorkspacePath           string
-	PriorRuntimeComposePath string // Verified signed upgrade checkpoint only.
-	RequiredPorts           []int  // Legacy diagnostic callers only; Apply uses compiler listeners.
-	RequiredListeners       []ListenerRequirement
-	PlanHash                string
-	NodeRef                 string
+	WorkspacePath string
+	// PriorCore comes from a verified signed source only: an upgrade checkpoint
+	// or this home's last signed Apply.
+	PriorCore PriorCore
+	// EarlierApplyUnfinished reports an Apply that began after that signed
+	// one and never ended. It only words a refusal, it admits nothing.
+	EarlierApplyUnfinished bool
+	RequiredPorts          []int // Legacy diagnostic callers only; Apply uses compiler listeners.
+	RequiredListeners      []ListenerRequirement
+	PlanHash               string
+	NodeRef                string
 	// ObserveAccelerators probes GPUs; set when a selected profile needs one.
 	ObserveAccelerators bool
 }
@@ -69,7 +74,7 @@ func Observe(ctx context.Context, request ObserveRequest) Facts {
 		facts.Accelerators = hostconformance.ObserveAccelerators(ctx, nil)
 	}
 	if request.RequiredListeners != nil {
-		facts.Ports = observeListenersWithPriorCompose(ctx, request.WorkspacePath, request.RequiredListeners, request.PriorRuntimeComposePath)
+		facts.Ports = observeRequiredListeners(ctx, request)
 	}
 	if request.RequiredListeners == nil && len(request.RequiredPorts) > 0 {
 		facts.Ports = observePorts(ctx, request.WorkspacePath, request.RequiredPorts)

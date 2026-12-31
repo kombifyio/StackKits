@@ -101,6 +101,13 @@ func (x *execution) bindFirewall(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
+		if x.req.Action != "render" {
+			// The home answers for Internet access before custody records the
+			// action, so a refusal here leaves nothing behind.
+			if e = guard.AdmitEgress(ctx, x.workspace); e != nil {
+				return e
+			}
+		}
 		if x.bundle.Application.IsProject() {
 			if guard.Policy, e = guard.Policy.WithMembers(serviceNames(x.bundle.Application)); e != nil {
 				return e

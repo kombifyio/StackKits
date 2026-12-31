@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"syscall"
 
@@ -85,10 +86,30 @@ func listenerAddress(listener ListenerRequirement) (netip.Addr, error) {
 // probe is immediately closed, not a reservation. Apply must still handle a
 // foreign process winning the race afterwards without stopping that process.
 func ObserveListeners(ctx context.Context, workspace string, listeners []ListenerRequirement) []PortFact {
-	return observeListenersWithPriorCompose(ctx, workspace, listeners, "")
+	return observeListenersWithPriorCore(ctx, workspace, listeners, PriorCore{})
 }
 
-func observeListenersWithPriorCompose(ctx context.Context, workspace string, listeners []ListenerRequirement, priorCompose string) []PortFact {
+func observeRequiredListeners(ctx context.Context, request ObserveRequest) []PortFact {
+	facts := observeListenersWithPriorCore(ctx, request.WorkspacePath, request.RequiredListeners, request.PriorCore)
+	for index := range facts {
+		if request.EarlierApplyUnfinished && facts[index].RefusalReason == priorComposeDiffers {
+			facts[index].RefusalReason = earlierChangeBrokenOff
+		}
+	}
+	return facts
+}
+
+// CoreDefinitionDiffers reports a listener refused because the core definition
+// now on disk does not prove its container. An Apply that is broken off while
+// it replaces that file and the containers leaves this: the file is missing,
+// incomplete or already the new one.
+func (r Report) CoreDefinitionDiffers() bool {
+	return slices.ContainsFunc(r.Facts.Ports, func(port PortFact) bool {
+		return port.RefusalReason == composeDiffers || port.RefusalReason == composeUnavailable || port.RefusalReason == runtimeMissing
+	})
+}
+
+func observeListenersWithPriorCore(ctx context.Context, workspace string, listeners []ListenerRequirement, prior PriorCore) []PortFact {
 	facts := make([]PortFact, 0, len(listeners))
 	if len(listeners) == 0 {
 		return facts
@@ -162,7 +183,7 @@ func observeListenersWithPriorCompose(ctx context.Context, workspace string, lis
 		case matching == 1:
 			// A stopped container's publication intent cannot authorize replacing
 			// another process that now owns its socket.
-			fact.OwnedByCurrentRuntime, fact.RefusalReason = verifyContainerListener(ctx, workspace, listener, matchedContainer, priorCompose, !socketInUse, hashCache)
+			fact.OwnedByCurrentRuntime, fact.RefusalReason = verifyContainerListener(ctx, workspace, listener, matchedContainer, prior, !socketInUse, hashCache)
 		case socketInUse:
 			fact.RefusalReason = processBound
 		}
@@ -197,7 +218,7 @@ func observePorts(ctx context.Context, workspace string, ports []int) []PortFact
 // resource diagnostics are skipped. It cannot turn missing binding evidence
 // into permission to mutate the host.
 func EvaluateListenerAdmission(ctx context.Context, request ObserveRequest, kitSlug string) Report {
-	facts := Facts{Ports: observeListenersWithPriorCompose(ctx, request.WorkspacePath, request.RequiredListeners, request.PriorRuntimeComposePath), Baseline: observeBaseline(ctx, request)}
+	facts := Facts{Ports: observeRequiredListeners(ctx, request), Baseline: observeBaseline(ctx, request)}
 	check := checkPorts(facts)
 	return Report{SchemaVersion: SchemaVersion, Policy: PolicySkip, KitSlug: kitSlug, Facts: facts, Checks: []Check{check}, Status: check.Status, Admitted: check.Status != StatusBlocked}
 }

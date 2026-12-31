@@ -1027,7 +1027,10 @@ fetched or loaded), `image_unsupported` (it keeps data the document does not
 name, carries router labels, declares a configuration above 4 MiB or no size of
 a layer), `disk_insufficient` (it does not fit on the disk),
 `host_protection_unavailable` (the ports of the host cannot be closed to the
-application, for example without nftables), `operation_pending`, `action_refused` or an
+application, for example without nftables), `internet_access_unavailable`
+(`outboundInternet` is on, but this installation cannot learn the public address
+of its home: it works only in the home network, or its kombify Me connection is
+missing or does not answer), `operation_pending`, `action_refused` or an
 `advanced_capability_*` denial) and the message in `reason`.
 
 ### When a container was changed by hand
@@ -1184,8 +1187,8 @@ The result (`stackkit.own-application-update/v1`) carries `outcome`
 `stop_failed`, `data_restore_failed`, `image_rollback_failed`,
 `rollback_verify_failed`, `checkpoint_unrestored`,
 `checkpoint_space_insufficient`, `disk_insufficient`,
-`image_import_failed`, `image_unsupported`, `host_protection_unavailable`, or a
-reason code of the call's admission),
+`image_import_failed`, `image_unsupported`, `host_protection_unavailable`,
+`internet_access_unavailable`, or a reason code of the call's admission),
 `allowMajor`, the prior and target image and version, `checkpoint`
 (`operationId`, `volumes`, `state`, `retainedBytes`, `restoreCommand`,
 `discardCommand`) and the inner update and rollback results; a discard answers

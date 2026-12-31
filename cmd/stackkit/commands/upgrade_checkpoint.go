@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"gopkg.in/yaml.v3"
 )
@@ -489,6 +491,7 @@ func withPreparedPublicUpgradeCapture(
 	if err := verifyPublicUpgradeManagedVolumeAuthority(
 		generatedCompose, authority.Policy.SourceProjection(),
 		publicUpgradeApplicationComposeReader(workspace),
+		func() ([]string, error) { return nativehost.OwnApplicationBackupBinds(workspace) },
 	); err != nil {
 		return err
 	}
@@ -693,10 +696,15 @@ func (compose publicUpgradeComposeVolumes) consumedNamedVolumes(skip string) (ma
 // The workload projects are the ones the verified policy selects through the
 // localbackuppolicy application volume derivation; readApplicationCompose
 // returns each project's applied Compose file.
+//
+// The plan, and with it the Core Compose, does not know the owner's own
+// applications. The policy selects their data all the same, and the Kopia
+// service reads it through the mounts readOwnApplicationBinds returns.
 func verifyPublicUpgradeManagedVolumeAuthority(
 	composeBytes []byte,
 	source localbackuppolicy.Source,
 	readApplicationCompose func(project string) ([]byte, error),
+	readOwnApplicationBinds func() ([]string, error),
 ) error {
 	if len(composeBytes) == 0 {
 		return errors.New("verified Basement Compose artifact is required for backup selection")
@@ -795,8 +803,20 @@ func verifyPublicUpgradeManagedVolumeAuthority(
 	if !exists {
 		return errors.New("verified Basement Compose has no Kopia service")
 	}
+	backupMounts := slices.Clone(kopia.Volumes)
+	if slices.ContainsFunc(source.ApplicationVolumes, func(volume localbackuppolicy.ApplicationVolume) bool {
+		return strings.HasPrefix(volume.WorkloadRef, "own-")
+	}) {
+		binds, bindsErr := readOwnApplicationBinds()
+		if bindsErr != nil {
+			return bindsErr
+		}
+		for _, bind := range binds {
+			backupMounts = append(backupMounts, composeServiceVolume{short: bind})
+		}
+	}
 	observedManagedMounts := map[string]string{}
-	for _, mount := range kopia.Volumes {
+	for _, mount := range backupMounts {
 		if mount.long {
 			return errors.New("Kopia Compose volume mount is not canonical")
 		}

@@ -1,6 +1,7 @@
 package nativehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -147,6 +148,43 @@ func (r ownApplicationBackupRuntime) write(relative string, volumes []string) er
 	}
 	_, err = view.WriteAtomic0600(ownApplicationBackupOverlay, raw)
 	return err
+}
+
+// OwnApplicationBackupBinds are the read-only mounts this second Compose file
+// adds to the backup component. A home whose own applications keep no data has
+// none.
+func OwnApplicationBackupBinds(workspaceRoot string) ([]string, error) {
+	path := filepath.Join(workspaceRoot, ".stackkit", "runtime", "basement-core", ownApplicationBackupOverlay)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("the backup sources of own applications are unavailable")
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 -- The fixed Compose file StackKits writes below the local workspace.
+	if err != nil {
+		return nil, errors.New("the backup sources of own applications are unavailable")
+	}
+	var overlay struct {
+		Services map[string]struct {
+			Volumes []string `yaml:"volumes"`
+		} `yaml:"services"`
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	err = decoder.Decode(&overlay)
+	component, exists := overlay.Services[localbackuppolicy.ServiceRef]
+	if err != nil || !exists || len(overlay.Services) != 1 {
+		return nil, errors.New("the backup sources of own applications are not in the form StackKits writes them")
+	}
+	for _, bind := range component.Volumes {
+		name, _, _ := strings.Cut(strings.TrimPrefix(bind, "/var/lib/docker/volumes/"), "/")
+		if !ownApplicationBackupVolume.MatchString(name) || bind != ownApplicationBackupBind(name) {
+			return nil, errors.New("the backup sources of own applications are not in the form StackKits writes them")
+		}
+	}
+	return component.Volumes, nil
 }
 
 func ownApplicationBackupBind(volume string) string {

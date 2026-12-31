@@ -148,12 +148,13 @@ func executedOutcome(action string) string {
 	return "observed"
 }
 
-// refusalCode is the reason code a refused image, trial or host protection
-// names itself.
+// refusalCode is the reason code a refused image, trial, host protection or
+// Internet access names itself.
 func refusalCode(err error) string {
 	var image *nativehost.ImageRefusal
 	var trial *nativehost.TrialRefusal
 	var unprotected *ownappfirewall.HostRefusal
+	var unconnected *ownappfirewall.EgressRefusal
 	switch {
 	case errors.As(err, &image):
 		return image.Code
@@ -161,6 +162,8 @@ func refusalCode(err error) string {
 		return trial.Code
 	case errors.As(err, &unprotected):
 		return ownappfirewall.HostRefusalCode
+	case errors.As(err, &unconnected):
+		return ownappfirewall.EgressRefusalCode
 	}
 	return ""
 }
@@ -168,7 +171,7 @@ func refusalCode(err error) string {
 // OutcomeFor is the result a failed call reports: pending (reasonCode
 // operation_pending) when signed custody already records the mutation as
 // started, refused with the given reason code when nothing changed. Without
-// one a refused image, trial or host protection names its own.
+// one a refused image, trial, host protection or Internet access names its own.
 func OutcomeFor(action, code string, err error) Result {
 	outcome := "refused"
 	if code == "" {

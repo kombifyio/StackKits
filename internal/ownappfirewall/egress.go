@@ -42,6 +42,35 @@ func (g *Guard) ObserveEgress(ctx context.Context, workspace string) error {
 	}
 	return g.acceptEgress(ctx, values, time.Now(), workspace)
 }
+
+// EgressRefusal means that this installation cannot learn the public address
+// of its home, so it gives no application outbound Internet. Nothing changed.
+type EgressRefusal struct{ Err error }
+
+// EgressRefusalCode is the reason code of an EgressRefusal.
+const EgressRefusalCode = "internet_access_unavailable"
+
+func (e *EgressRefusal) Error() string {
+	return "this homelab gives applications no Internet access; set outboundInternet to false or connect the homelab to kombify: " + e.Err.Error()
+}
+func (e *EgressRefusal) Unwrap() error { return e.Err }
+
+// AdmitEgress reports whether ObserveEgress would find what an outbound grant
+// needs, before anything of an application changes.
+func (g *Guard) AdmitEgress(ctx context.Context, workspace string) error {
+	if g.Policy.IngressOnly {
+		return nil
+	}
+	values, err := g.fetchEgress(ctx, workspace)
+	if err == nil {
+		_, err = egressAddresses(values)
+	}
+	if err != nil {
+		return &EgressRefusal{err}
+	}
+	return nil
+}
+
 func workspaceIsLocalOnly(workspace string) bool {
 	if strings.TrimSpace(workspace) == "" {
 		return false

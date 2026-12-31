@@ -17,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/tofu"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"gopkg.in/yaml.v3"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -245,7 +246,7 @@ func admitApplyHost(
 	if err != nil {
 		return err
 	}
-	var priorCompose string
+	var prior hostpreflight.PriorCore
 	if lifecycleJoinPhase == lifecyclemutation.PhaseTargetApplyStarted {
 		join, joinErr := currentLifecycleMutationJoin("apply")
 		if joinErr != nil {
@@ -266,16 +267,34 @@ func admitApplyHost(
 		if snapshotErr != nil {
 			return snapshotErr
 		}
-		priorCompose = filepath.Join(workspace, filepath.FromSlash(relative))
+		runtimeDir, project, known := nativehost.NativeComposeProject(snapshot.CoreModuleRef)
+		if !known {
+			return errors.New("prior runtime Compose snapshot names no known core")
+		}
+		prior = hostpreflight.PriorCore{ComposePath: filepath.Join(workspace, filepath.FromSlash(relative)), Runtime: runtimeDir, Project: project}
 	}
 	executionContext := options.context
 	if executionContext == nil {
 		executionContext = context.Background()
 	}
-	report := evaluateHostPreflightForRequest(executionContext, workspace, canonicalPlanKitSlug(plan), policy, hostpreflight.ObserveRequest{
+	request := hostpreflight.ObserveRequest{
 		WorkspacePath: workspace, RequiredListeners: listeners, NodeRef: nodeRef, PlanHash: planHash,
-		PriorRuntimeComposePath: priorCompose,
-	})
+		PriorCore: prior,
+	}
+	report := evaluateHostPreflightForRequest(executionContext, workspace, canonicalPlanKitSlug(plan), policy, request)
+	if prior.ComposePath == "" && report.CoreDefinitionDiffers() {
+		// An Apply writes the core definition before it replaces the containers.
+		// Broken off in between, the home's own containers match only the last
+		// signed Apply. If that one cannot be verified, the refusal stands.
+		signed, brokenOff, signedErr := lastSignedCore(executionContext, workspace, nodeRef)
+		if signedErr != nil {
+			printVerbose("the core of the last signed Apply is not available: %v", signedErr)
+		} else {
+			defer func() { _ = os.RemoveAll(filepath.Dir(signed.ComposePath)) }()
+			request.PriorCore, request.EarlierApplyUnfinished = signed, brokenOff
+			report = evaluateHostPreflightForRequest(executionContext, workspace, canonicalPlanKitSlug(plan), policy, request)
+		}
+	}
 	if err := recordHostPreflight(report); err != nil {
 		return err
 	}

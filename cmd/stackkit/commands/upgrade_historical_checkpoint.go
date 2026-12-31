@@ -505,6 +505,7 @@ func withPreparedPublishedStableUpgradeCapture(
 	if err := verifyPublicUpgradeManagedVolumeAuthority(
 		generatedCompose, authority.Policy.SourceProjection(),
 		publicUpgradeApplicationComposeReader(workspace),
+		func() ([]string, error) { return nativehost.OwnApplicationBackupBinds(workspace) },
 	); err != nil {
 		return err
 	}

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +31,13 @@ type hostPortBinding struct {
 type inspectedRuntimeContainer struct {
 	ID     string `json:"Id"`
 	Name   string `json:"Name"`
+	Image  string `json:"Image"`
+	Mounts []struct {
+		Type        string `json:"Type"`
+		Name        string `json:"Name"`
+		Source      string `json:"Source"`
+		Destination string `json:"Destination"`
+	} `json:"Mounts"`
 	Config struct {
 		Labels map[string]string `json:"Labels"`
 		User   string            `json:"User"`
@@ -140,6 +149,29 @@ func coreRuntimeDirectories(root string) []string {
 	return directories
 }
 
+// PriorCore is the core one signed Apply ran: its definition, the directory
+// under .stackkit/runtime and the Compose project.
+type PriorCore struct {
+	ComposePath, Runtime, Project string
+}
+
+// withPriorCoreMissingItsCompose adds the directory of the prior core when an
+// interrupted Apply removed its Compose file and did not write it again. Only
+// the signed definition can prove a container of such a directory.
+func withPriorCoreMissingItsCompose(root string, prior PriorCore, directories []string) []string {
+	directory := filepath.Join(root, ".stackkit", "runtime", prior.Runtime)
+	if !isKitCoreRuntimeDirectory(root, directory) || slices.Contains(directories, directory) {
+		return directories
+	}
+	if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
+		return directories
+	}
+	if _, err := os.Lstat(filepath.Join(directory, "compose.yaml")); errors.Is(err, os.ErrNotExist) {
+		return append(directories, directory)
+	}
+	return directories
+}
+
 // currentWorkspaceOwnsPort admits an occupied listener only when Docker proves
 // that a Compose definition rendered into this workspace created the running
 // container and published that port. Ownership is derived from the container's
@@ -151,14 +183,14 @@ func currentWorkspaceOwnsPort(ctx context.Context, workspace string, port int) b
 }
 
 func currentWorkspaceOwnsListener(ctx context.Context, workspace string, listener ListenerRequirement) bool {
-	return currentWorkspaceOwnsListenerWithPriorCompose(ctx, workspace, listener, "")
+	return currentWorkspaceOwnsListenerWithPriorCore(ctx, workspace, listener, PriorCore{})
 }
 
-func currentWorkspaceOwnsListenerWithPriorCompose(ctx context.Context, workspace string, listener ListenerRequirement, priorCompose string) bool {
-	return currentWorkspaceOwnsListenerWithStoppedIntent(ctx, workspace, listener, priorCompose, false)
+func currentWorkspaceOwnsListenerWithPriorCore(ctx context.Context, workspace string, listener ListenerRequirement, prior PriorCore) bool {
+	return currentWorkspaceOwnsListenerWithStoppedIntent(ctx, workspace, listener, prior, false)
 }
 
-func currentWorkspaceOwnsListenerWithStoppedIntent(ctx context.Context, workspace string, listener ListenerRequirement, priorCompose string, allowStopped bool) bool {
+func currentWorkspaceOwnsListenerWithStoppedIntent(ctx context.Context, workspace string, listener ListenerRequirement, prior PriorCore, allowStopped bool) bool {
 	port := listener.Port
 	root, err := filepath.Abs(strings.TrimSpace(workspace))
 	if err != nil || root == "" || port < 1 || port > 65535 {
@@ -202,7 +234,7 @@ func currentWorkspaceOwnsListenerWithStoppedIntent(ctx context.Context, workspac
 		}
 		container = containers[0]
 	}
-	owned, _ := verifyContainerListener(ctx, root, listener, container, priorCompose, allowStopped, nil)
+	owned, _ := verifyContainerListener(ctx, root, listener, container, prior, allowStopped, nil)
 	return owned
 }
 
@@ -213,7 +245,7 @@ func verifyContainerListener(
 	workspace string,
 	listener ListenerRequirement,
 	container inspectedRuntimeContainer,
-	priorCompose string,
+	prior PriorCore,
 	allowStopped bool,
 	cache *composeHashCache,
 ) (bool, PortRefusalReason) {
@@ -223,6 +255,9 @@ func verifyContainerListener(
 		return false, invalidListener
 	}
 	directories := coreRuntimeDirectories(root)
+	if prior.ComposePath != "" {
+		directories = withPriorCoreMissingItsCompose(root, prior, directories)
+	}
 	if len(directories) == 0 {
 		return false, runtimeMissing
 	}
@@ -253,17 +288,26 @@ func verifyContainerListener(
 		isKitCoreRuntimeDirectory(root, runtimeDir) && project == "stackkit-"+filepath.Base(runtimeDir)
 	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, compose, overlay, project, service, false, cache)
 	if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, compose, project, claimed, false)) {
-		if priorCompose == "" || !isKitCoreRuntimeDirectory(root, runtimeDir) || !filepath.IsAbs(priorCompose) {
+		if !isKitCoreRuntimeDirectory(root, runtimeDir) || !filepath.IsAbs(prior.ComposePath) ||
+			filepath.Base(runtimeDir) != prior.Runtime || project != prior.Project {
 			if !ok {
 				return false, composeUnavailable
 			}
 			return false, composeDiffers
 		}
-		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, priorCompose, overlay, project, service, true, cache)
-		if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, priorCompose, project, claimed, true)) {
+		if cache == nil {
+			cache = newComposeHashCache()
+		}
+		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, prior.ComposePath, overlay, project, service, true, cache)
+		if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, prior.ComposePath, project, claimed, true)) {
 			if !ok {
 				return false, priorComposeUnavailable
 			}
+			return false, priorComposeDiffers
+		}
+		// The hash above is a label anybody can copy. Docker itself says which
+		// image runs, which of its ports is published and what is mounted.
+		if !cache.runsPriorService(ctx, root, runtimeDir, prior.ComposePath, overlay, project, service, listener, container) {
 			return false, priorComposeDiffers
 		}
 	}
@@ -272,6 +316,8 @@ func verifyContainerListener(
 	}
 	return true, ""
 }
+
+var kitCoreRuntimes = []string{"basement-core", "cloud-core-standalone", "cloud-core-joined"}
 
 const rootServerUser = "0:0"
 
@@ -287,10 +333,10 @@ func startedAsRootBeforeHandBack(ctx context.Context, root, runtimeDir, composeP
 }
 
 // isKitCoreRuntimeDirectory reports whether runtimeDir is the runtime of a
-// kit core whose prior Compose a checkpoint seals: the Basement core, the
+// kit core whose prior Compose a signed source holds: the Basement core, the
 // Cloud standalone core or the joined Cloud core of a Modern Homelab.
 func isKitCoreRuntimeDirectory(root, runtimeDir string) bool {
-	for _, core := range []string{"basement-core", "cloud-core-standalone", "cloud-core-joined"} {
+	for _, core := range kitCoreRuntimes {
 		if runtimeDir == filepath.Join(root, ".stackkit", "runtime", core) {
 			return true
 		}
