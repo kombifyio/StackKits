@@ -32,8 +32,9 @@ function compareVersions(left, right) {
 }
 
 // The public mirror also runs this renderer on its own. Both its structured
-// notes and Markdown use the same definition of an issue reference.
-const issueWord = /(?<![\w-])(?:platform|kombify-[A-Z][A-Za-z0-9]*)-[a-z0-9]{3,8}(?:\.\d+)*(?![\w-]|\.[\da-zA-Z])/gu;
+// notes and Markdown use the same definition of an issue reference. A decision
+// id (D-<date>-<number>) is one too: the public docs refuse notes that carry it.
+const issueWord = /(?<![\w-])(?:(?:platform|kombify-[A-Z][A-Za-z0-9]*)-[a-z0-9]{3,8}(?:\.\d+)*|D-\d{4}-\d{2}-\d{2}-\d{2})(?![\w-]|\.[\da-zA-Z])/gu;
 const issueOnly = new RegExp("^" + issueWord.source + "$", "u");
 // As in the workspace note checker, letter-only IDs need positive evidence.
 // "platform-wide" and names like "kombify-Cloud-main" are ordinary prose.

@@ -51892,7 +51892,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:b4708781fae283e7f1b50a71e91d5cc2f1d0603ec33eee9c80b5443b54a5fca3",
+          "contractHash": "sha256:845a5fe4814d84e299c83ed70d536295bc45fb093bcae364acdec5b883c6fa0c",
           "id": "n8n",
           "inputBindings": [
             {
@@ -52078,8 +52078,8 @@
             },
             "id": "n8n",
             "image": {
-              "digest": "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce",
-              "ref": "ghcr.io/n8n-io/n8n:3.7.8"
+              "digest": "sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc",
+              "ref": "ghcr.io/n8n-io/n8n:3.7.9"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -52151,8 +52151,8 @@
         "entryComponentRef": "n8n",
         "execution": "executable",
         "image": {
-          "digest": "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce",
-          "ref": "ghcr.io/n8n-io/n8n:3.7.8"
+          "digest": "sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc",
+          "ref": "ghcr.io/n8n-io/n8n:3.7.9"
         },
         "kind": "container"
       },

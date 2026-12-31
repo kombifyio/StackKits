@@ -227,7 +227,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "2.1.4-alpine", Ref: "docker.io/library/eclipse-mosquitto:2.1.4-alpine", Digest: "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"},
 	}},
 	"stackkits-n8n-runtime": {Component: "n8n", Images: []workloadReleaseImage{
-		{Release: "3.7.8", Ref: "ghcr.io/n8n-io/n8n:3.7.8", Digest: "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"},
+		{Release: "3.7.9", Ref: "ghcr.io/n8n-io/n8n:3.7.9", Digest: "sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc"},
 	}},
 	"stackkits-navidrome-runtime": {Component: "navidrome", Images: []workloadReleaseImage{
 		{Release: "0.66.0", Ref: "docker.io/deluan/navidrome:0.66.0", Digest: "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f"},

@@ -203,12 +203,12 @@ by StackKits; the upstream image retains its bundled dependency notices.
 ## n8n visual workflow editor (owner hardware)
 
 The optional explicitly selected `automation-workflows` (`n8n`) workload uses the
-unmodified upstream n8n `3.7.8` container image (`ghcr.io/n8n-io/n8n:3.7.8`),
+unmodified upstream n8n `3.7.9` container image (`ghcr.io/n8n-io/n8n:3.7.9`),
 pinned to multi-platform digest
-`sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce`,
+`sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc`,
 paired with the pinned PostgreSQL 18 image.
-Source: [n8n 3.7.8](https://github.com/n8n-io/n8n/tree/n8n%403.7.8).
-The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.7.8/LICENSE.md)
+Source: [n8n 3.7.9](https://github.com/n8n-io/n8n/tree/n8n%403.7.9).
+The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.7.9/LICENSE.md)
 is the n8n Sustainable Use License (personal, non-commercial and internal
 business use on owner-operated hardware; enterprise files carry separate terms).
 StackKits generates self-hosted configuration for the owner's own node only,

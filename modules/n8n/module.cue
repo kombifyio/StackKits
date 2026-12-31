@@ -39,7 +39,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "n8n"
 			type:     "application"
 			image:    "ghcr.io/n8n-io/n8n"
-			tag:      "3.7.8@sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"
+			tag:      "3.7.9@sha256:99c1425f3661ec39acabcb81d0155957a928e4b56a484c29cf15272bb1153bdc"
 			required: false
 			status:   "implemented"
 
