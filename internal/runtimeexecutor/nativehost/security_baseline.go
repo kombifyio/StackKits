@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
@@ -216,6 +217,11 @@ func (osCommandRunner) Run(ctx context.Context, command Command) error {
 	cmd.Stdout = output
 	cmd.Stderr = output
 	if err := cmd.Run(); err != nil {
+		// The policy ends with a sentence for the person in front of the server.
+		// An exit status alone would leave them without a way on.
+		if reason := output.lastLine(); reason != "" && ctx.Err() == nil {
+			return errors.New(reason)
+		}
 		return fmt.Errorf("security-baseline process failed: %w", err)
 	}
 	if output.exceeded {
@@ -225,8 +231,14 @@ func (osCommandRunner) Run(ctx context.Context, command Command) error {
 }
 
 type boundedBuffer struct {
+	content   bytes.Buffer
 	remaining int
 	exceeded  bool
+}
+
+func (b *boundedBuffer) lastLine() string {
+	lines := strings.Split(strings.TrimSpace(b.content.String()), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func (b *boundedBuffer) Write(value []byte) (int, error) {
@@ -236,5 +248,6 @@ func (b *boundedBuffer) Write(value []byte) (int, error) {
 		b.exceeded = true
 	}
 	b.remaining -= len(value)
+	b.content.Write(value)
 	return original, nil
 }

@@ -261,7 +261,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			]
 			// The one pack whose weights the offline bundle carries.
 			offlineModel: {
-				command: ["set -eu; model=\"$1\"; expected=\"$2\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Local Ollama is unavailable\" >&2; exit 1; fi; sleep 1; done; ollama create \"$model\" -f /run/stackkit/offline-model/Modelfile; ollama show --modelfile \"$model\" | grep -qF \"$expected\" || { echo \"Local model weights differ from the admitted bundle\" >&2; exit 1; }; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\"", "ollama-model-import", "qwen2.5-coder:1.5b", "sha256-7628c5cfd1a3f958ebcd9d96293acc725acbe5e74c9cba2c2d4b421cfde7e0d6"]
+				command: ["set -eu; model=\"$1\"; expected=\"$2\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Local Ollama is unavailable\" >&2; exit 1; fi; sleep 1; done; ollama create \"$model\" -f /run/stackkit/offline-model/Modelfile; ollama show --modelfile \"$model\" | grep -qF \"$expected\" || { echo \"Local model weights differ from the admitted bundle\" >&2; exit 1; }; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\"", "ollama-model-import", "qwen2.5-coder:1.5b", "sha256-29d8c98fa6b098e200069bfb88b9508dc3e85586d20cba59f8dda9a808165104"]
 				target: "/run/stackkit/offline-model"
 			}
 			dependsOn: ["ollama"]

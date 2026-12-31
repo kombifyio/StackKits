@@ -128,15 +128,53 @@ func inspectOCIArchive(input io.Reader, image Image, platform Platform) error {
 	}
 	visited := map[string]bool{}
 	matchedPlatform := false
+	described := func(descriptor oci.Descriptor) (content, error) {
+		blob, ok := blobs[descriptor.Digest.String()]
+		if !ok || descriptor.Size != blob.size || len(descriptor.URLs) != 0 || len(descriptor.Data) != 0 {
+			return content{}, errors.New("offline image descriptor is missing, external or has a different size")
+		}
+		return blob, nil
+	}
+	// An attestation says how the image was built and runs nowhere, so its parts
+	// only have to be the ones it names, and statements. Docker 29.1 and later
+	// save it with the image and load no archive without it.
+	visitAttestation := func(descriptor oci.Descriptor) error {
+		blob, err := described(descriptor)
+		if err != nil {
+			return err
+		}
+		var document oci.Manifest
+		if descriptor.MediaType != oci.MediaTypeImageManifest || json.Unmarshal(blob.metadata, &document) != nil || document.SchemaVersion != 2 {
+			return errors.New("offline image attestation is invalid")
+		}
+		if document.Config.MediaType == oci.MediaTypeEmptyJSON && bytes.Equal(document.Config.Data, blobs[document.Config.Digest.String()].metadata) {
+			document.Config.Data = nil // A copy of the blob beside it.
+		} else if document.Config.MediaType != oci.MediaTypeImageConfig {
+			return fmt.Errorf("offline image attestation configuration %q is not admitted", document.Config.MediaType)
+		}
+		for _, layer := range document.Layers {
+			if layer.MediaType != "application/vnd.in-toto+json" {
+				return fmt.Errorf("offline image attestation media type %q is not admitted", layer.MediaType)
+			}
+		}
+		for _, part := range append(document.Layers, document.Config) {
+			if _, err := described(part); err != nil {
+				return err
+			}
+			visited[part.Digest.String()] = true
+		}
+		visited[descriptor.Digest.String()] = true
+		return nil
+	}
 	var visit func(oci.Descriptor, int) error
 	visit = func(descriptor oci.Descriptor, depth int) error {
 		if depth > 6 {
 			return errors.New("offline image descriptor graph is too deep")
 		}
 		digest := descriptor.Digest.String()
-		blob, ok := blobs[digest]
-		if !ok || descriptor.Size != blob.size || len(descriptor.URLs) != 0 || len(descriptor.Data) != 0 {
-			return errors.New("offline image descriptor is missing, external or has a different size")
+		blob, err := described(descriptor)
+		if err != nil {
+			return err
 		}
 		if visited[digest] {
 			return nil
@@ -155,6 +193,17 @@ func inspectOCIArchive(input io.Reader, image Image, platform Platform) error {
 					if err := visit(child, depth+1); err != nil {
 						return err
 					}
+				}
+			}
+			// Only an attestation the image's own index names, of a variant
+			// that is here.
+			for _, child := range document.Manifests {
+				_, exported := blobs[child.Digest.String()]
+				if !exported || child.Annotations["vnd.docker.reference.type"] != "attestation-manifest" || !visited[child.Annotations["vnd.docker.reference.digest"]] {
+					continue
+				}
+				if err := visitAttestation(child); err != nil {
+					return err
 				}
 			}
 		case oci.MediaTypeImageManifest, "application/vnd.docker.distribution.manifest.v2+json":

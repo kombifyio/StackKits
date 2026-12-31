@@ -903,6 +903,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.82 (2026-12-31)
+
+### Fixed
+
+* **full-local:** Apply finishes on a home without internet
+* **full-local:** a Full Local home can be set up again
+* **full-local:** an offline bundle takes the build attestation Docker 29.1 saves with an image
+* **apply:** show why the security settings of the server were refused
+* **full-local:** generate finds each core service by its own line
+
+### Changed
+
+* **app-access:** an app call does not decrypt the certificate authority's key
+
 ## 0.72.81 (2026-12-31)
 
 ### Changed

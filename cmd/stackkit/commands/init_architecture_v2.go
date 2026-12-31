@@ -736,6 +736,10 @@ func printArchitectureV2InitSummary(specPath string) {
 	printInfo("No services have been installed. Review this file before continuing.")
 	printInfo("Next: validate your choices with stackkit validate --spec %s", shellArgument(specPath))
 	printInfo("Then prepare the deployment with stackkit generate --spec %s", shellArgument(specPath))
+	if profile, err := runtimeprofile.FromBootEnv(); err == nil && profile.FullLocal() {
+		printInfo("While this server is still online, run once: stackkit host security repair --site-kind home --apply")
+		printInfo("It sets up the firewall and the ssh login guard. Without internet they cannot be installed, and Apply stops.")
+	}
 	printInfo("Keep this directory: it holds your configuration and local lifecycle evidence.")
 }
 

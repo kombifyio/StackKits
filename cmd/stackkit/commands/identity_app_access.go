@@ -95,6 +95,9 @@ func runIdentityAppAccess(cmd *cobra.Command, _ []string) error {
 		request.ServerID == "" || request.UseCase == "" || request.Alternative == "" {
 		return refuse(appAccessRequestInvalid)
 	}
+	// Decrypting the certificate authority's key takes about 0.3 seconds on a
+	// home server, and this command never uses it.
+	localevidence.TrustSignedStepCAKeyFit()
 	root := getWorkDir()
 	account, linked := photoFactsAccount(root, request.ServerID)
 	if !linked {

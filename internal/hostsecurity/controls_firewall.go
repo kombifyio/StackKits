@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -229,9 +230,16 @@ func (o *observation) compareHomeRuleset(ctx context.Context) (State, string, st
 }
 
 var nftCounterPattern = regexp.MustCompile(`counter packets [0-9]+ bytes [0-9]+`)
+var nftSetPattern = regexp.MustCompile(`\{ [^{}\n]+ \}`)
 
 func normalizeRuleset(text string) string {
 	text = nftCounterPattern.ReplaceAllString(text, "counter")
+	// The kernel lists the elements of a set in an order of its own.
+	text = nftSetPattern.ReplaceAllStringFunc(text, func(set string) string {
+		elements := strings.Split(strings.Trim(set, "{} "), ", ")
+		sort.Strings(elements)
+		return "{ " + strings.Join(elements, ", ") + " }"
+	})
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {

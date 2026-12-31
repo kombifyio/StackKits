@@ -1882,11 +1882,9 @@ _stackBrandAccentHexV1: {
 		network: tls: defaultMode: "internal" | "off"
 		routes?: [string]: {exposure: !="public"}
 		access?: [string]: {exposure: "local-only" | "remote-private"}
-		if data != _|_ {
-			data: {
-				defaultAuthority: "home" | "per-workload"
-				bindings?: [string]: {cloudCopyAllowed: false}
-			}
+		data?: {
+			defaultAuthority: "home" | "per-workload"
+			bindings?: [string]: {cloudCopyAllowed: false}
 		}
 		workloads?: [string]: {settings?: #FullLocalAISettingsV1}
 		modules?: [string]: {settings?: #FullLocalAISettingsV1}

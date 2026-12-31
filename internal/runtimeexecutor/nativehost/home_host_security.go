@@ -116,6 +116,10 @@ func (e *HomeHostSecurityExecutor) Execute(ctx context.Context, request runtimee
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("enforce the Home host security baseline: %w", err)
 	}
 	if err := validateHomeHostSecurityObservation(observation, startedAt, e.clock().UTC()); err != nil {
+		if network != nil {
+			// Full Local installs no package, so the owner does it before.
+			return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("%s. A homelab without internet does not set this up itself: run `stackkit host security repair --site-kind home --apply` once while this server is online, then apply again", err)
+		}
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
 	evidence, err := json.Marshal(observation)

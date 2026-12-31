@@ -34,7 +34,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const offlineModelSource = "internal/architecturev2renderer/private_ai_model_packs.go"
+const (
+	offlineModelSource = "internal/architecturev2renderer/private_ai_model_packs.go"
+	// The module states the same hash in the import command of an offline home.
+	offlineModelModule = "modules/ollama/module.cue"
+)
 
 var moduleModelImportRoot string
 
@@ -65,6 +69,13 @@ func runModuleModelImport(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	modulePath := filepath.Join(moduleModelImportRoot, offlineModelModule)
+	// #nosec G304 -- One fixed source below the selected root.
+	module, err := os.ReadFile(modulePath)
+	if err != nil {
+		return err
+	}
+	moduleAfter := slices.Clone(module)
 	models := offlineModel.FindAllSubmatchIndex(source, -1)
 	if len(models) == 0 {
 		return fmt.Errorf("%s names no offline model", offlineModelSource)
@@ -93,12 +104,20 @@ func runModuleModelImport(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("import %s:%s with %s: %w", part(1), part(2), architecturev2renderer.OllamaImageRef, err)
 		}
 		output.Info("%s:%s imported weights %s", part(1), part(2), imported)
+		stated := []byte(`"` + part(1) + ":" + part(2) + `", "sha256-` + part(4) + `"`)
+		if bytes.Count(moduleAfter, stated) != 1 {
+			return fmt.Errorf("%s does not state the recorded weights of %s:%s once", offlineModelModule, part(1), part(2))
+		}
+		moduleAfter = bytes.Replace(moduleAfter, stated, []byte(`"`+part(1)+":"+part(2)+`", "sha256-`+imported+`"`), 1)
 		after = slices.Replace(after, at[10], at[11], []byte(architecturev2renderer.OllamaImageDigest)...)
 		after = slices.Replace(after, at[8], at[9], []byte(imported)...)
 	}
 	if bytes.Equal(source, after) {
 		output.Success("The offline model is recorded for the catalog's Ollama")
 		return nil
+	}
+	if err := (imageUpdate{path: modulePath, before: module, after: moduleAfter}).publish(); err != nil {
+		return err
 	}
 	return imageUpdate{path: path, before: source, after: after}.publish()
 }

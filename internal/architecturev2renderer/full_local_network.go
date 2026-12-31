@@ -26,10 +26,15 @@ func coreFullLocalNetworkFragment(policy runtimeprofile.LocalNetwork, network st
 
 var fullLocalCoreNetworks = hostsecurity.CoreContainerNetworks()
 
-const (
-	fullLocalRemoteConnectorAnchor   = "    name: " + hostsecurity.RemoteConnectorNetwork + "\n"
-	fullLocalRemoteConnectorInternal = "    internal: true\n"
-)
+const fullLocalRemoteConnector = "    name: " + hostsecurity.RemoteConnectorNetwork + "\n" +
+	"    driver_opts:\n      com.docker.network.bridge.name: " + hostsecurity.RemoteConnectorBridge + "\n"
+
+// Full Local has no way in from outside: the remote listener's network has no
+// egress either, and like every other network it runs on a bridge this home owns.
+func fullLocalOwnedRemoteConnector(policy runtimeprofile.LocalNetwork) string {
+	return "    name: " + hostsecurity.RemoteConnectorNetwork + "\n" +
+		coreFullLocalNetworkFragment(policy, hostsecurity.RemoteConnectorNetwork) + "    internal: true\n"
+}
 
 func coreDNSServices(compose []byte) ([]string, error) {
 	var document struct {
@@ -67,18 +72,17 @@ func renderFullLocalCoreNetwork(unit RenderUnit, compose []byte) ([]byte, error)
 		}
 		compose = bytes.Replace(compose, []byte(anchor), []byte(anchor+coreFullLocalNetworkFragment(*policy, network)), 1)
 	}
-	// Full Local has no reach path: the remote listener's connector network
-	// carries no egress either.
-	if bytes.Count(compose, []byte(fullLocalRemoteConnectorAnchor)) != 1 {
+	if bytes.Count(compose, []byte(fullLocalRemoteConnector)) != 1 {
 		return nil, fail(ErrOutputChanged, "core.network", "missing unique remote connector network")
 	}
-	compose = bytes.Replace(compose, []byte(fullLocalRemoteConnectorAnchor), []byte(fullLocalRemoteConnectorAnchor+fullLocalRemoteConnectorInternal), 1)
+	compose = bytes.Replace(compose, []byte(fullLocalRemoteConnector), []byte(fullLocalOwnedRemoteConnector(*policy)), 1)
 	services, err := coreDNSServices(compose)
 	if err != nil {
 		return nil, err
 	}
 	for _, service := range services {
-		anchor := "  " + service + ":\n"
+		// From the line's start: another service may name this one deeper in.
+		anchor := "\n  " + service + ":\n"
 		resolver := policy.Resolver
 		if service == "lan-dns" {
 			resolver = "127.0.0.1"
@@ -121,11 +125,11 @@ func stripFullLocalCoreNetwork(compose []byte) ([]byte, bool) {
 		}
 		compose = bytes.Replace(compose, []byte(block), []byte(anchor), 1)
 	}
-	connector := fullLocalRemoteConnectorAnchor + fullLocalRemoteConnectorInternal
+	connector := fullLocalOwnedRemoteConnector(policy)
 	if bytes.Count(compose, []byte(connector)) != 1 {
 		return nil, false
 	}
-	compose = bytes.Replace(compose, []byte(connector), []byte(fullLocalRemoteConnectorAnchor), 1)
+	compose = bytes.Replace(compose, []byte(connector), []byte(fullLocalRemoteConnector), 1)
 	services, err := coreDNSServices(compose)
 	if err != nil {
 		return nil, false

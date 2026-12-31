@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kombifyio/stackkits/foundation"
@@ -966,6 +967,9 @@ func validateBasementStepCA(directory string, owner OwnerCustody, joined *Joined
 	if underAuthority && !bytes.Equal(intermediateRaw, []byte(joined.IntermediatePEM)) {
 		return errors.New("localevidence: Basement runtime step-ca intermediate differs from the joined-core anchor")
 	}
+	if stepCAKeyFitTrusted.Load() {
+		return nil
+	}
 	password, err := os.ReadFile(filepath.Join(directory, "step-ca", "secrets", "password")) //nolint:gosec // closed signed inventory
 	if err != nil {
 		return err
@@ -1002,6 +1006,17 @@ func validateBasementStepCA(directory string, owner OwnerCustody, joined *Joined
 // caller still reads all files and verifies their MACs and the manifest each
 // time; only the same bytes are not decrypted again.
 var stepCAKeyFit rememberedFit
+
+// stepCAKeyFitTrusted is set by TrustSignedStepCAKeyFit alone.
+var stepCAKeyFitTrusted atomic.Bool
+
+// TrustSignedStepCAKeyFit lets this process take the owner's signature for it
+// that the step-ca intermediate key fits its certificate, instead of decrypting
+// the key once more. Everything else about the custody stays verified: the
+// manifest signature, every file's MAC, so also those of the key and its
+// password, and the certificate chain. It is for a command that ends after one
+// question and never uses that key; no other process may call it.
+func TrustSignedStepCAKeyFit() { stepCAKeyFitTrusted.Store(true) }
 
 type rememberedFit struct {
 	mu   sync.Mutex
