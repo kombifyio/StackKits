@@ -44,6 +44,7 @@ func (custody MaterializedRuntimeCustody) Graph() restoreactivation.RuntimeRecov
 	graph.ComposeRuntimes = append([]restoreactivation.ComposeRuntime(nil), graph.ComposeRuntimes...)
 	graph.Volumes = append([]string(nil), graph.Volumes...)
 	graph.VolumeDetails = append([]restoreactivation.Volume(nil), graph.VolumeDetails...)
+	graph.OwnApplicationVolumes = append([]string(nil), graph.OwnApplicationVolumes...)
 	return graph
 }
 
@@ -186,7 +187,7 @@ func runtimeMaterializationFiles(
 		manifestHash != snapshot.Lineage.ManifestHash || graph.PlanBinding != snapshot.Lineage.Binding ||
 		graph.ManifestHash != manifestHash || graph.OperationID != snapshot.OperationID ||
 		graph.CorePolicyArtifactID != snapshot.CorePolicyArtifactID ||
-		graph.CorePolicyDigest != snapshot.KopiaSnapshotAnchor.PolicyArtifactDigest {
+		graph.SnapshotPolicyDigest() != snapshot.KopiaSnapshotAnchor.PolicyArtifactDigest {
 		return empty, nil, errors.New("executor state: runtime graph differs from signed checkpoint lineage")
 	}
 	manifestPaths := make(map[string]string, len(manifest.Artifacts))

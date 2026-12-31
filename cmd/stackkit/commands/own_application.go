@@ -27,7 +27,7 @@ func init() {
 	agentPromptBodies["homelab-agent"] = string(raw)
 }
 func newOwnApplicationCommand() *cobra.Command {
-	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, service, capabilityFile, checkpoint, imageIdentityFile, imageAdmissionFile, canaryOutcomeFile string
+	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, service, capabilityFile, checkpoint, imageIdentityFile, imageAdmissionFile, canaryOutcomeFile, restoreResult string
 	var dry, approved, deleteData, keepSecrets, outputJSON, allowMajor bool
 	var adoption ownApplicationAdoptionFlags
 	c := &cobra.Command{Use: "own", Short: "Render or operate one Homelab-owned container or Compose project on this node, or adopt an existing container (--from-container)", Annotations: map[string]string{noDeployObservabilityAnnotation: "true"}, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -57,7 +57,7 @@ func newOwnApplicationCommand() *cobra.Command {
 			if reverseRequested {
 				return writeOwnApplicationReverseFailure(cmd, name, operation, code, err)
 			}
-			return writeOwnApplicationFailure(cmd, action, name, imageTag != "" || checkpoint != "", code, err)
+			return writeOwnApplicationFailure(cmd, action, name, imageTag != "" || checkpoint != "" || action == ownApplicationRestoreData, code, err)
 		}
 		if action == "trial" {
 			return runOwnApplicationTrial(cmd, name, document, fail)
@@ -80,6 +80,9 @@ func newOwnApplicationCommand() *cobra.Command {
 		}
 		if checkpoint != "" && (action != "rollback" && action != "discard-checkpoint" || document != "" || secretsFile != "" || resolvedImage != "" || resolvedImagesFile != "" || installationFile != "") {
 			return fail(ownAppReasonInvalidRequest, errors.New("--checkpoint names a tag update's data checkpoint: --action rollback or discard-checkpoint without a document, secrets, resolved images or installation file"))
+		}
+		if (action == ownApplicationRestoreData) != (restoreResult != "") || restoreResult != "" && (document != "" || secretsFile != "" || resolvedImage != "" || resolvedImagesFile != "" || installationFile != "" || deleteData || keepSecrets) {
+			return fail(ownAppReasonInvalidRequest, errors.New("--action restore-data takes the staged backup as --restore-result, without a document, secrets, resolved images, installation file or removal flags"))
 		}
 		receipted := false
 		if decisionReceiptPresented() {
@@ -187,10 +190,13 @@ func newOwnApplicationCommand() *cobra.Command {
 					return fail(ownAppReasonCapability, err)
 				}
 			} else if capabilityFile != "" {
-				return fail(ownAppReasonInvalidRequest, errors.New("--capability admits an executed start, stop, restart, update or rollback on a managed node only"))
+				return fail(ownAppReasonInvalidRequest, errors.New("--capability admits an executed start, stop, restart, update, rollback, restore-data or discard-checkpoint on a managed node only"))
 			}
 			if i, err = ownApplicationInstallation(authority); err != nil {
 				return fail(ownAppReasonInstallation, err)
+			}
+			if action == ownApplicationRestoreData {
+				return runOwnApplicationDataRestore(cmd, authority, i, ownapplication.DataRestoreRequest{Name: name, RestoreResultID: strings.TrimSpace(restoreResult), DryRun: dry, OperationID: operation, ReviewDigest: review, OwnerApproved: approved}, fail)
 			}
 			if action == "create" || action == "update" || action == "rollback" {
 				state, e := ownapplication.Load(getWorkDir())
@@ -263,7 +269,7 @@ func newOwnApplicationCommand() *cobra.Command {
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
-	c.Flags().StringVar(&action, "action", "render", "create, update, rollback, start, stop, restart, remove, status, logs, render, discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)")
+	c.Flags().StringVar(&action, "action", "render", "create, update, rollback, start, stop, restart, remove, status, logs, render, restore-data (put its data back from a staged backup), discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)")
 	c.Flags().StringVar(&name, "name", "", "Application DNS name, without the reserved own- prefix")
 	c.Flags().StringVar(&document, "document", "", "Homelab own-application/v5 JSON document (1 to 8 services, start commands, several volumes, configuration files and web addresses), or the earlier v1, v2 or v3 (outbound Internet requires the managed host firewall)")
 	c.Flags().StringVar(&installationFile, "installation-file", "", "Offline installation context; dry-run only")
@@ -284,7 +290,8 @@ func newOwnApplicationCommand() *cobra.Command {
 	c.Flags().StringVar(&service, "service", "", "With --image-tag: the service of a homelab.own-application/v5 application to update; required when it has several. Every other service keeps its exact image")
 	c.Flags().BoolVar(&allowMajor, "allow-major", false, "With --image-tag: admit a different major version, or a running image that names no version; never a downgrade or another variant")
 	c.Flags().StringVar(&checkpoint, "checkpoint", "", "Rollback: restore the data checkpoint this tag update operation took, then return to its prior image; discard-checkpoint: remove its retained copy")
-	c.Flags().StringVar(&capabilityFile, "capability", "", "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update or rollback")
+	c.Flags().StringVar(&restoreResult, "restore-result", "", "restore-data: ID (sha256:…) of the staged result stackkit backup restore returned; only this application's data goes back, with a data checkpoint, verification and automatic return")
+	c.Flags().StringVar(&capabilityFile, "capability", "", "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update, rollback, restore-data or discard-checkpoint")
 	c.Flags().StringVar(&adoption.container, "from-container", "", "Stack it: adopt this existing container (ID or name) StackKits did not install, rebuilt as an own application")
 	c.Flags().StringVar(&adoption.phase, "phase", "", "Adoption phase: inspect, plan, adopt or verify")
 	c.Flags().StringVar(&adoption.planDigest, "plan-digest", "", "Exact adoption plan digest returned by --phase plan; required for --phase adopt")

@@ -269,7 +269,7 @@
       }
     },
     "OwnApplicationLifecycle": {
-      "description": "OwnApplicationLifecycle authorizes exactly one reviewed action (start, stop, restart, update, rollback or discard-checkpoint) of one own application on a managed node: the operation ID and the review digest its dry run returned. It grants no create, remove, data deletion, server or provider authority. The consumer compares every field with the call it admits.",
+      "description": "OwnApplicationLifecycle authorizes exactly one reviewed action (start, stop, restart, update, rollback, discard-checkpoint or restore-data) of one own application on a managed node: the operation ID and the review digest its dry run returned. It grants no create, remove, data deletion, server or provider authority. The consumer compares every field with the call it admits.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -281,7 +281,7 @@
       "properties": {
         "action": {
           "type": "string",
-          "pattern": "^(start|stop|restart|update|rollback|discard-checkpoint)$"
+          "pattern": "^(start|stop|restart|update|rollback|discard-checkpoint|restore-data)$"
         },
         "name": {
           "type": "string",

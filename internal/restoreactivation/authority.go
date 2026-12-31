@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
@@ -177,7 +178,8 @@ func BindRuntimeRecoveryGraph(graph RuntimeRecoveryGraph, restoreResult backupli
 // library (class photos) is never captured, so it is never staged and must
 // stay live instead of failing activation. A whole-root snapshot (no class
 // sources) stages the full graph. A staged source outside the graph fails
-// closed, so a non-empty source list always selects at least one volume. The
+// closed, so a non-empty source list always selects at least one volume.
+// Staged data of own applications stays unused: it is no part of the kit. The
 // set hash covers exactly the activated volumes, as the selected-workload
 // authority does.
 func stagedVolumeSet(graph RuntimeRecoveryGraph, result backuplifecycle.RestoreResult) ([]Volume, []string, string, error) {
@@ -187,7 +189,12 @@ func stagedVolumeSet(graph RuntimeRecoveryGraph, result backuplifecycle.RestoreR
 	}
 	staged := make(map[string]struct{}, len(sources))
 	for _, source := range sources {
-		staged[source.VolumeName] = struct{}{}
+		if !slices.Contains(graph.OwnApplicationVolumes, source.VolumeName) {
+			staged[source.VolumeName] = struct{}{}
+		}
+	}
+	if len(staged) == 0 {
+		return nil, nil, "", errors.New("restoreactivation: restore result staged only own applications, which this activation leaves as they are")
 	}
 	selected := make([]Volume, 0, len(graph.VolumeDetails))
 	for _, volume := range graph.VolumeDetails {
@@ -255,7 +262,7 @@ func bindRestoreResult(
 	if stagingLeaf != hex.EncodeToString(expectedLeaf[:]) {
 		return errors.New("restoreactivation: restore staging path does not derive from the signed restore operation")
 	}
-	if result.Request.PolicyArtifactDigest != graph.CorePolicyDigest ||
+	if result.Request.PolicyArtifactDigest != graph.SnapshotPolicyDigest() ||
 		result.Request.PolicyArtifactDigest != result.RecoveryAnchor.PolicyArtifactDigest {
 		return errors.New("restoreactivation: restore result policy binding is incomplete")
 	}

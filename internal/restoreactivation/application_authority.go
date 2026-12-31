@@ -148,7 +148,8 @@ func deriveSelectedSourceAuthority(workspace string, plan generationartifact.Ver
 	if err != nil {
 		return Authority{}, err
 	}
-	graph := RuntimeRecoveryGraph{PlanBinding: plan.Binding(), PlanHash: plan.Binding().PlanHash, ManifestHash: manifestHash, CorePolicyDigest: derived.policyArtifact.SHA256, StagingRoot: derived.stagingRoot}
+	backupPolicyDigest, _ := ownApplicationPolicy(workspace, derived.policyArtifact)
+	graph := RuntimeRecoveryGraph{PlanBinding: plan.Binding(), PlanHash: plan.Binding().PlanHash, ManifestHash: manifestHash, CorePolicyDigest: derived.policyArtifact.SHA256, BackupPolicyDigest: backupPolicyDigest, StagingRoot: derived.stagingRoot}
 	if err = bindRestoreResult(graph, result); err != nil {
 		return Authority{}, err
 	}

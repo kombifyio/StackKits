@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "6365e09a9ad32f4729f209230b0e9ee95ecaf542",
-  "authority_bundle_sha256": "ae3b17841f83925545d52c6c2b848fda3e6c6a0b8ca04abfc0d5a5d0d3d6dd09",
+  "source_sha": "2bb9fdd2dbb9180f5d19911d0f7611629350622a",
+  "authority_bundle_sha256": "737bf9af6a8eb7518e8b6dee3b12e08661cb85718cf940c45a4897392f40d26e",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -20984,7 +20984,7 @@
       "id": "stackkit.restore",
       "tool_name": "stackkit_restore",
       "title": "Restore",
-      "description": "Use to restore one signed snapshot. Verifies it and restores into isolated staging; live volumes change only with stackkit_backup_restore_activate.",
+      "description": "Use to restore one signed snapshot. Verifies it and restores into isolated staging; live volumes change only with stackkit_backup_restore_activate, or for one own application with its restore-data action.",
       "command": [
         "backup",
         "restore"
@@ -21358,5 +21358,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "65dbfa0afd824ce9e8349a325fc8b4b283ef4d25be3142d52ccb8911109794c0"
+  "catalog_sha256": "d51d2c1d81ec52bc1020d2ac91da406f1db747fb78781b0d12cfdae84b5fe7a8"
 }

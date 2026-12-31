@@ -1175,7 +1175,7 @@
           "name": "action",
           "type": "string",
           "default": "render",
-          "description": "create, update, rollback, start, stop, restart, remove, status, logs, render, discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)",
+          "description": "create, update, rollback, start, stop, restart, remove, status, logs, render, restore-data (put its data back from a staged backup), discard-checkpoint or trial (start a document in isolation, report whether it works and remove everything again)",
           "required": false
         },
         {
@@ -1199,7 +1199,7 @@
         {
           "name": "capability",
           "type": "string",
-          "description": "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update or rollback",
+          "description": "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update, rollback, restore-data or discard-checkpoint",
           "required": false
         },
         {
@@ -1374,6 +1374,12 @@
           "name": "restore-original",
           "type": "bool",
           "description": "Within 7 days of adoption: remove the rebuilt application and start the original again (requires --owner-approve)",
+          "required": false
+        },
+        {
+          "name": "restore-result",
+          "type": "string",
+          "description": "restore-data: ID (sha256:…) of the staged result stackkit backup restore returned; only this application's data goes back, with a data checkpoint, verification and automatic return",
           "required": false
         },
         {
@@ -6336,7 +6342,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit drive [flags]",
-      "short": "Use a connected drive for the backup or for media",
+      "short": "Check drive health and manage backups, media and application data",
       "description": "Use a drive connected to this server.\n\nA backup drive holds a second, encrypted copy of the local backup, with the\nsettings and keys of this server, and is updated after every backup run.\nA media drive stays mounted for the media\napplications. Files that are already on a drive are never changed; only an\nempty drive is formatted, and only with --erase.",
       "runnable": true,
       "examples": [],
@@ -6350,13 +6356,331 @@
         }
       ],
       "subcommands": [
+        "stackkit drive bindings",
+        "stackkit drive health",
+        "stackkit drive import-sd",
+        "stackkit drive library",
         "stackkit drive list",
+        "stackkit drive migrate",
+        "stackkit drive migrate-recover",
+        "stackkit drive migrate-release",
+        "stackkit drive migrate-rollback",
         "stackkit drive restore",
         "stackkit drive status",
         "stackkit drive stop",
         "stackkit drive sync",
         "stackkit drive use"
       ]
+    },
+    {
+      "path": "stackkit drive bindings",
+      "name": "bindings",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive bindings [flags]",
+      "short": "Manage the drive folders applications use",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": [
+        "stackkit drive bindings guard",
+        "stackkit drive bindings list",
+        "stackkit drive bindings prepare",
+        "stackkit drive bindings resume"
+      ]
+    },
+    {
+      "path": "stackkit drive bindings guard",
+      "name": "guard",
+      "parent": "stackkit drive bindings",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive bindings guard [flags]",
+      "short": "Check mounts once and stop writers on unhealthy bindings",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive bindings list",
+      "name": "list",
+      "parent": "stackkit drive bindings",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive bindings list [flags]",
+      "short": "Show binding keys, folders and fences",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive bindings prepare",
+      "name": "prepare",
+      "parent": "stackkit drive bindings",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive bindings prepare <app> <class> <drive> [flags]",
+      "short": "Prepare a folder on a mounted drive without moving existing data",
+      "description": "Choose photo-originals, photo-objects, files, documents, movies, system or database.\nMovies require a read-only library. System data and databases need a built-in SSD.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive bindings prepare immich photo-originals 4E1A-22F7 --owner-approve"
+        }
+      ],
+      "flags": [
+        {
+          "name": "component",
+          "type": "string",
+          "description": "Component within the application",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve preparing this binding",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive bindings resume",
+      "name": "resume",
+      "parent": "stackkit drive bindings",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive bindings resume <key> [flags]",
+      "short": "Check application data and restart the writers of a fenced binding",
+      "description": "Use a key from drive bindings list. Supply a trusted application consistency\nchecker by absolute path. It runs as root with the data folder as its only\nargument and must exit successfully before any writer can restart.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "check",
+          "type": "string",
+          "description": "Absolute path of the application's consistency checker",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve resuming this binding",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive health",
+      "name": "health",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive health [flags]",
+      "short": "Show SMART health and free space for each attached disk",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive import-sd",
+      "name": "import-sd",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive import-sd <card> <drive> [flags]",
+      "short": "Copy a card read-only and verify each new file on a mounted drive",
+      "description": "Choose two IDs from drive list. The card must be unmounted or mounted\nread-only. A writable drive receives its own sd-import binding. Files go\nbelow that binding and identical content in the same folder is skipped.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "dest-folder",
+          "type": "string",
+          "default": "import",
+          "description": "Relative folder within the drive's sd-import binding",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve copying this card",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive library",
+      "name": "library",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive library [flags]",
+      "short": "Move application libraries between this server and drives",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": [
+        "stackkit drive library cancel",
+        "stackkit drive library move",
+        "stackkit drive library status"
+      ]
+    },
+    {
+      "path": "stackkit drive library cancel",
+      "name": "cancel",
+      "parent": "stackkit drive library",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive library cancel <app> [flags]",
+      "short": "Stop a move and return to the original library",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve changing this library",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive library move",
+      "name": "move",
+      "parent": "stackkit drive library",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive library move <app> <drive|server> [flags]",
+      "short": "Copy, verify and switch a library, keeping the source",
+      "description": "Move the application's bound library or its installed server volume.\nThe workspace must hold drive migrate recovery evidence for the source in\n.stackkit/library-drives/<app>.recovery.json. A running writer needs a trusted\n/etc/stackkit/library/<app>/rebind executable (as for drive migrate --rebind).\nAn application-specific read-only check can be installed there as check.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "background",
+          "type": "bool",
+          "description": "Continue the move in the background",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve changing this library",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive library status",
+      "name": "status",
+      "parent": "stackkit drive library",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive library status <app> [flags]",
+      "short": "Show the last library move",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit drive list",
@@ -6375,6 +6699,202 @@
         }
       ],
       "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive migrate",
+      "name": "migrate",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive migrate <binding-key> <dest-drive|server> [flags]",
+      "short": "Move a library or replace a drive and retain the source",
+      "description": "Choose a binding key and a mounted drive, or explicitly choose server\nto stage on the system disk under the workspace. A plan-owned library needs\n--server-source and a key of the form app/component/class. Preview reports\nthe source filesystem UUID and estimates the pause including verification.\nSupply a recovery point tested within 45 days on a third physical disk.\nFor running containers --rebind must idempotently retarget stopped containers\nwithout starting them. It receives the old path, new path and container names.\nThe trusted read-only checker runs as root before and after the switch.\nAfter interruption see drive bindings list --json and use migrate-recover\nor migrate-rollback with the migration ID. JSON progress goes to stderr.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "check",
+          "type": "string",
+          "description": "Absolute path to a trusted read-only executable run as root with the data folder as its only argument",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve this drive operation",
+          "required": false
+        },
+        {
+          "name": "preview",
+          "type": "bool",
+          "description": "Measure a library move without changing anything",
+          "required": false
+        },
+        {
+          "name": "rebind",
+          "type": "string",
+          "description": "Trusted absolute executable to retarget stopped writers (from, to, names...)",
+          "required": false
+        },
+        {
+          "name": "recovery-device",
+          "type": "string",
+          "description": "Whole disk device of the backup, e.g. /dev/sdc",
+          "required": false
+        },
+        {
+          "name": "recovery-file",
+          "type": "string",
+          "description": "Recovery evidence JSON with sourceUUID, physical, testedAt and verified",
+          "required": false
+        },
+        {
+          "name": "recovery-physical-id",
+          "type": "string",
+          "description": "Backup disk physical ID as reported by drive list --json",
+          "required": false
+        },
+        {
+          "name": "recovery-source-uuid",
+          "type": "string",
+          "description": "Source filesystem UUID covered by the recovery point",
+          "required": false
+        },
+        {
+          "name": "recovery-tested-at",
+          "type": "string",
+          "description": "Successful recovery test time (RFC3339)",
+          "required": false
+        },
+        {
+          "name": "recovery-verified",
+          "type": "bool",
+          "description": "Confirm the recovery test and the backup disk's physical independence",
+          "required": false
+        },
+        {
+          "name": "server-source",
+          "type": "string",
+          "description": "Absolute folder of an existing server library without a recorded path",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive migrate-recover",
+      "name": "migrate-recover",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive migrate-recover <migration-id> [flags]",
+      "short": "Resume a journalled library move on its recorded disks",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "check",
+          "type": "string",
+          "description": "Absolute path to a trusted read-only executable run as root with the data folder as its only argument",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve this drive operation",
+          "required": false
+        },
+        {
+          "name": "rebind",
+          "type": "string",
+          "description": "Trusted absolute executable to retarget stopped writers (from, to, names...)",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive migrate-release",
+      "name": "migrate-release",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive migrate-release <migration-id> [flags]",
+      "short": "Retire rollback without erasing the original drive",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve this drive operation",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive migrate-rollback",
+      "name": "migrate-rollback",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive migrate-rollback <migration-id> [flags]",
+      "short": "Return a migrated binding to its original drive after checking the data",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "check",
+          "type": "string",
+          "description": "Absolute path to a trusted read-only executable run as root with the data folder as its only argument",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve this drive operation",
+          "required": false
+        },
+        {
+          "name": "rebind",
+          "type": "string",
+          "description": "Trusted absolute executable to retarget stopped writers (from, to, names...)",
+          "required": false
+        },
         {
           "name": "json",
           "type": "bool",
@@ -6505,10 +7025,16 @@
       ],
       "flags": [
         {
+          "name": "app",
+          "type": "stringArray",
+          "description": "Application served by this library drive (repeat for each app)",
+          "required": false
+        },
+        {
           "name": "for",
           "type": "string",
           "default": "backup",
-          "description": "Which use ends: backup or media",
+          "description": "Which use ends: backup, media or library",
           "required": false
         },
         {
@@ -6567,8 +7093,8 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit drive use <drive> [flags]",
-      "short": "Use a drive for the backup copy or for media",
-      "description": "Use a drive for the second copy of the backup or for media.\n\nFor the backup, the first copy starts right away and every later backup run\nupdates it. For media, the drive is mounted now and after every restart, and\nthe command prints the folder for storage.mediaRoot in the StackSpec.",
+      "short": "Use a drive for backups, media or application libraries",
+      "description": "Use a drive for the second copy of the backup, media or application libraries.\n\nFor a writable library, name each application with --app. This selects the\ndrive without moving existing files. Use drive library move for that.\n\nFor the backup, the first copy starts right away and every later backup run\nupdates it. Existing media libraries are mounted read-only. For media only a new\nfilesystem prepared with --erase is mounted for writing. The mount persists and\nthe command prints the folder for storage.mediaRoot in the StackSpec.",
       "runnable": true,
       "examples": [
         {
@@ -6586,6 +7112,12 @@
       ],
       "flags": [
         {
+          "name": "app",
+          "type": "stringArray",
+          "description": "Application served by this library drive (repeat for each app)",
+          "required": false
+        },
+        {
           "name": "background",
           "type": "bool",
           "description": "Start the first copy in the background and return",
@@ -6601,7 +7133,7 @@
           "name": "for",
           "type": "string",
           "default": "backup",
-          "description": "What the drive is used for: backup or media",
+          "description": "What the drive is used for: backup, media or library",
           "required": false
         },
         {
@@ -12252,6 +12784,234 @@
           "type": "string",
           "description": "Exact lowercase transaction ID",
           "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit peripheral",
+      "name": "peripheral",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral [flags]",
+      "short": "Discover local USB devices and manage Zigbee passthrough",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "persistent": true
+        }
+      ],
+      "subcommands": [
+        "stackkit peripheral list",
+        "stackkit peripheral zigbee"
+      ]
+    },
+    {
+      "path": "stackkit peripheral list",
+      "name": "list",
+      "parent": "stackkit peripheral",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral list [flags]",
+      "short": "List USB devices, Thread availability and Matter over Wi-Fi eligibility",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "claims-file",
+          "type": "string",
+          "description": "Verified integration JSON, e.g. {\"claims\":[{\"owner\":\"ZHA\",\"serial\":\"ABC\"}],\"threadBorderRouter\":true} or a claims array",
+          "required": false
+        },
+        {
+          "name": "lan-reachable",
+          "type": "bool",
+          "description": "Confirm LAN reachability for Matter over Wi-Fi",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit peripheral zigbee",
+      "name": "zigbee",
+      "parent": "stackkit peripheral",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral zigbee [flags]",
+      "short": "Manage this workspace's Zigbee coordinator reservations",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
+        }
+      ],
+      "subcommands": [
+        "stackkit peripheral zigbee assign",
+        "stackkit peripheral zigbee health",
+        "stackkit peripheral zigbee rebind",
+        "stackkit peripheral zigbee release"
+      ]
+    },
+    {
+      "path": "stackkit peripheral zigbee assign",
+      "name": "assign",
+      "parent": "stackkit peripheral zigbee",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral zigbee assign <by-id-path> [flags]",
+      "short": "Reserve a coordinator and show its passthrough mapping",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "claims-file",
+          "type": "string",
+          "description": "Verified integration JSON, e.g. {\"claims\":[{\"owner\":\"ZHA\",\"serial\":\"ABC\"}],\"threadBorderRouter\":true} or a claims array",
+          "required": false
+        },
+        {
+          "name": "confirm-no-existing-claims",
+          "type": "bool",
+          "description": "Confirm you checked that no integrations reserve any devices",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve the coordinator at its current USB port",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit peripheral zigbee health",
+      "name": "health",
+      "parent": "stackkit peripheral zigbee",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral zigbee health [flags]",
+      "short": "Check saved coordinators without changing their reservations",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "claims-file",
+          "type": "string",
+          "description": "Verified integration JSON, e.g. {\"claims\":[{\"owner\":\"ZHA\",\"serial\":\"ABC\"}],\"threadBorderRouter\":true} or a claims array",
+          "required": false
+        },
+        {
+          "name": "confirm-no-existing-claims",
+          "type": "bool",
+          "description": "Confirm you checked that no integrations reserve any devices",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit peripheral zigbee rebind",
+      "name": "rebind",
+      "parent": "stackkit peripheral zigbee",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral zigbee rebind <by-id-path> [flags]",
+      "short": "Approve a changed port for the same coordinator",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "claims-file",
+          "type": "string",
+          "description": "Verified integration JSON, e.g. {\"claims\":[{\"owner\":\"ZHA\",\"serial\":\"ABC\"}],\"threadBorderRouter\":true} or a claims array",
+          "required": false
+        },
+        {
+          "name": "confirm-no-existing-claims",
+          "type": "bool",
+          "description": "Confirm you checked that no integrations reserve any devices",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve the coordinator at its current USB port",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit peripheral zigbee release",
+      "name": "release",
+      "parent": "stackkit peripheral zigbee",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit peripheral zigbee release <by-id-path> [flags]",
+      "short": "Release a reservation even if the coordinator is disconnected",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve releasing this reservation",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit peripheral"
         }
       ],
       "subcommands": []

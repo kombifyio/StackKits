@@ -3,13 +3,16 @@ package commands
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
 	"github.com/kombifyio/stackkits/internal/advancedtrust"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
+	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/spf13/cobra"
 )
 
@@ -28,14 +31,18 @@ const (
 	ownAppReasonActionRefused   = "action_refused"
 )
 
+// ownApplicationRestoreData puts the data of one own application back from a
+// staged backup.
+const ownApplicationRestoreData = "restore-data"
+
 // ownApplicationLifecycleAction names the executed own-application actions
-// that change the application's intent on a running node: its power state or
-// its image. On a Homelab-managed node each needs the exact Homelab
+// that change the application's intent on a running node: its power state, its
+// image or its data. On a Homelab-managed node each needs the exact Homelab
 // capability; create and remove keep their Owner and decision-receipt
 // admission, and reads never need one.
 func ownApplicationLifecycleAction(action string) bool {
 	switch action {
-	case "start", "stop", "restart", "update", "rollback", "discard-checkpoint":
+	case "start", "stop", "restart", "update", "rollback", "discard-checkpoint", ownApplicationRestoreData:
 		return true
 	}
 	return false
@@ -137,6 +144,38 @@ func runOwnApplicationCheckpointRollback(cmd *cobra.Command, installation contra
 	result, err := ownapplication.RollbackWithCheckpoint(ctx, getWorkDir(), installation, req)
 	if !req.DryRun && result.Rollback != nil {
 		runAutomaticBackupBaseline(ctx, getWorkDir())
+	}
+	if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
+		return errors.Join(err, encodeErr)
+	}
+	return err
+}
+
+// runOwnApplicationDataRestore puts the data of one own application back from
+// a staged restore result of this Owner and the current Apply, and always
+// writes its result.
+func runOwnApplicationDataRestore(cmd *cobra.Command, authority nativeV2AppliedAuthority, installation contract.Installation, req ownapplication.DataRestoreRequest, fail func(string, error) error) error {
+	ctx, workspace := commandContext(cmd), getWorkDir()
+	if err := refuseModernRestoreActivation(workspace); err != nil {
+		return fail(ownapplication.ReasonRestoreResult, err)
+	}
+	if !nativeV2BackupDigestPattern.MatchString(req.RestoreResultID) {
+		return fail(ownAppReasonInvalidRequest, errors.New("--restore-result is the sha256 restore-result ID stackkit backup restore returned"))
+	}
+	staged, err := backuplifecycle.LoadRestoreResult(workspace, req.RestoreResultID)
+	if err != nil {
+		return fail(ownapplication.ReasonRestoreResult, fmt.Errorf("load staged restore result: %w", err))
+	}
+	if staged.AuthorizationLineage != authority.Lineage || staged.OwnerRef != authority.OwnerRef {
+		return fail(ownapplication.ReasonRestoreResult, errors.New("the staged restore result belongs to another Owner or an earlier Apply; run stackkit backup restore again"))
+	}
+	req.SnapshotAnchorID = staged.SnapshotAnchorID
+	req.Bind = func(project string, volumes []string) (restoreactivation.Authority, error) {
+		return restoreactivation.DeriveOwnApplicationStaging(workspace, authority.Plan, authority.Manifest, staged, req.OperationID, project, volumes)
+	}
+	result, err := ownapplication.RestoreData(ctx, workspace, installation, req)
+	if !req.DryRun && (result.Outcome == ownapplication.UpdateDataRestored || result.Rollback != nil) {
+		runAutomaticBackupBaseline(ctx, workspace)
 	}
 	if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
 		return errors.Join(err, encodeErr)

@@ -120,7 +120,7 @@ var (
 	executeBeforePattern                    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 	applicationReleaseTestFaultStagePattern = regexp.MustCompile(`^(verify|rollback)$`)
 	ownApplicationNamePattern               = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	ownApplicationActionPattern             = regexp.MustCompile(`^(start|stop|restart|update|rollback|discard-checkpoint)$`)
+	ownApplicationActionPattern             = regexp.MustCompile(`^(start|stop|restart|update|rollback|discard-checkpoint|restore-data)$`)
 	ownApplicationOperationIdPattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 
@@ -228,9 +228,9 @@ type BackupRenewal struct {
 }
 
 // OwnApplicationLifecycle authorizes exactly one reviewed action (start,
-// stop, restart, update, rollback or discard-checkpoint) of one own
-// application on a managed node: the operation ID and the review digest its
-// dry run returned. It grants no create, remove, data deletion, server or
+// stop, restart, update, rollback, discard-checkpoint or restore-data) of one
+// own application on a managed node: the operation ID and the review digest
+// its dry run returned. It grants no create, remove, data deletion, server or
 // provider authority. The consumer compares every field with the call it
 // admits.
 type OwnApplicationLifecycle struct {

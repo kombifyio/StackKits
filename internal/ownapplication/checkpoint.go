@@ -343,7 +343,13 @@ func checkpointFree(bytes int64) int64 { return bytes + bytes/10 + 64<<20 }
 // preflightCheckpoint measures every volume of the running application and
 // the free space of the Docker volume filesystem before anything stops.
 func preflightCheckpoint(ctx context.Context, b contract.Bundle, helperImage string) (int64, error) {
-	// Neither the update nor its way back could start the application again.
+	return preflightData(ctx, b, helperImage, 0)
+}
+
+// preflightData also leaves room for incoming bytes that will replace the live
+// data while its checkpoint copy still exists.
+func preflightData(ctx context.Context, b contract.Bundle, helperImage string, incoming int64) (int64, error) {
+	// Neither the change nor its way back could start the application again.
 	if err := nativehost.AdmitHostProtection(ctx, b.Application); err != nil {
 		return 0, err
 	}
@@ -355,8 +361,8 @@ func preflightCheckpoint(ctx context.Context, b contract.Bundle, helperImage str
 		}
 		total, free = total+bytes, available
 	}
-	if free < checkpointFree(total) {
-		return total, fmt.Errorf("%w: the data checkpoint needs %d bytes free on the Docker volume filesystem; %d are free", errCheckpointSpace, checkpointFree(total), free)
+	if needed := checkpointFree(total) + max(0, incoming-total); free < needed {
+		return total, fmt.Errorf("%w: the data checkpoint needs %d bytes free on the Docker volume filesystem; %d are free", errCheckpointSpace, needed, free)
 	}
 	return total, nil
 }

@@ -6,7 +6,7 @@ func init() {
 		Description: "Use to run one extra container image, run a Compose project of several containers, or adopt an existing container/Compose project via Stack it (--from-container). Dry-run the exact action or plan the adoption to review Compose, routing, backup and opt-in integrations, then repeat with the returned digest; remove keeps data unless deletion is explicit.",
 		Command:     []string{"app", "own", "--json", "--owner-approve"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true,
 		Arguments: []Argument{
-			enumFlagArg("action", "--action", "Exact lifecycle action; trial starts the document_file in isolation without a review, reports per service what works or why not, and removes everything again", "render", "create", "update", "rollback", "start", "stop", "restart", "remove", "status", "logs", "discard-checkpoint", "trial"),
+			enumFlagArg("action", "--action", "Exact lifecycle action; trial starts the document_file in isolation without a review, reports per service what works or why not, and removes everything again", "render", "create", "update", "rollback", "start", "stop", "restart", "remove", "status", "logs", "discard-checkpoint", "restore-data", "trial"),
 			flagArg("name", ArgumentString, "--name", "Application DNS name without own- (required for lifecycle actions; optional override for --from-container)"),
 			flagArg("from_container", ArgumentString, "--from-container", "Stack it: existing container ID or name to inspect, plan, adopt, verify, restore or release"),
 			enumFlagArg("phase", "--phase", "Stack it adoption phase with --from-container", "inspect", "plan", "adopt", "verify"),
@@ -25,6 +25,7 @@ func init() {
 			flagArg("service", ArgumentString, "--service", "With image_tag: the service of an own-application/v5 application to update; required when it has several; every other service keeps its exact image"),
 			flagArg("allow_major", ArgumentBoolean, "--allow-major", "With image_tag: admit another major version or an unversioned running image; never a downgrade or another variant"),
 			flagArg("checkpoint", ArgumentString, "--checkpoint", "Rollback: restore the data checkpoint this tag update operation took, then return to its prior image; discard-checkpoint: remove its retained copy"),
+			flagArg("restore_result", ArgumentString, "--restore-result", "Restore-data: ID (sha256:…) of the staged result stackkit backup restore returned; only the data of this application goes back, with a data checkpoint, verification and automatic return"),
 			flagArg("capability_file", ArgumentString, "--capability", "Managed node only: Homelab own-application.lifecycle capability bound to this application, action, operation ID and review digest"),
 			flagArg("resolved_images_file", ArgumentString, "--resolved-images-file", "JSON object of service and digest pairs from dry review for a tagged execution of a project or an own-application/v5 document"),
 			flagArg("secrets_file", ArgumentString, "--secrets-file", "Private JSON input for this application namespace; never inline secret values"),

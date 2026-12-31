@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
@@ -397,7 +398,7 @@ func NewVerifiedExecutorStateCapture(input CurrentStateAuthorityInput) (Verified
 	input.Capture.CoreModuleRef = profile.ModuleRef
 	input.Capture.CoreComposeArtifactID = profile.ComposeArtifactID
 	input.Capture.CorePolicyArtifactID = profile.PolicyArtifactID
-	if input.Capture.KopiaSnapshotAnchor.PolicyArtifactDigest != policyDigest ||
+	if input.Capture.KopiaSnapshotAnchor.PolicyArtifactDigest != snapshotPolicyDigest(input.WorkspaceRoot, input.Capture, profile, policyDigest) ||
 		input.Capture.KopiaSnapshotAnchor.OperationID != "backup-"+input.Capture.OperationID {
 		return VerifiedExecutorStateCapture{}, errors.New("current state authority: snapshot anchor differs from current policy or upgrade operation")
 	}
@@ -732,6 +733,20 @@ func hostPrestepEvidenceBlob(workspaceRoot, generationTarget string) (*ExecutorS
 		return nil, fmt.Errorf("current state authority: read the host pre-step evidence: %w", err)
 	}
 	return &ExecutorStateBlobInput{ID: HostPrestepEvidenceID, Path: HostPrestepEvidencePath, Mode: "0600", Data: data}, nil
+}
+
+// snapshotPolicyDigest is the digest of the backup policy the snapshot before
+// a change carries: the verified core policy, or in a home with own
+// applications that policy plus their data.
+func snapshotPolicyDigest(workspaceRoot string, capture ExecutorStateCaptureInput, profile CurrentStateCoreProfile, corePolicyDigest string) string {
+	for _, artifact := range capture.Artifacts {
+		if artifact.ID == profile.PolicyArtifactID && executorStateDigest(artifact.Data) == corePolicyDigest {
+			if extended, _ := backuplifecycle.OwnApplicationPolicyExtension(workspaceRoot, artifact.Data); extended != "" {
+				return extended
+			}
+		}
+	}
+	return corePolicyDigest
 }
 
 func currentStateRelativePath(root, target string) string {

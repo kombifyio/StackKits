@@ -241,9 +241,15 @@ func readPublishedV08CheckpointState(
 	if err != nil {
 		return historicalCheckpointState{}, err
 	}
-	policyArtifact, policyDigest, policy, err := readNativeV2BackupPolicyForArtifact(
+	_, _, policy, err := readNativeV2BackupPolicyForArtifact(
 		transaction, manifest, policyArtifactID,
 	)
+	if err != nil {
+		return historicalCheckpointState{}, err
+	}
+	// The plan of an earlier release knows own applications as little as the
+	// current one; the snapshot has to hold their data either way.
+	policy, policyArtifact, policyDigest, unsettled, err := extendedBackupPolicy(workspace, policy)
 	if err != nil {
 		return historicalCheckpointState{}, err
 	}
@@ -355,6 +361,7 @@ func readPublishedV08CheckpointState(
 		PolicyDigest:       policyDigest,
 		PolicyArtifact:     policyArtifact,
 		Policy:             policy,
+		Unsettled:          unsettled,
 		HistoricalStable:   &bridgeCopy,
 		HistoricalCustody:  historicalCustody,
 		HistoricalPlan:     historicalPlan,

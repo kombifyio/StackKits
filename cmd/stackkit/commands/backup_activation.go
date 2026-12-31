@@ -252,6 +252,11 @@ func runNativeV2RestoreActivationCommand(
 	}
 	// The data is live: say so before the photos, which can take long.
 	err = emitRestoreActivationResult(cmd, result)
+	if workload == "" && storeService == "" && result.Status == "activated" {
+		if _, own, ownErr := authority.Policy.WithoutOwnApplications(); ownErr == nil && len(own) > 0 {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The data of your own applications stayed as it was; this restore covers only what the kit installed. Their copies remain in the backup: %s. To put the data of one back: stackkit app own --name <name> --action restore-data --restore-result <id of a new backup restore>\n", strings.Join(own, ", "))
+		}
+	}
 	if storeService == "" && result.Status == "activated" {
 		if backupOutputJSON {
 			var cancel context.CancelFunc

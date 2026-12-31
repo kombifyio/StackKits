@@ -17,7 +17,7 @@
     "foundation/app_settings_files.cue": "sha256:e5868ccaedb92e77828a30a61823eb021bd7befd08a855143915d804461e891f",
     "foundation/app_settings_home.cue": "sha256:d0e73baf47de7932e379a7c4b25252cf076043e652a3021821a27008c3cf57b9",
     "foundation/app_settings_shared.cue": "sha256:28f1b102ecfc102b8d3dc213d84b1f83fc0b525f046ce3b30f1f765b936068fe",
-    "foundation/application_lifecycle.cue": "sha256:5b44bd67fa75dc8263b08a554e808368db56f5e4dbbb0e2a80e111bbfc997941",
+    "foundation/application_lifecycle.cue": "sha256:0d74c1dbd3ef4d722975c80e9a377e075a9227e23bf474c125f96ad86387e897",
     "foundation/architecture_v2.cue": "sha256:8c06a3acbb259ee34a70a6623b4e72fe7276871f72ca587fbc7b39696bd8fef3",
     "foundation/architecture_v2_activepieces.cue": "sha256:b09d61e7a3c8653023da6d72948309d2616cf7e5ebedaafcae3c83b3221fb17d",
     "foundation/architecture_v2_adguard_home.cue": "sha256:f01325ff0fd2bf5e2e4f31893a36c426afe585e52ed3d6132a844ac5858a1851",

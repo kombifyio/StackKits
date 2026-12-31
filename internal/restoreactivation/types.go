@@ -68,11 +68,17 @@ type RuntimeRecoveryGraph struct {
 	CorePolicyArtifactID string                         `json:"corePolicyArtifactId"`
 	CorePolicyPath       string                         `json:"corePolicyPath"`
 	CorePolicyDigest     string                         `json:"corePolicyDigest"`
-	KopiaHelperImage     string                         `json:"kopiaHelperImage"`
-	StagingVolume        string                         `json:"stagingVolume"`
-	StagingRoot          string                         `json:"stagingRoot"`
-	Volumes              []string                       `json:"volumes"`
-	VolumeDetails        []Volume                       `json:"volumeDetails"`
+	// BackupPolicyDigest and OwnApplicationVolumes are set only in a home with
+	// own applications. The backup then follows the core policy plus the data of
+	// those applications, so its snapshots name this digest. The kit does not
+	// manage these volumes: a restore of this graph leaves them as they are.
+	BackupPolicyDigest    string   `json:"backupPolicyDigest,omitempty"`
+	OwnApplicationVolumes []string `json:"ownApplicationVolumes,omitempty"`
+	KopiaHelperImage      string   `json:"kopiaHelperImage"`
+	StagingVolume         string   `json:"stagingVolume"`
+	StagingRoot           string   `json:"stagingRoot"`
+	Volumes               []string `json:"volumes"`
+	VolumeDetails         []Volume `json:"volumeDetails"`
 }
 
 // ComposeRuntime binds one local Compose project to the exact owner-custody

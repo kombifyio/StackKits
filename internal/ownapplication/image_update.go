@@ -90,8 +90,12 @@ type ImageUpdateResult struct {
 	// ReplacesCheckpoint is the retained copy a tag update's dry run will
 	// replace once its own checkpoint reads back: its state and size.
 	ReplacesCheckpoint *ImageUpdateCheckpoint `json:"replacesCheckpoint,omitempty"`
-	Update             *Result                `json:"update,omitempty"`
-	Rollback           *Result                `json:"rollback,omitempty"`
+	// RestoreResultID and SnapshotAnchorID name the staged backup whose data a
+	// restore-data call puts back.
+	RestoreResultID  string  `json:"restoreResultId,omitempty"`
+	SnapshotAnchorID string  `json:"snapshotAnchorId,omitempty"`
+	Update           *Result `json:"update,omitempty"`
+	Rollback         *Result `json:"rollback,omitempty"`
 	// Admission is the admitted image identity the update retains. A dry run
 	// previews it without the execution operation ID; the execution carries it.
 	Admission *ImageAdmission `json:"admission,omitempty"`
@@ -463,30 +467,13 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 			}
 			return refuse(reason, e.Error()+"; nothing changed")
 		}
-		wasRunning := current.State == "running"
-		if wasRunning {
-			if _, e := runReviewed(ctx, workspace, installation, Request{Action: "stop", Name: req.Name}, req.OperationID+".checkpoint-stop"); e != nil {
-				return refuse(ReasonCheckpoint, "stopping the application for its data checkpoint failed: "+e.Error())
+		c, e := stopAndCheckpoint(ctx, workspace, installation, req.Name, req.OperationID, req.HelperImage, req.PlanHash, current, func(c *DataCheckpoint) {
+			if running.service != "" {
+				c.Service, c.Image, c.ResolvedImage = running.service, running.image, running.resolved
 			}
-		}
-		c, e := takeDataCheckpoint(ctx, workspace, current.Bundle, req.OperationID, req.HelperImage, req.PlanHash)
-		if running.service != "" {
-			c.Service, c.Image, c.ResolvedImage = running.service, running.image, running.resolved
-		}
-		if e == nil {
-			if e = recordDataCheckpoint(ctx, workspace, req.Name, c); e != nil {
-				// An unrecorded copy is never kept; the recorded one is untouched.
-				_ = dropDataCheckpoint(context.WithoutCancel(ctx), workspace, current.Bundle, c)
-			}
-		}
+		})
 		if e != nil {
-			message := "the data checkpoint failed; the image did not change: " + e.Error()
-			if wasRunning {
-				if _, startErr := runReviewed(context.WithoutCancel(ctx), workspace, installation, Request{Action: "start", Name: req.Name}, req.OperationID+".checkpoint-start"); startErr != nil {
-					message += "; starting the application again failed: " + startErr.Error()
-				}
-			}
-			return refuse(ReasonCheckpoint, message)
+			return refuse(ReasonCheckpoint, e.Error())
 		}
 		checkpoint = &c
 		out.Checkpoint = checkpointReport(req.Name, c)
@@ -551,7 +538,7 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	if settleErr := settle(CheckpointKept); settleErr != nil {
 		failure = errors.Join(failure, settleErr)
 	}
-	rolled, rollbackReason, rollbackErr := rollbackWithData(rctx, workspace, installation, req.Name, req.OperationID, checkpoint)
+	rolled, rollbackReason, rollbackErr := rollbackWithData(rctx, workspace, installation, req.Name, req.OperationID, "rollback", checkpoint)
 	if checkpoint != nil {
 		out.Checkpoint = checkpointReport(req.Name, *checkpoint)
 	}
@@ -573,10 +560,41 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 	return out, failure
 }
 
+// stopAndCheckpoint stops a running application, takes the data checkpoint and
+// records it. When that fails nothing else changed and the application starts
+// again.
+func stopAndCheckpoint(ctx context.Context, workspace string, installation contract.Installation, name, operationID, helperImage, planHash string, current Record, describe func(*DataCheckpoint)) (DataCheckpoint, error) {
+	wasRunning := current.State == "running"
+	if wasRunning {
+		if _, err := runReviewed(ctx, workspace, installation, Request{Action: "stop", Name: name}, operationID+".checkpoint-stop"); err != nil {
+			return DataCheckpoint{}, errors.New("stopping the application for its data checkpoint failed: " + err.Error())
+		}
+	}
+	c, err := takeDataCheckpoint(ctx, workspace, current.Bundle, operationID, helperImage, planHash)
+	describe(&c)
+	if err == nil {
+		if err = recordDataCheckpoint(ctx, workspace, name, c); err != nil {
+			// An unrecorded copy is never kept; the recorded one is untouched.
+			_ = dropDataCheckpoint(context.WithoutCancel(ctx), workspace, current.Bundle, c)
+		}
+	}
+	if err == nil {
+		return c, nil
+	}
+	message := "the data checkpoint failed; the application did not change: " + err.Error()
+	if wasRunning {
+		if _, startErr := runReviewed(context.WithoutCancel(ctx), workspace, installation, Request{Action: "start", Name: name}, operationID+".checkpoint-start"); startErr != nil {
+			message += "; starting the application again failed: " + startErr.Error()
+		}
+	}
+	return DataCheckpoint{}, errors.New(message)
+}
+
 // rollbackWithData stops the application, restores the checkpoint data (when
-// there is one), returns to the prior image and verifies it. It reports the
-// reason code of the first step that failed.
-func rollbackWithData(ctx context.Context, workspace string, installation contract.Installation, name, operationID string, checkpoint *DataCheckpoint) (Result, string, error) {
+// there is one), returns with action (rollback to the prior image, or start
+// when only the data changed) and verifies it. It reports the reason code of
+// the first step that failed.
+func rollbackWithData(ctx context.Context, workspace string, installation contract.Installation, name, operationID, action string, checkpoint *DataCheckpoint) (Result, string, error) {
 	if checkpoint != nil {
 		// Always stop: after a failed update the signed record may still say
 		// stopped (the checkpoint stopped it) while a new container runs.
@@ -591,7 +609,7 @@ func rollbackWithData(ctx context.Context, workspace string, installation contra
 			return Result{}, ReasonDataRestoreFailed, err
 		}
 	}
-	rolled, err := runReviewed(ctx, workspace, installation, Request{Action: "rollback", Name: name}, operationID+".rollback")
+	rolled, err := runReviewed(ctx, workspace, installation, Request{Action: action, Name: name}, operationID+".rollback")
 	if err != nil {
 		return rolled, ReasonImageRollback, err
 	}

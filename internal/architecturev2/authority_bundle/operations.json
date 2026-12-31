@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:fb8377f35e832c541472ba139aa904ec1340842947ad08f2f77322f482287c81",
+  "contentDigest": "sha256:7e046826dd7b0dbbe3f4feafc922680bcc9dc667640438cd0a95ff009eaf835b",
   "operations": [
     {
       "command": [
@@ -321,6 +321,7 @@
             "status",
             "logs",
             "discard-checkpoint",
+            "restore-data",
             "trial"
           ],
           "flag": "--action",
@@ -440,6 +441,12 @@
           "flag": "--checkpoint",
           "kind": "string",
           "name": "checkpoint"
+        },
+        {
+          "description": "Restore-data: ID (sha256:…) of the staged result stackkit backup restore returned; only the data of this application goes back, with a data checkpoint, verification and automatic return",
+          "flag": "--restore-result",
+          "kind": "string",
+          "name": "restore_result"
         },
         {
           "description": "Managed node only: Homelab own-application.lifecycle capability bound to this application, action, operation ID and review digest",
@@ -2816,7 +2823,7 @@
         "backup",
         "restore"
       ],
-      "description": "Use to restore one signed snapshot. Verifies it and restores into isolated staging; live volumes change only with stackkit_backup_restore_activate.",
+      "description": "Use to restore one signed snapshot. Verifies it and restores into isolated staging; live volumes change only with stackkit_backup_restore_activate, or for one own application with its restore-data action.",
       "destructive": true,
       "id": "stackkit.restore",
       "idempotent": true,

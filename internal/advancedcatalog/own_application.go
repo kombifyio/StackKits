@@ -4,10 +4,10 @@ import "github.com/kombifyio/stackkits/internal/advancedcapability"
 
 // ownApplicationOperations operate one own application (homelab.own-application,
 // including one taken over with "Stack it") like a catalog application: create,
-// logs, status, start, stop, restart, a tag update with automatic rollback, and the
-// backup that holds its volume. A mutation is reviewed first: its dry run
+// logs, status, start, stop, restart, a tag update with automatic rollback, the
+// backup that holds its volume and the return of its data from one. A mutation is reviewed first: its dry run
 // returns the review digest the execution names. On a Homelab-managed node an
-// executed start, stop, restart, update or rollback needs an
+// executed start, stop, restart, update, rollback or restore-data needs an
 // own-application.lifecycle capability bound to the application, the action,
 // the operation ID and the review digest of its dry run (at most 15 minutes);
 // a standalone node runs it under Owner approval alone. Create and remove take
@@ -15,6 +15,7 @@ import "github.com/kombifyio/stackkits/internal/advancedcapability"
 func ownApplicationOperations() []Operation {
 	result := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-result/v1", "internal/ownapplication/state.go"), Description: "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."}}
 	update := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-update/v1", "internal/ownapplication/image_update.go"), Description: "Raw tag update result (no command-result envelope): outcome reviewed, updated, refused, rolled_back (prior image and checkpoint data both back), rollback_failed or discarded with reasonCode, allowMajor, targetCheck not_checked_by_kombify, prior and target image, the data checkpoint (state planned, taken, retained, restored, kept or discarded, retainedBytes, and the exact restoreCommand and discardCommand) and the update and rollback results."}}
+	restored := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-update/v1", "internal/ownapplication/data_restore.go"), Description: "Raw result (no command-result envelope): outcome reviewed, restored, refused, rolled_back (the earlier data is back and verified) or rollback_failed with reasonCode, restoreResultId, snapshotAnchorId and the data checkpoint (state planned, retained, restored or kept, retainedBytes, and the exact restoreCommand and discardCommand)."}}
 	base := []string{"app", "own", "--name", "{ownApplicationName}"}
 	read := func(operation, summary string, argv []string, results []Outcome) Operation {
 		return Operation{Operation: operation, Status: StatusAvailable, SinceRelease: SincePending, Summary: summary, Command: "stackkit app own", Argv: append(append([]string{}, base...), argv...), OptionalArgs: []OptionalArgs{}, Requires: Requirements{}, Inputs: []Input{}, Results: results, Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed}}
@@ -105,6 +106,8 @@ func ownApplicationOperations() []Operation {
 		read("own-application.checkpoint-discard.review", "Review removing the retained copy of a tag update's data checkpoint (its size is checkpoint.retainedBytes); returns the review digest. Changes nothing.", []string{"--action", "discard-checkpoint", "--checkpoint", "{checkpointOperationId}", "--dry-run", "--json"}, update),
 		mutate("own-application.checkpoint-discard", "Remove the retained copy of a tag update's data checkpoint, also one a failed rollback kept (the owner then accepts the live data as it is); refused while its update has not finished (checkpoint_in_flight). State, review digest, removal and the signed record are checked and written under one lifecycle lock. A kept or unfinished checkpoint blocks new tag updates and remove --delete-data until it is restored or discarded.", []string{"--action", "discard-checkpoint", "--checkpoint", "{checkpointOperationId}"}, update),
 		mutate("own-application.checkpoint-rollback", "Stop the application, restore the data checkpoint the tag update took (read back by digest), return to its prior image and verify it; the manual form of the automatic rollback and the restore command a rollback_failed result names.", []string{"--action", "rollback", "--checkpoint", "{checkpointOperationId}"}, update),
+		read("own-application.data-restore.review", "Review putting the data of this one application back from a staged backup (backup.restore returns the restore result ID). Refused with restore_volumes_changed when the backup does not hold exactly the data volumes the application has now. Everything the application saved after the backup is replaced; images, configuration and secrets stay. Returns the review digest. Changes nothing.", []string{"--action", "restore-data", "--restore-result", "{restoreResultId}", "--dry-run", "--json"}, restored),
+		mutate("own-application.data-restore", "Put the data of this one application back from the staged backup: read the staged data back and measure free space before anything stops, stop the application, take its data checkpoint, copy the staged data into its volumes and compare it, start and verify it. On any failure the checkpoint data returns and the application starts again. Every other application keeps running. The checkpoint stays: own-application.checkpoint-rollback with this operation ID undoes the restore.", []string{"--action", "restore-data", "--restore-result", "{restoreResultId}"}, restored),
 		{
 			Operation: "own-application.backup", Status: StatusAvailable, SinceRelease: SincePending,
 			Summary: "Take a node backup snapshot now; it holds the volume of every own application with data under the installation's existing user-content coverage. Changes no intent.",

@@ -35,7 +35,7 @@ import "list"
 		manage: {
 			name: "manage"
 			operations: ["stackkit.app.own"]
-			phases: ["update", "rollback", "start", "stop", "restart", "remove", "status", "logs", "discard-checkpoint"]
+			phases: ["update", "rollback", "start", "stop", "restart", "remove", "status", "logs", "discard-checkpoint", "restore-data"]
 			surfaces: ["cli", "mcp", "state-console"]
 			evidence: ["own-application-result"]
 			mutation:      true

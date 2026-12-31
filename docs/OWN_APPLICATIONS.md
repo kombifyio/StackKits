@@ -1196,11 +1196,54 @@ The result (`stackkit.own-application-update/v1`) carries `outcome`
 kombify tests catalog releases, never the image of an own application. A v3
 project updates through its reviewed document.
 
+### Restore the data of one application
+
+`backup restore activate` puts back what the kit installed and leaves the data
+of own applications as it is. `--action restore-data` puts the data of exactly
+one own application back; every other application keeps running:
+
+```bash
+stackkit backup restore <snapshot-anchor-id> --owner-approve --json   # data.id is the restore result ID
+stackkit app own --name hello --action restore-data --restore-result sha256:… --dry-run --json
+stackkit app own --name hello --action restore-data --restore-result sha256:… \
+  --review-digest <reviewDigest> --operation-id hello-restore-1 --owner-approve --json
+```
+
+The first command copies the snapshot into staging and changes no live data.
+The dry run needs the owner-signed restore result of the current Apply and
+refuses (`restore_volumes_changed`) when the backup does not hold exactly the
+data volumes the application has now. A removed application is refused
+(`application_not_found`): create it again first. Images, configuration and
+secrets stay as they are; everything the application saved after the backup is
+replaced.
+
+The execution reads the staged data back and measures the free space before
+anything stops (`restore_staging_unavailable`, `checkpoint_space_insufficient`).
+It stops the application, takes the same data checkpoint a tag update takes,
+copies the staged data into the live volumes, compares each volume with its
+staged readback, starts the application and verifies it as a tag update does.
+The outcome is `restored`, and the staged copy is removed. On any failure the
+checkpoint data comes back and the application starts again: `rolled_back` with
+`restore_failed` or `verify_failed`, or `rollback_failed` with the exact
+`restoreCommand`. The staged copy then stays for another attempt under a new
+operation ID. No command removes a staged copy that is never used:
+`backup restore abandon` closes only a restore that did not finish staging.
+
+After a successful restore the checkpoint is `retained`. `--action rollback
+--checkpoint hello-restore-1` undoes the restore, `--action discard-checkpoint`
+frees its disk space.
+
+A password changed after the backup is not part of the data that comes back: a
+database then refuses the current password, the verification fails and the
+earlier data returns. `backup restore` itself accepts only a snapshot taken
+with the backup sources the homelab has now, so a snapshot from before another
+application was added or removed cannot be staged.
+
 ### Managed nodes
 
 On a node Homelab manages (install mode `advanced` or an imported Advanced
-trust), an executed `start`, `stop`, `restart`, `update` or `rollback` also
-(or `discard-checkpoint`) needs `--capability <file>`: a Homelab capability whose only
+trust), an executed `start`, `stop`, `restart`, `update`, `rollback`,
+`restore-data` or `discard-checkpoint` also needs `--capability <file>`: a Homelab capability whose only
 `allowedOperations` entry is `own-application.lifecycle`, valid for at most 15
 minutes, for this stack and Owner, whose `ownApplicationLifecycle` scope names
 exactly this application, action, `--operation-id` and the `--review-digest` of
@@ -1216,7 +1259,8 @@ as a file, and the secrets file when it declares secrets),
 `own-application.status`, `.logs`, `.review`,
 `.start`, `.stop`, `.restart`, `.update.review`, `.update`, `.rollback`,
 `.checkpoint-rollback.review`, `.checkpoint-rollback`,
-`.checkpoint-discard.review`, `.checkpoint-discard` and `.backup`
+`.checkpoint-discard.review`, `.checkpoint-discard`, `.data-restore.review`,
+`.data-restore` and `.backup`
 (`stackkit backup run`, which holds every own application volume).
 
 A project follows the same rules with its own scope: an update changes only the
@@ -1229,7 +1273,7 @@ requires an HTTP 2xx/3xx response on `/` at the admitted private container port
 before attaching the router and admitting the route. Redirects are not followed.
 Pending signed state keeps the route closed on updates too; readiness is not
 evidence that a full application journey passed. A plain `rollback` restores an image, not application data or a database
-schema; a tag update's automatic rollback and `rollback --checkpoint` restore its data checkpoint as well.
+schema; a tag update's automatic rollback and `rollback --checkpoint` restore its data checkpoint as well. `restore-data` puts back data from a backup.
 
 The optional volume is a Docker local named volume mounted at the one declared
 container path (v5 declares several). Host paths, system paths and the Docker socket are refused.
@@ -1299,7 +1343,7 @@ receipt. V1 does not garbage-collect retained application records.
 The local `stackkit_own_application` MCP tool exposes this same operation with
 `action`, `name`, `document_file`, `installation_file`, `dry_run`,
 `resolved_image`, `image_tag`, `allow_major`, `capability_file`, `secrets_file`, `keep_secrets`, `review_digest`,
-`operation_id` and `delete_data`. The connection must admit
+`operation_id`, `restore_result` and `delete_data`. The connection must admit
 writes, and every call requires `operation_confirmation: "stackkit.app.own"`
 and `owner_approved: true`, including previews and reads. Existing per-call
 agent approval and execution receipts still apply. Local `--owner-approve` is

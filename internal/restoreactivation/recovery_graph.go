@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -104,28 +108,31 @@ func deriveRuntimeRecoveryGraph(
 	composeRuntimes := []ComposeRuntime{coreRuntime}
 	composeRuntimes = append(composeRuntimes, applicationRuntimes...)
 	sortComposeRuntimes(composeRuntimes)
+	backupPolicyDigest, ownApplicationVolumes := ownApplicationPolicy(workspaceRoot, derived.policyArtifact)
 	graph := RuntimeRecoveryGraph{
-		APIVersion:           RuntimeRecoveryGraphAPIVersion,
-		Kind:                 RuntimeRecoveryGraphKind,
-		OperationID:          operationID,
-		RenderTarget:         renderTarget,
-		PlanBinding:          plan.Binding(),
-		PlanHash:             plan.Binding().PlanHash,
-		ManifestHash:         manifestHash,
-		ManagedVolumeSetHash: volumeSetHash,
-		StackID:              derived.stackID,
-		ComposeProject:       derived.composeProject,
-		ComposePath:          coreRuntime.Path,
-		ComposeDigest:        coreRuntime.Digest,
-		ComposeRuntimes:      composeRuntimes,
-		CorePolicyArtifactID: derived.policyArtifact.ID,
-		CorePolicyPath:       derived.policyArtifact.Path,
-		CorePolicyDigest:     derived.policyArtifact.SHA256,
-		KopiaHelperImage:     derived.kopiaImage,
-		StagingVolume:        derived.stagingVolume,
-		StagingRoot:          derived.stagingRoot,
-		Volumes:              liveNames,
-		VolumeDetails:        volumeDetails,
+		APIVersion:            RuntimeRecoveryGraphAPIVersion,
+		Kind:                  RuntimeRecoveryGraphKind,
+		OperationID:           operationID,
+		RenderTarget:          renderTarget,
+		PlanBinding:           plan.Binding(),
+		PlanHash:              plan.Binding().PlanHash,
+		ManifestHash:          manifestHash,
+		ManagedVolumeSetHash:  volumeSetHash,
+		StackID:               derived.stackID,
+		ComposeProject:        derived.composeProject,
+		ComposePath:           coreRuntime.Path,
+		ComposeDigest:         coreRuntime.Digest,
+		ComposeRuntimes:       composeRuntimes,
+		CorePolicyArtifactID:  derived.policyArtifact.ID,
+		CorePolicyPath:        derived.policyArtifact.Path,
+		CorePolicyDigest:      derived.policyArtifact.SHA256,
+		BackupPolicyDigest:    backupPolicyDigest,
+		OwnApplicationVolumes: ownApplicationVolumes,
+		KopiaHelperImage:      derived.kopiaImage,
+		StagingVolume:         derived.stagingVolume,
+		StagingRoot:           derived.stagingRoot,
+		Volumes:               liveNames,
+		VolumeDetails:         volumeDetails,
 	}
 	if err := graph.validate(); err != nil {
 		return runtimeRecoveryGraphDerivation{}, err
@@ -336,7 +343,27 @@ func cloneRuntimeRecoveryGraph(graph RuntimeRecoveryGraph) RuntimeRecoveryGraph 
 	graph.ComposeRuntimes = cloneComposeRuntimes(graph.ComposeRuntimes)
 	graph.Volumes = append([]string(nil), graph.Volumes...)
 	graph.VolumeDetails = append([]Volume(nil), graph.VolumeDetails...)
+	graph.OwnApplicationVolumes = append([]string(nil), graph.OwnApplicationVolumes...)
 	return graph
+}
+
+// SnapshotPolicyDigest is the digest of the backup policy that snapshots and
+// restores of this home carry.
+func (graph RuntimeRecoveryGraph) SnapshotPolicyDigest() string {
+	if graph.BackupPolicyDigest != "" {
+		return graph.BackupPolicyDigest
+	}
+	return graph.CorePolicyDigest
+}
+
+// ownApplicationPolicy reads what own applications add to the core policy of
+// the verified manifest. It returns nothing when they add nothing.
+func ownApplicationPolicy(workspaceRoot string, core generationartifact.RenderedArtifact) (string, []string) {
+	rendered, err := os.ReadFile(filepath.Join(workspaceRoot, filepath.FromSlash(core.Path))) // #nosec G304 -- The verified manifest names the path, and its digest is checked next.
+	if err != nil || runtimeFileDigest(rendered) != core.SHA256 {
+		return "", nil
+	}
+	return backuplifecycle.OwnApplicationPolicyExtension(workspaceRoot, rendered)
 }
 
 // Validate checks the closed, portable shape and internal bindings of a
@@ -391,6 +418,16 @@ func (graph RuntimeRecoveryGraph) validate() error {
 	}
 	if !digestPattern.MatchString(graph.CorePolicyDigest) {
 		return errors.New("restoreactivation: runtime recovery graph source-policy digest is invalid")
+	}
+	if (graph.BackupPolicyDigest == "") != (len(graph.OwnApplicationVolumes) == 0) ||
+		(graph.BackupPolicyDigest != "" && (!digestPattern.MatchString(graph.BackupPolicyDigest) || graph.BackupPolicyDigest == graph.CorePolicyDigest)) {
+		return errors.New("restoreactivation: runtime recovery graph own-application policy is incomplete")
+	}
+	for index, name := range graph.OwnApplicationVolumes {
+		if !portableNamePattern.MatchString(name) || (index > 0 && name <= graph.OwnApplicationVolumes[index-1]) ||
+			slices.Contains(graph.Volumes, name) || name == graph.StagingVolume {
+			return errors.New("restoreactivation: runtime recovery graph own-application volumes are not a separate canonical set")
+		}
 	}
 	if err := validateKopiaHelperImage(graph.KopiaHelperImage); err != nil {
 		return err

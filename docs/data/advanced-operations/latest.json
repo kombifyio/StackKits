@@ -211,8 +211,13 @@
     },
     {
       "name": "checkpointOperationId",
-      "description": "Operation ID of the tag update whose data checkpoint is restored.",
+      "description": "Operation ID of the tag update or data restore whose data checkpoint is restored.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    {
+      "name": "restoreResultId",
+      "description": "Owner-signed staged result backup restore returned (data.id).",
+      "pattern": "^sha256:[0-9a-f]{64}$"
     },
     {
       "name": "imageTag",
@@ -3283,6 +3288,116 @@
           "schemaVersion": "stackkit.own-application-result/v1",
           "schema": "internal/ownapplication/state.go",
           "description": "Raw own-application result (no command-result envelope): outcome reviewed, created, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "own-application.data-restore",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Put the data of this one application back from the staged backup: read the staged data back and measure free space before anything stops, stop the application, take its data checkpoint, copy the staged data into its volumes and compare it, start and verify it. On any failure the checkpoint data returns and the application starts again. Every other application keeps running. The checkpoint stays: own-application.checkpoint-rollback with this operation ID undoes the restore.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "restore-data",
+        "--restore-result",
+        "{restoreResultId}",
+        "--review-digest",
+        "{reviewDigest}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--capability",
+            "{capabilityFile}"
+          ],
+          "description": "Managed node: the Homelab own-application.lifecycle capability for exactly this application, action, operation ID and review digest (at most 15 minutes); required there, refused on a standalone node."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "own-application.lifecycle",
+        "trustImported": true,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-update/v1",
+          "schema": "internal/ownapplication/data_restore.go",
+          "description": "Raw result (no command-result envelope): outcome reviewed, restored, refused, rolled_back (the earlier data is back and verified) or rollback_failed with reasonCode, restoreResultId, snapshotAnchorId and the data checkpoint (state planned, retained, restored or kept, retainedBytes, and the exact restoreCommand and discardCommand)."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "own-application.data-restore.review",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Review putting the data of this one application back from a staged backup (backup.restore returns the restore result ID). Refused with restore_volumes_changed when the backup does not hold exactly the data volumes the application has now. Everything the application saved after the backup is replaced; images, configuration and secrets stay. Returns the review digest. Changes nothing.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "restore-data",
+        "--restore-result",
+        "{restoreResultId}",
+        "--dry-run",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-update/v1",
+          "schema": "internal/ownapplication/data_restore.go",
+          "description": "Raw result (no command-result envelope): outcome reviewed, restored, refused, rolled_back (the earlier data is back and verified) or rollback_failed with reasonCode, restoreResultId, snapshotAnchorId and the data checkpoint (state planned, retained, restored or kept, retainedBytes, and the exact restoreCommand and discardCommand)."
         }
       ],
       "events": [],

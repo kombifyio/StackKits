@@ -196,7 +196,7 @@ func NewVerifiedLegacyExecutorStateCapture(
 	if err != nil {
 		return VerifiedExecutorStateCapture{}, err
 	}
-	if input.Capture.KopiaSnapshotAnchor.PolicyArtifactDigest != policyDigest ||
+	if input.Capture.KopiaSnapshotAnchor.PolicyArtifactDigest != snapshotPolicyDigest(input.WorkspaceRoot, input.Capture, profile, policyDigest) ||
 		input.Capture.KopiaSnapshotAnchor.OperationID !=
 			"backup-"+input.Capture.OperationID {
 		return VerifiedExecutorStateCapture{}, errors.New(
