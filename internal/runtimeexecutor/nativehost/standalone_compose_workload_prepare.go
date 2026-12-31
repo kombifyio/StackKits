@@ -148,6 +148,11 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 			return standaloneComposeProject{}, err
 		}
 	}
+	// After every hold on existing data, before anything is written.
+	library, err := o.libraryFolder(ctx, bundle, options)
+	if err != nil {
+		return standaloneComposeProject{}, err
+	}
 	dockerRoot := ""
 	if standaloneComposeNeedsDockerRoot(bundle) {
 		raw, err := o.runner.Run(ctx, standaloneComposeDockerRootArgs, o.workspaceRoot)
@@ -164,7 +169,7 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 			return standaloneComposeProject{}, err
 		}
 	}
-	facts := standaloneComposeHostFacts{dockerRoot: dockerRoot}
+	facts := standaloneComposeHostFacts{dockerRoot: dockerRoot, libraryFolder: library}
 	if options.activateIssued && !o.preview && generationartifact.ImmichAddOnUsesIssuedCredential(bundle.ModuleRef) {
 		slot, err := ImmichAddOnCredential(o.workspaceRoot, deployment)
 		if err != nil {
@@ -203,6 +208,7 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 			configFiles[name] = data
 		}
 	}
+	bindLibraryFolder(&bundle, library)
 	name := standaloneComposeProjectName(bundle)
 	directory := standaloneComposeProjectDirectory(o.workspaceRoot, name)
 	return standaloneComposeProject{

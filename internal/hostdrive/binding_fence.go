@@ -260,6 +260,8 @@ func unsuitable(class DataClass, volume Volume) string {
 type BindingRecord struct {
 	Binding
 	BoundAt time.Time `json:"boundAt,omitzero"`
+	// Outcomes from the last fence survive a restart and a successful resume.
+	Uploads []UploadOutcome `json:"uploads,omitempty"`
 	// Fence is set while the applications that write here are stopped.
 	Fence *Fence `json:"fence,omitempty"`
 	// The binding and its migration journal have one atomic commit point.
@@ -613,15 +615,23 @@ func (h BindingHost) RequireMountedPath(workspace, folder string) error {
 // Fence is the record of applications that were stopped because their data
 // could not be written safely.
 type Fence struct {
-	Health string    `json:"health"`
-	Reason string    `json:"reason"`
-	At     time.Time `json:"at"`
+	Revision       uint64    `json:"revision,omitempty"`
+	MissingReports bool      `json:"missingReports,omitempty"`
+	Health         string    `json:"health"`
+	Reason         string    `json:"reason"`
+	At             time.Time `json:"at"`
 	// Writers are the applications that were stopped, with the restart policy
 	// each had, so that resuming puts back exactly that.
 	Writers []FencedWriter `json:"writers,omitempty"`
 	// StopError is set when stopping them failed; the fence stays either way.
-	StopError string `json:"stopError,omitempty"`
+	StopError string         `json:"stopError,omitempty"`
+	Reports   []UploadReport `json:"reports"`
 }
+
+const MaxUploadReportBytes = 4 << 20
+
+// UploadReader obtains an application's durable receipts after its writers stop.
+type UploadReader func(ctx context.Context, key string) ([]UploadReport, error)
 
 // FencedWriter is one container that writes to a binding.
 type FencedWriter struct {
@@ -640,11 +650,13 @@ type WriterControl interface {
 	Start(ctx context.Context, writers []FencedWriter) error
 }
 
+var errFenceChanged = errors.New("the fence changed during the guard check")
+
 // FenceBinding stops what writes to a binding that is not healthy. The fence
 // is recorded before anything is stopped, so the gate refuses a start even
 // when stopping fails halfway. A fence that exists keeps the restart policies
 // it noted first: a second look finds the containers already set to stay off.
-func FenceBinding(ctx context.Context, workspace string, binding Binding, check BindingCheck, control WriterControl) (Fence, error) {
+func FenceBinding(ctx context.Context, workspace string, binding Binding, check BindingCheck, control WriterControl, requireReports bool, expected *Fence) (Fence, error) {
 	if check.Health == BindingHealthy || check.Health == "" {
 		return Fence{}, errors.New("a healthy binding is not fenced")
 	}
@@ -654,15 +666,27 @@ func FenceBinding(ctx context.Context, workspace string, binding Binding, check 
 		writers, findErr = control.Writers(ctx, binding.Path)
 	}
 	record, err := updateBinding(workspace, binding, func(record *BindingRecord) error {
-		fence := Fence{Health: check.Health, Reason: check.Reason, At: time.Now().UTC().Truncate(time.Second)}
+		if expected != nil && (record.Fence == nil || !record.Fence.At.Equal(expected.At) || record.Fence.Revision != expected.Revision) {
+			return errFenceChanged
+		}
+		fence := Fence{Health: check.Health, Reason: check.Reason, At: time.Now().UTC()}
 		if record.Fence != nil {
 			fence.At, fence.Writers = record.Fence.At, record.Fence.Writers
+			fence.Revision = record.Fence.Revision + 1
+			fence.Reports = record.Fence.Reports
+			fence.MissingReports = record.Fence.MissingReports
+		} else {
+			record.Uploads = nil
 		}
 		for _, writer := range writers {
 			if !slices.ContainsFunc(fence.Writers, func(known FencedWriter) bool { return known.Name == writer.Name }) {
 				fence.Writers = append(fence.Writers, writer)
 			}
 		}
+		if !binding.ReadOnly && (requireReports || len(writers) > 0 && fence.Reports != nil) {
+			fence.MissingReports = true
+		}
+		record.Uploads = reconcileUploads(binding, fence.Reports, check)
 		record.Fence = &fence
 		return nil
 	})
@@ -687,6 +711,7 @@ func FenceBinding(ctx context.Context, workspace string, binding Binding, check 
 		}
 		return *record.Fence, errors.Join(fmt.Errorf("the applications that write to the %s data of %s could not all be stopped: %w", binding.Class, binding.App, stopErr), err)
 	}
+
 	return *record.Fence, nil
 }
 
@@ -699,7 +724,7 @@ func (h BindingHost) ResumeBinding(ctx context.Context, workspace string, bindin
 		return err
 	}
 	record, kept := bindings[binding.key()]
-	if kept && record.Migration != nil && (record.Migration.busy() || !sameLocation(record.Binding, binding)) {
+	if kept && (!sameLocation(record.Binding, binding) || record.Migration != nil && record.Migration.busy()) {
 		return errMigrationHeld
 	}
 	if !kept || record.Fence == nil {
@@ -708,22 +733,42 @@ func (h BindingHost) ResumeBinding(ctx context.Context, workspace string, bindin
 	if check := h.Check(binding); check.Health != BindingHealthy {
 		return &BindingError{Binding: binding, Check: check}
 	}
+	if record.Fence.StopError != "" {
+		return errors.New("the writers did not stop cleanly, run guard again before resuming")
+	}
+	if record.Fence.MissingReports {
+		return errors.New("run guard with a complete upload snapshot before resuming")
+	}
 	if consistent == nil {
 		return errors.New("the data was not checked, so the applications stay stopped")
 	}
 	if err := consistent(binding.Path); err != nil {
 		return fmt.Errorf("the data on the drive is not in order, so the applications stay stopped: %w", err)
 	}
+	// Check accepted writes while the application is still stopped.
+	reports := record.Fence.Reports
+	outcomes := h.ReconcileUploads(binding, reports)
 	// The drive could have gone during a long check.
 	if check := h.Check(binding); check.Health != BindingHealthy {
 		return &BindingError{Binding: binding, Check: check}
 	}
+	fencedAt, revision := record.Fence.At, record.Fence.Revision
+	unverified := slices.ContainsFunc(outcomes, func(o UploadOutcome) bool { return o.State == UploadUnknown })
 	// The fence is lifted first: the gate refuses a start while it stands.
 	if _, err := updateBinding(workspace, binding, func(record *BindingRecord) error {
-		record.Fence = nil
+		if record.Fence == nil || record.Fence.MissingReports || !record.Fence.At.Equal(fencedAt) || record.Fence.Revision != revision || !slices.Equal(record.Fence.Reports, reports) {
+			return errors.New("the fence or upload evidence changed during the check")
+		}
+		record.Uploads = outcomes
+		if !unverified {
+			record.Fence = nil
+		}
 		return nil
 	}); err != nil {
 		return err
+	}
+	if unverified {
+		return errors.New("upload evidence could not be verified, so the applications stay stopped")
 	}
 	if len(record.Fence.Writers) == 0 || control == nil {
 		return nil
@@ -737,20 +782,66 @@ func (h BindingHost) ResumeBinding(ctx context.Context, workspace string, bindin
 // GuardBindings looks at every kept binding and fences those that are not
 // healthy. It returns what it found for each; a fenced binding stays fenced
 // until ResumeBinding.
-func (h BindingHost) GuardBindings(ctx context.Context, workspace string, control WriterControl) (map[string]BindingCheck, error) {
+func (h BindingHost) GuardBindings(ctx context.Context, workspace string, control WriterControl, read UploadReader) (map[string]BindingCheck, error) {
 	bindings, err := LoadBindings(workspace)
 	if err != nil {
 		return nil, err
 	}
 	checks := make(map[string]BindingCheck, len(bindings))
 	var failures error
+	// Finish all stops before any adapter can delay the guard. Persist the
+	// requirement first so interruption cannot make an incomplete fence pass.
+	pending := make(map[string]Fence)
 	for key, record := range bindings {
 		check := h.Check(record.Binding)
 		checks[key] = check
-		if check.Health != BindingHealthy {
-			_, err := FenceBinding(ctx, workspace, record.Binding, check, control)
-			failures = errors.Join(failures, err)
+		var expected *Fence
+		if check.Health == BindingHealthy {
+			if record.Fence == nil || record.ReadOnly || (record.Fence.StopError == "" && !record.Fence.MissingReports && read == nil) {
+				continue
+			}
+			// A returned mount is still fenced. Retry the stop before
+			// collecting evidence, even if an earlier stop was interrupted.
+			expected = record.Fence
+			check = BindingCheck{Health: record.Fence.Health, Reason: record.Fence.Reason}
 		}
+		fence, err := FenceBinding(ctx, workspace, record.Binding, check, control, read != nil, expected)
+		if errors.Is(err, errFenceChanged) {
+			continue
+		}
+		if err != nil {
+			failures = errors.Join(failures, err)
+			continue
+		}
+		if fence.MissingReports {
+			pending[key] = fence
+		}
+	}
+	for key, fence := range pending {
+		if read == nil || fence.StopError != "" {
+			failures = errors.Join(failures, errors.New("missing upload evidence or incomplete writer stop"))
+			continue
+		}
+		reports, err := read(ctx, key)
+		if err != nil || reports == nil {
+			failures = errors.Join(failures, errors.New("application upload report unavailable"))
+			continue
+		}
+		binding := bindings[key].Binding
+		_, err = updateBinding(workspace, binding, func(current *BindingRecord) error {
+			if current.Fence == nil || !current.Fence.At.Equal(fence.At) || current.Fence.StopError != "" || current.Fence.Revision != fence.Revision {
+				return errors.New("the fence changed while reading upload evidence")
+			}
+			merged, err := mergeUploadReports(current.Fence.Reports, reports)
+			if err != nil {
+				return err
+			}
+			current.Fence.Reports = merged
+			current.Fence.MissingReports = false
+			current.Uploads = reconcileUploads(binding, merged, BindingCheck{Health: fence.Health})
+			return nil
+		})
+		failures = errors.Join(failures, err)
 	}
 	return checks, failures
 }
@@ -838,7 +929,42 @@ type UploadOutcome struct {
 // the application gave it and the bytes it names are on the drive, complete.
 // A statement that cannot be read or does not match the drive is unknown.
 func (h BindingHost) ReconcileUploads(binding Binding, reports []UploadReport) []UploadOutcome {
-	check := h.Check(binding)
+	if len(reports) == 0 {
+		return nil
+	}
+	return reconcileUploads(binding, reports, h.Check(binding))
+}
+
+// Repeated guard runs may add evidence, but an accepted write can never
+// disappear from a fence or be downgraded by a later partial snapshot.
+func mergeUploadReports(previous, incoming []UploadReport) ([]UploadReport, error) {
+	if previous == nil {
+		previous = []UploadReport{}
+	}
+	index := make(map[string]int, len(previous))
+	for i, report := range previous {
+		index[report.ID] = i
+	}
+	for _, report := range incoming {
+		if i, ok := index[report.ID]; ok {
+			if previous[i].Claimed == UploadAcknowledged && report.Claimed == UploadAcknowledged && report != previous[i] {
+				return nil, errors.New("conflicting acknowledgements for the same upload")
+			}
+			if previous[i].Claimed != UploadAcknowledged {
+				previous[i] = report
+			}
+			continue
+		}
+		index[report.ID] = len(previous)
+		previous = append(previous, report)
+	}
+	if data, err := json.Marshal(previous); err != nil || len(data) > MaxUploadReportBytes {
+		return nil, errors.New("too much upload evidence for one fence")
+	}
+	return previous, nil
+}
+
+func reconcileUploads(binding Binding, reports []UploadReport, check BindingCheck) []UploadOutcome {
 	outcomes := make([]UploadOutcome, 0, len(reports))
 	for _, report := range reports {
 		outcome := UploadOutcome{ID: report.ID}
@@ -873,7 +999,12 @@ func storedAsReported(binding Binding, report UploadReport) bool {
 		return false
 	}
 	defer func() { _ = folder.Close() }()
-	file, err := folder.Open(filepath.FromSlash(report.File))
+	name := filepath.FromSlash(report.File)
+	before, err := folder.Stat(name)
+	if err != nil || !before.Mode().IsRegular() || before.Size() != report.Bytes {
+		return false
+	}
+	file, err := folder.Open(name)
 	if err != nil {
 		return false
 	}
@@ -882,11 +1013,11 @@ func storedAsReported(binding Binding, report UploadReport) bool {
 	if err != nil || !info.Mode().IsRegular() || info.Size() != report.Bytes {
 		return false
 	}
-	if report.SHA256 == "" {
-		return true
+	if len(report.SHA256) != sha256.Size*2 {
+		return false
 	}
 	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
+	if n, err := io.Copy(sum, file); err != nil || n != report.Bytes {
 		return false
 	}
 	return strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), report.SHA256)

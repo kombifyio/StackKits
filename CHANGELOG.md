@@ -903,6 +903,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.83 (2026-12-31)
+
+### Added
+
+* **drives:** Immich starts its photo library on the chosen drive at the first install
+* **smart-home:** recognize kombify-techo5 displays alongside echo-techo5
+
+### Fixed
+
+* **drive:** verify accepted uploads before restarting writers after drive loss
+* **offline-bundle:** an attestation belongs to an image of its own index
+
+### Changed
+
+* **secrets:** open stored app keys without the slow passphrase derivation
+
 ## 0.72.82 (2026-12-31)
 
 ### Fixed

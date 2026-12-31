@@ -357,6 +357,12 @@ func loadLocalSecretCustody(workspaceRoot, refDigest string) (localSecretCustody
 	if err := requireFilePrivateToCurrentUser(path); err != nil {
 		return localSecretCustody{}, err
 	}
+	return decodeLocalSecretCustody(workspaceRoot, refDigest, raw)
+}
+
+// decodeLocalSecretCustody returns the record in raw only if it is whole,
+// belongs to refDigest and carries the current owner's signature.
+func decodeLocalSecretCustody(workspaceRoot, refDigest string, raw []byte) (localSecretCustody, error) {
 	var record localSecretCustody
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.DisallowUnknownFields()

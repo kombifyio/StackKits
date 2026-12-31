@@ -352,6 +352,10 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 				return err
 			}
 		}
+		if mode == architectureV2Apply && localevidence.RewriteSlowIssuedSecrets(wd) != nil {
+			// They open as before, only slowly. The next Apply tries again.
+			printVerbose("A stored application access could not be rewritten and stays as it is.")
+		}
 		return g.continueV2Execution(wd, mode, options, authority, currentResolution, persisted, currentCanonical, defaultManifestPath, defaultReceiptPath, transaction, outputLock)
 	}
 	if mode == architectureV2Generate {

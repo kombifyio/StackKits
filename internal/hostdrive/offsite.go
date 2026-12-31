@@ -344,7 +344,7 @@ func CopyLibrariesOffsite(ctx context.Context, workspace string, store OffsiteSt
 }
 
 func copyLibraryOffsite(ctx context.Context, store OffsiteStore, library Library, image string, log io.Writer) (int64, error) {
-	folder, err := filepath.EvalSymlinks(library.Folder)
+	folder, err := library.folder()
 	if err != nil {
 		return 0, fmt.Errorf("read the photos: %w", err)
 	}

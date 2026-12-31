@@ -417,6 +417,16 @@ func homeRestoreVolumes(ctx context.Context, place homeRestorePlace, home hostdr
 			return nil, nil, fmt.Errorf("the photos in %s cannot be read: %w", place.name, err)
 		}
 	}
+	// Photos a server keeps on a drive are in their own copy, while the snapshot
+	// holds only the empty volume.
+	for _, volume := range photoVolumes(document.Policy) {
+		if !volume.inSnapshot || !home.Empty(source.ContainerPath+"/"+volume.Volume+"/_data") {
+			continue
+		}
+		if own, err := place.source.Photos(ctx, home, kopiaImage()); err == nil && own[volume.Volume].Source != "" {
+			separate, libraries = append(separate, volume.Library), own
+		}
+	}
 	for _, name := range homeRestoreVolumeNames(source, memberCopy) {
 		if !homeRestoreVolumeName.MatchString(name) {
 			return nil, nil, errors.New("this copy names a volume no server has")

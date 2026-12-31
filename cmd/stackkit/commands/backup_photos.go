@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
 // Photos belong to the backup of every server. A library can hold hundreds of
@@ -148,9 +149,41 @@ func photoVolumes(policy localbackuppolicy.Policy) []photoVolume {
 	return result
 }
 
+// separatePhotoLibraries reads only what the policy says, as for a home whose
+// server is gone.
 func separatePhotoLibraries(policy localbackuppolicy.Policy) []hostdrive.Library {
+	return copiedSeparately(photoVolumes(policy))
+}
+
+// photoVolumesOf are the photos of this server where they really lie. A library
+// on a drive is outside every volume the ordinary snapshot reads, so it is
+// always copied separately.
+func photoVolumesOf(workspace string, policy localbackuppolicy.Policy) []photoVolume {
+	volumes := photoVolumes(policy)
+	for i, volume := range volumes {
+		if volume.Component != hostdrive.PhotoLibraryComponent {
+			continue
+		}
+		project, _, _ := strings.Cut(volume.Volume, "_")
+		binding, placed, err := nativehost.PhotoLibraryBinding(workspace, project)
+		if err != nil {
+			volumes[i].inSnapshot = false
+			volumes[i].Locate = func() (string, error) { return "", err }
+		} else if placed {
+			volumes[i].inSnapshot = false
+			volumes[i].Library = hostdrive.BindingHost{}.LibraryIn(workspace, binding, volume.Library)
+		}
+	}
+	return volumes
+}
+
+func separatePhotoLibrariesOf(workspace string, policy localbackuppolicy.Policy) []hostdrive.Library {
+	return copiedSeparately(photoVolumesOf(workspace, policy))
+}
+
+func copiedSeparately(volumes []photoVolume) []hostdrive.Library {
 	var result []hostdrive.Library
-	for _, volume := range photoVolumes(policy) {
+	for _, volume := range volumes {
 		if !volume.inSnapshot {
 			result = append(result, volume.Library)
 		}
@@ -166,7 +199,7 @@ func localRepositoryFolder(policy localbackuppolicy.Policy) string {
 func kopiaImage() string { return localbackuppolicy.ImageRef + "@" + localbackuppolicy.ImageDigest }
 
 func copyPhotoLibraries(ctx context.Context, workspace string, policy localbackuppolicy.Policy, store hostdrive.LibraryStore, log io.Writer) error {
-	libraries := separatePhotoLibraries(policy)
+	libraries := separatePhotoLibrariesOf(workspace, policy)
 	if len(libraries) == 0 {
 		return nil
 	}
@@ -245,7 +278,7 @@ func runBackupPhotosRestore(cmd *cobra.Command, target string) error {
 	// the server.
 	var repositories, driveIDs []string
 	copies := hostdrive.LoadLibraryCopies(workspace)
-	libraries := separatePhotoLibraries(authority.Policy)
+	libraries := separatePhotoLibrariesOf(workspace, authority.Policy)
 	for _, library := range libraries {
 		switch item := copies[library.Volume]; {
 		case item.Place == hostdrive.PlaceDrive && !slices.Contains(driveIDs, item.DriveID):
@@ -282,7 +315,7 @@ func runBackupPhotosRestore(cmd *cobra.Command, target string) error {
 // since; they return from that copy. The restored data is live already, so a
 // problem here is reported and never undoes the restore.
 func returnRestoredPhotos(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workload, anchorID string, log io.Writer) {
-	libraries := slices.DeleteFunc(separatePhotoLibraries(policy), func(library hostdrive.Library) bool {
+	libraries := slices.DeleteFunc(separatePhotoLibrariesOf(workspace, policy), func(library hostdrive.Library) bool {
 		return workload != "" && library.App != workload
 	})
 	if len(libraries) == 0 {
@@ -364,7 +397,7 @@ func readPhotoCopies(workspace string, policy localbackuppolicy.Policy) photoCop
 	copies := hostdrive.LoadLibraryCopies(workspace)
 	maximumAge := scheduleMaximumCopyAge(policy.Schedule)
 	selection, selectionErr := hostdrive.LoadSelection(workspace)
-	for _, volume := range photoVolumes(policy) {
+	for _, volume := range photoVolumesOf(workspace, policy) {
 		item := photoCopyStatus{Component: volume.Component, LibraryCopy: hostdrive.LibraryCopy{App: volume.App, Volume: volume.Volume}}
 		if volume.inSnapshot {
 			item.State = photoCopyInSnapshot
@@ -468,7 +501,7 @@ func followBackupWithCopies(cmd *cobra.Command) {
 	switch {
 	case errors.Is(err, hostdrive.ErrNotSelected):
 		authority, authorityErr := inspectHomeBackupAuthority(admitModernHomeBackup(cmd.Context()), workspace, specFile)
-		if authorityErr == nil && len(separatePhotoLibraries(authority.Policy)) == 0 {
+		if authorityErr == nil && len(separatePhotoLibrariesOf(workspace, authority.Policy)) == 0 {
 			return
 		}
 		if err = authorityErr; err == nil {

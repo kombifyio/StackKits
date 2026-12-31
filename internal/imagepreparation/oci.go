@@ -147,7 +147,8 @@ func inspectOCIArchive(input io.Reader, image Image, platform Platform) error {
 		if descriptor.MediaType != oci.MediaTypeImageManifest || json.Unmarshal(blob.metadata, &document) != nil || document.SchemaVersion != 2 {
 			return errors.New("offline image attestation is invalid")
 		}
-		if document.Config.MediaType == oci.MediaTypeEmptyJSON && bytes.Equal(document.Config.Data, blobs[document.Config.Digest.String()].metadata) {
+		empty := blobs[document.Config.Digest.String()].metadata
+		if document.Config.MediaType == oci.MediaTypeEmptyJSON && string(empty) == "{}" && (len(document.Config.Data) == 0 || bytes.Equal(document.Config.Data, empty)) {
 			document.Config.Data = nil // A copy of the blob beside it.
 		} else if document.Config.MediaType != oci.MediaTypeImageConfig {
 			return fmt.Errorf("offline image attestation configuration %q is not admitted", document.Config.MediaType)
@@ -188,18 +189,20 @@ func inspectOCIArchive(input io.Reader, image Image, platform Platform) error {
 			}
 			// A platform-filtered export may retain the original index but
 			// omit nonselected variants. Only the observed host is admitted.
+			images := map[string]bool{}
 			for _, child := range document.Manifests {
 				if child.Platform != nil && child.Platform.OS == platform.OS && child.Platform.Architecture == platform.Arch {
 					if err := visit(child, depth+1); err != nil {
 						return err
 					}
+					images[child.Digest.String()] = child.MediaType == oci.MediaTypeImageManifest || child.MediaType == "application/vnd.docker.distribution.manifest.v2+json"
 				}
 			}
 			// Only an attestation the image's own index names, of a variant
 			// that is here.
 			for _, child := range document.Manifests {
 				_, exported := blobs[child.Digest.String()]
-				if !exported || child.Annotations["vnd.docker.reference.type"] != "attestation-manifest" || !visited[child.Annotations["vnd.docker.reference.digest"]] {
+				if !exported || child.Annotations["vnd.docker.reference.type"] != "attestation-manifest" || !images[child.Annotations["vnd.docker.reference.digest"]] {
 					continue
 				}
 				if err := visitAttestation(child); err != nil {

@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-gitea-runtime",
   "workloadRef": "dev",
   "alternativeRef": "gitea",
-  "release": "28.5.0-rootless",
+  "release": "29.0.0-rootless",
   "entryComponent": "gitea",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -208,8 +208,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.gitea.com/gitea:28.5.0-rootless",
-        "digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"
+        "ref": "docker.gitea.com/gitea:29.0.0-rootless",
+        "digest": "sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64"
       },
       "command": [
         "/bin/sh",

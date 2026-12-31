@@ -10351,8 +10351,8 @@ _architectureV2Modules: list.Concat([[
 					"role":      "application"
 					"lifecycle": "daemon"
 					"image": {
-						"ref":    "docker.gitea.com/gitea:28.5.0-rootless"
-						"digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"
+						"ref":    "docker.gitea.com/gitea:29.0.0-rootless"
+						"digest": "sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64"
 					}
 					"dependsOn": []
 					"networkRefs": [
@@ -10420,7 +10420,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/gitea/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:e4c63c788e2a5cb0e1ded37e74a0491ebd96dbc552a6e6a9aadbae6ba75bf2bd"
+			contractHash: "sha256:291978a58b4c161760d0a1852e3af77475e7ff11e6c90b60278184b7c5d29fd2"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

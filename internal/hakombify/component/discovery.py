@@ -56,6 +56,7 @@ _SONOS_TYPE = "_sonos._tcp.local."
 
 VOICE_PE = "home-assistant-voice-pe"
 ECHO_TECHO5 = "echo-techo5"
+KOMBIFY_TECHO5 = "techo5-echo-show"
 # The board a converted Echo announces is Amazon's name of the model.
 _ECHO_BOARDS = {"checkers", "cronos", "crown", "athena", "radar", "donut", "crumpet", "cupcake"}
 
@@ -74,8 +75,11 @@ def device_id(hardware_id: str, subject: str) -> str:
 
 def _recognized(properties: dict[str, Any]) -> str | None:
     """Name the voice device behind an ESPHome announcement. Any other ESPHome device is not kombify's business."""
-    if str(properties.get("project_name", "")).endswith("Home Assistant Voice PE"):
+    project = str(properties.get("project_name", ""))
+    if project.endswith("Home Assistant Voice PE"):
         return VOICE_PE
+    if project.startswith("kombify-techo5"):
+        return KOMBIFY_TECHO5
     return ECHO_TECHO5 if properties.get("board") in _ECHO_BOARDS else None
 
 
@@ -166,6 +170,8 @@ class HomeDevices:
 def _board(platform: str, manufacturer: str | None, model: str | None) -> str:
     if (model or "").endswith("Home Assistant Voice PE"):
         return VOICE_PE
+    if manufacturer == "kombify-techo5":
+        return KOMBIFY_TECHO5
     if manufacturer == "TECHO5":
         return ECHO_TECHO5
     return f"{re.sub('[^a-z0-9]+', '-', platform)[:40]}-voice-satellite"

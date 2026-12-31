@@ -562,7 +562,7 @@ func copyIncludedSources(ctx context.Context, current nativeV2BackupAuthority, a
 	if outcome.State != offsiteCopySucceeded {
 		return outcome, nil
 	}
-	if libraries := separatePhotoLibraries(current.Policy); terms.Photos && len(libraries) != 0 {
+	if libraries := separatePhotoLibrariesOf(current.WorkspaceRoot, current.Policy); terms.Photos && len(libraries) != 0 {
 		for _, library := range libraries {
 			if !nativehost.IncludedSource(current.Policy, localbackuppolicy.SnapshotSource{VolumeName: library.Volume, DataClass: "photos"}, true) {
 				return outcome, hostdrive.ErrOffsiteUnverified

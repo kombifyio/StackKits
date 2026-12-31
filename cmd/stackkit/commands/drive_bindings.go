@@ -1,12 +1,17 @@
 package commands
 
 import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/spf13/cobra"
@@ -72,10 +77,17 @@ Movies require a read-only library. System data and databases need a built-in SS
 			return nil
 		},
 	}
+	var reportPath string
 	guard := &cobra.Command{
 		Use: "guard", Short: "Check mounts once and stop writers on unhealthy bindings", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			checks, err := (hostdrive.BindingHost{}).GuardBindings(cmd.Context(), getWorkDir(), hostdrive.DockerWriters())
+			var read hostdrive.UploadReader
+			if reportPath != "" {
+				read = func(ctx context.Context, key string) ([]hostdrive.UploadReport, error) {
+					return readUploadReports(ctx, reportPath, key)
+				}
+			}
+			checks, err := (hostdrive.BindingHost{}).GuardBindings(cmd.Context(), getWorkDir(), hostdrive.DockerWriters(), read)
 			if err != nil {
 				return err
 			}
@@ -89,6 +101,7 @@ Movies require a read-only library. System data and databases need a built-in SS
 			return nil
 		},
 	}
+	guard.Flags().StringVar(&reportPath, "upload-reports", "", "Absolute path to a trusted local adapter run as root after stopping writers. It receives a binding key and returns a JSON array of upload reports.")
 	resume := &cobra.Command{
 		Use: "resume <key>", Short: "Check application data and restart the writers of a fenced binding", Args: cobra.ExactArgs(1),
 		Long: `Use a key from drive bindings list. Supply a trusted application consistency
@@ -180,4 +193,46 @@ func prepareDriveBinding(drive hostdrive.Drive, request hostdrive.BindingRequest
 		}
 	}
 	return host.PrepareBinding(workspace, binding)
+}
+
+// The adapter reads the durable application journal, never a pre-stop snapshot.
+// Neither its output nor its diagnostics belong in command errors.
+func readUploadReports(ctx context.Context, adapter, key string) ([]hostdrive.UploadReport, error) {
+	invalid := errors.New("cannot read the application's upload reports")
+	if !filepath.IsAbs(adapter) {
+		return nil, invalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, adapter, key) // #nosec G204 -- trusted owner-supplied executable, no shell.
+	var output uploadOutput
+	cmd.Stdout = &output
+	cmd.WaitDelay = time.Second
+	var batch []hostdrive.UploadReport
+	if cmd.Run() != nil || json.Unmarshal(output.data.Bytes(), &batch) != nil || batch == nil {
+		return nil, invalid
+	}
+	seen := map[string]bool{}
+	for _, report := range batch {
+		if report.ID == "" || seen[report.ID] {
+			return nil, invalid
+		}
+		if report.Claimed == hostdrive.UploadAcknowledged {
+			hash, e := hex.DecodeString(report.SHA256)
+			if e != nil || len(hash) != 32 || report.Bytes < 0 || !filepath.IsLocal(report.File) {
+				return nil, invalid
+			}
+		}
+		seen[report.ID] = true
+	}
+	return batch, nil
+}
+
+type uploadOutput struct{ data bytes.Buffer }
+
+func (out *uploadOutput) Write(p []byte) (int, error) {
+	if len(p) > hostdrive.MaxUploadReportBytes-out.data.Len() {
+		return 0, errors.New("upload evidence exceeds limit")
+	}
+	return out.data.Write(p)
 }

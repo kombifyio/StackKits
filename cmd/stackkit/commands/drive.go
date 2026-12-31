@@ -20,6 +20,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
 )
 
@@ -62,6 +63,15 @@ type drivesResult struct {
 	// MediaDrives are the drives in use for media, connected or not.
 	MediaDrives   []hostdrive.MediaDrive `json:"mediaDrives,omitempty"`
 	LibraryDrives []libraryDriveEntry    `json:"libraryDrives,omitempty"`
+	// LibraryInstall says which applications start their library on the chosen
+	// drive when they are installed. It is absent when this could not be read.
+	LibraryInstall *libraryInstall `json:"libraryInstall,omitempty"`
+}
+
+type libraryInstall struct {
+	Supported []string `json:"supported"`
+	// Installed ones keep their library where it is, whatever is chosen now.
+	Installed []string `json:"installed"`
 }
 
 // driveCopyStatus is what the owner needs to know about the second copy.
@@ -315,6 +325,12 @@ func runDriveList(cmd *cobra.Command, options driveOptions) error {
 	}
 	if err := result.listLibraries(drives); err != nil {
 		return err
+	}
+	if installed, err := nativehost.InstalledPhotoLibrary(getWorkDir()); err == nil {
+		result.LibraryInstall = &libraryInstall{Supported: hostdrive.PhotoLibraryApps(), Installed: []string{}}
+		if installed {
+			result.LibraryInstall.Installed = hostdrive.PhotoLibraryApps()
+		}
 	}
 	if options.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)

@@ -185,13 +185,13 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v9.3.10", Ref: "ghcr.io/euro-office/documentserver:v9.3.10", Digest: "sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486"},
 	}},
 	"stackkits-forgejo-runner-runtime": {Component: "forgejo-runner", Images: []workloadReleaseImage{
-		{Release: "12.13.3", Ref: "data.forgejo.org/forgejo/runner:12.13.3", Digest: "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac"},
+		{Release: "13.3.0", Ref: "data.forgejo.org/forgejo/runner:13.3.0", Digest: "sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015"},
 	}},
 	"stackkits-forgejo-runtime": {Component: "forgejo", Images: []workloadReleaseImage{
 		{Release: "17.0.5-rootless", Ref: "codeberg.org/forgejo/forgejo:17.0.5-rootless", Digest: "sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9"},
 	}},
 	"stackkits-gitea-runtime": {Component: "gitea", Images: []workloadReleaseImage{
-		{Release: "28.5.0-rootless", Ref: "docker.gitea.com/gitea:28.5.0-rootless", Digest: "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"},
+		{Release: "29.0.0-rootless", Ref: "docker.gitea.com/gitea:29.0.0-rootless", Digest: "sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64"},
 	}},
 	"stackkits-hermes-runtime": {Component: "hermes", Images: []workloadReleaseImage{
 		{Release: "v2026.9.24", Ref: "docker.io/nousresearch/hermes-agent:v2026.9.24", Digest: "sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7"},

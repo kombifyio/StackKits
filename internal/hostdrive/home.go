@@ -211,6 +211,11 @@ func restoreFolder(ctx context.Context, folder StoredFolder, target string, open
 	return nil
 }
 
+// Empty reports a folder that was backed up on its own and held nothing.
+func (h StoredHome) Empty(source string) bool {
+	return slices.ContainsFunc(h.folders, func(folder StoredFolder) bool { return folder.Source == source && folder.Bytes == 0 })
+}
+
 // Folder returns one backed-up folder of the copy. Older servers copied the
 // folder above it as one piece.
 func (h StoredHome) Folder(source string) (StoredFolder, bool) {

@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "gitea"
 		type:     "application"
 		image:    "docker.gitea.com/gitea"
-		tag:      "28.5.0-rootless@sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"
+		tag:      "29.0.0-rootless@sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64"
 		required: false
 		status:   "implemented"
 

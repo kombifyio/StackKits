@@ -25,6 +25,9 @@ type standaloneComposeHostFacts struct {
 	// applicationPassword is the password the Access Gate presents to this
 	// application (accessgatetable.ApplicationToolSignIn).
 	applicationPassword string
+	// libraryFolder replaces the library volume of an application whose photos
+	// lie on a drive (libraryFolder).
+	libraryFolder string
 }
 
 // homeAssistantNotifyFacts is the container-network gateway the agent binds

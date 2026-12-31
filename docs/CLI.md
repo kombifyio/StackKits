@@ -1471,13 +1471,33 @@ reach Photos or Files with their own passkey remains a separate check.
 
 Uses a drive connected to this server, as root on the server itself.
 
-- `stackkit drive list [--json]` shows every drive that is not the disk of this server and whether it can be used.
+- `stackkit drive list [--json]` shows every drive that is not the disk of this server and whether it can be used. With `--json`, `libraryInstall` names the applications that can start their library on a chosen drive and the ones that are installed already and stay where they are.
 - `stackkit drive use <drive> --owner-approve` keeps a second, encrypted copy of the backup and the photos on it, updated after every backup run. `--erase` first formats a drive on which nothing was found; a drive with anything on it is never formatted. `--for media` mounts it for media applications instead, now and after every restart; Docker waits for it. A media drive that is plugged in again, also after a start without it, is mounted without a command and the applications that read it restart; `drive list` says when it is attached but not open.
 - `stackkit drive sync` updates the copy now and `stackkit drive status [--json]` shows its state.
 - `stackkit drive stop [drive] --owner-approve` ends the use; everything on the drive stays. A media drive is released only after no application reads it any more.
 - `stackkit drive restore <drive> --preview` shows with the recovery key (`--key-file` or standard input) which home the drive brings back: date, applications, sizes, what is missing and what the Wallet has to deliver again. It changes nothing.
 - `stackkit drive restore <drive> --owner-approve` builds that home again in an empty workspace on a new server, with the rules of `backup target restore`; `--copy` picks an older copy, `--nothing-removed-since` keeps devices and people.
 - `stackkit drive restore <drive> --to <empty folder>` writes only the newest files back, on any Linux computer with Docker.
+
+#### Uploads during drive loss
+
+On the server, `stackkit drive bindings guard --upload-reports <absolute-adapter>` runs
+a trusted local program as root after stopping writers. It receives one writable
+binding key as its only argument. Read the application's durable journal through
+the final stop, including writes during shutdown. Report only the uploads at risk
+since the last verified checkpoint. Print a JSON array of reports with unique opaque `id` and `claimed` (`pending`, `failed` or
+`acknowledged`). An acknowledgement also needs `file` relative to the binding,
+`bytes` and the hexadecimal `sha256`. Use an empty array for a binding with no
+uploads. Without an adapter the guard cannot attest to uploads.
+
+The adapter must work without the running app. If it cannot return a complete
+report within 30 seconds and 4 MiB, the binding stays fenced. Retry guard with
+the adapter once the journal is available. Each retry needs a complete report,
+even after the drive returns. The fence keeps
+accepted writes across retries. After the drive returns, `drive bindings resume
+<key> --check <absolute-checker> --owner-approve` verifies the bytes before
+restarting writers. A mismatch keeps the fence in place until the original
+bytes are restored. Read the resulting `uploads` in `drive bindings list --json`.
 
 ### `stackkit backup`
 

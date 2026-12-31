@@ -41,6 +41,21 @@ type Library struct {
 	Folder    string
 	// Excludes are folders below Folder that the backup policy leaves out.
 	Excludes []string
+	// Locate is set for a library outside its volume and returns its folder. It
+	// fails while the drive is missing or another one: an empty folder there
+	// must never pass for a library whose photos were deleted.
+	Locate func() (string, error)
+}
+
+func (l Library) folder() (string, error) {
+	folder := l.Folder
+	if l.Locate != nil {
+		var err error
+		if folder, err = l.Locate(); err != nil {
+			return "", err
+		}
+	}
+	return filepath.EvalSymlinks(folder)
 }
 
 // LibraryCopy is what is known about the copy of one library.
@@ -186,7 +201,7 @@ func dropServerCopy(workspace string) error {
 }
 
 func copyLibrary(ctx context.Context, store LibraryStore, library Library, record *LibraryCopy, passphrase []byte, image string, log io.Writer, saveStart func() error) error {
-	folder, err := filepath.EvalSymlinks(library.Folder)
+	folder, err := library.folder()
 	if err != nil {
 		return fmt.Errorf("read the photos: %w", err)
 	}
@@ -260,6 +275,9 @@ exec kopia snapshot create "$source" --json`
 			return fmt.Errorf("copy the photos: %w", err)
 		}
 	}
+	if _, err := library.folder(); err != nil {
+		return fmt.Errorf("the photos went away during the copy: %w", err)
+	}
 	record.Place, record.DriveID, record.Unfinished = store.Place, store.DriveID, nil
 	record.CompletedAt, record.Bytes = time.Now().UTC().Truncate(time.Second), size
 	return nil
@@ -329,7 +347,7 @@ func RestoreLibraries(ctx context.Context, repositories []string, expected []Lib
 // since: it follows the backup run of the data that was brought back. Without
 // one it reads the newest copy before.
 func ReturnLibraryFiles(ctx context.Context, repository string, library Library, since time.Time, passphrase []byte, image string, log io.Writer) (time.Time, error) {
-	folder, err := filepath.EvalSymlinks(library.Folder)
+	folder, err := library.folder()
 	if err != nil {
 		return time.Time{}, err
 	}

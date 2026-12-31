@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "forgejo-runner"
 		type:     "application"
 		image:    "data.forgejo.org/forgejo/runner"
-		tag:      "12.13.3@sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac"
+		tag:      "13.3.0@sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015"
 		required: false
 		status:   "implemented"
 

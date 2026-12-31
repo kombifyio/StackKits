@@ -21,7 +21,7 @@ import (
 
 const (
 	libraryDir        = ".stackkit/library-drives"
-	libraryChoices    = libraryDir + "/choices.json"
+	libraryChoices    = hostdrive.LibraryChoicesFile
 	librarySchema     = "stackkit.drive-library/v1"
 	libraryMoveSchema = "stackkit.drive-library-move/v1"
 )
@@ -61,14 +61,7 @@ type libraryDriveEntry struct {
 	Connected   bool     `json:"connected"`
 }
 
-// A selection can precede installation. It never relocates an existing binding.
-// After a move the binding journal takes precedence over that earlier choice.
-// An empty choice stops advertising a binding without destroying its history.
-type libraryChoice struct {
-	DriveID     string `json:"driveId"`
-	Root        string `json:"root,omitempty"`
-	BindingPath string `json:"bindingPath,omitempty"`
-}
+type libraryChoice = hostdrive.LibraryChoice
 
 func libraryBindings() (map[string]hostdrive.BindingRecord, error) {
 	records, err := hostdrive.LoadBindings(getWorkDir())
@@ -89,12 +82,9 @@ func libraryBindings() (map[string]hostdrive.BindingRecord, error) {
 }
 
 func loadLibraryChoices() (map[string]libraryChoice, error) {
-	choices := map[string]libraryChoice{}
-	if err := readLibraryFile(libraryChoices, &choices); err != nil && !errors.Is(err, os.ErrNotExist) {
+	choices, err := hostdrive.LoadLibraryChoices(getWorkDir())
+	if err != nil {
 		return nil, err
-	}
-	if choices == nil {
-		return nil, errors.New("invalid library selections")
 	}
 	bindings, err := libraryBindings()
 	if err != nil {
@@ -106,7 +96,7 @@ func loadLibraryChoices() (map[string]libraryChoice, error) {
 		}
 		delete(choices, app)
 		if b.VolumeID != hostdrive.VolumeServer {
-			choices[app] = libraryChoice{b.VolumeID, b.MountPoint, b.Path}
+			choices[app] = libraryChoice{DriveID: b.VolumeID, Root: b.MountPoint, BindingPath: b.Path}
 		}
 	}
 	return choices, nil
@@ -218,7 +208,7 @@ func useLibraryDrive(cmd *cobra.Command, d hostdrive.Drive, o driveOptions) erro
 			return err
 		}
 		for _, app := range o.apps {
-			choices[app] = libraryChoice{d.UUID, d.MountPoint, bindings[app].Path}
+			choices[app] = libraryChoice{DriveID: d.UUID, Root: d.MountPoint, BindingPath: bindings[app].Path}
 		}
 		return saveLibraryFile(libraryChoices, choices)
 	})

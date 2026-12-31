@@ -8,7 +8,7 @@ package foundation
 
 _architectureV2WoodpeckerServerImage: {ref: "docker.io/woodpeckerci/woodpecker-server:v3.21.0", digest: "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"}
 _architectureV2WoodpeckerAgentImage:  {ref: "docker.io/woodpeckerci/woodpecker-agent:v3.21.0-alpine", digest: "sha256:9beb35360f55122b4a4042f9e2c00894165237d827447f4ad44f1b7c95434aec"}
-_architectureV2ForgejoRunnerImage:    {ref: "data.forgejo.org/forgejo/runner:12.13.3", digest: "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac"}
+_architectureV2ForgejoRunnerImage:    {ref: "data.forgejo.org/forgejo/runner:13.3.0", digest: "sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015"}
 
 _architectureV2WoodpeckerStack:    _architectureV2WorkloadTerramateStack & {_slug: "woodpecker", _placement: {scope: "node-local", cardinality: "one-per-node"}}
 _architectureV2ForgejoRunnerStack: _architectureV2WorkloadTerramateStack & {_slug: "forgejo-runner", _placement: {scope: "node-local", cardinality: "one-per-node"}}
@@ -307,7 +307,7 @@ _architectureV2DevCIModules: [{
 	renderUnits: [{
 		id: "forgejo-runner", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/forgejo-runner/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:27bc0094aaed35fe93bd0d1e232f5cf954b8f696837f23b98bf7d5b662586431"
+		contractHash: "sha256:cf106949bc2b475142236d522bf8ac685982df22c12f3d393a500e69b0587fde"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: ["registration-token"]

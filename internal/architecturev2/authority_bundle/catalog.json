@@ -38917,7 +38917,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:e4c63c788e2a5cb0e1ded37e74a0491ebd96dbc552a6e6a9aadbae6ba75bf2bd",
+          "contractHash": "sha256:291978a58b4c161760d0a1852e3af77475e7ff11e6c90b60278184b7c5d29fd2",
           "id": "gitea",
           "inputBindings": [
             {
@@ -39098,8 +39098,8 @@
             },
             "id": "gitea",
             "image": {
-              "digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06",
-              "ref": "docker.gitea.com/gitea:28.5.0-rootless"
+              "digest": "sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64",
+              "ref": "docker.gitea.com/gitea:29.0.0-rootless"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -39143,8 +39143,8 @@
         "entryComponentRef": "gitea",
         "execution": "executable",
         "image": {
-          "digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06",
-          "ref": "docker.gitea.com/gitea:28.5.0-rootless"
+          "digest": "sha256:a9ed3accc5aa651e795321b36a1f615785e32aee89fb33293412b765b14e6e64",
+          "ref": "docker.gitea.com/gitea:29.0.0-rootless"
         },
         "kind": "container"
       },
@@ -54012,7 +54012,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:27bc0094aaed35fe93bd0d1e232f5cf954b8f696837f23b98bf7d5b662586431",
+          "contractHash": "sha256:cf106949bc2b475142236d522bf8ac685982df22c12f3d393a500e69b0587fde",
           "id": "forgejo-runner",
           "inputBindings": [
             {
@@ -54181,8 +54181,8 @@
             },
             "id": "forgejo-runner",
             "image": {
-              "digest": "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac",
-              "ref": "data.forgejo.org/forgejo/runner:12.13.3"
+              "digest": "sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015",
+              "ref": "data.forgejo.org/forgejo/runner:13.3.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -54225,8 +54225,8 @@
         "entryComponentRef": "forgejo-runner",
         "execution": "executable",
         "image": {
-          "digest": "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac",
-          "ref": "data.forgejo.org/forgejo/runner:12.13.3"
+          "digest": "sha256:99467ac759767c1e47088d766dc452d70a64cd737b077e9a374cf97927c2f015",
+          "ref": "data.forgejo.org/forgejo/runner:13.3.0"
         },
         "kind": "container"
       },

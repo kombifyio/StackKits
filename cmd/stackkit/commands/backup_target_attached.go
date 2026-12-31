@@ -180,7 +180,7 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 			failure = fmt.Errorf("the off-site copy failed: %s", outcome.Reason)
 		}
 		// The photos do not wait for a problem beside the data.
-		libraries := separatePhotoLibraries(current.Policy)
+		libraries := separatePhotoLibrariesOf(current.WorkspaceRoot, current.Policy)
 		if outcome.SnapshotID == "" || !attached.Policy.Photos || len(libraries) == 0 {
 			if failure == nil {
 				failure = forgetFormerStoreKey(current.WorkspaceRoot, attached)
@@ -554,7 +554,7 @@ func withOffsitePhotos(current nativeV2BackupAuthority, attached backupcustody.A
 		return &outcome
 	}
 	copies := hostdrive.LoadOffsiteLibraryCopies(current.WorkspaceRoot, outcome.StoreID)
-	for _, library := range separatePhotoLibraries(current.Policy) {
+	for _, library := range separatePhotoLibrariesOf(current.WorkspaceRoot, current.Policy) {
 		known := copies[library.Volume]
 		photos := offsitePhotoOutcome{App: library.App, Component: library.Component, Time: known.CompletedAt, Bytes: known.Bytes, Reason: known.LastError, State: offsiteCopySucceeded}
 		switch {

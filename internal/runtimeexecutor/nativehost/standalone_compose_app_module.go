@@ -73,6 +73,9 @@ func (o *osStandaloneComposeWorkloadOperations) renderAppModule(
 		if err := bindGameNodeHostPaths(module, bundle, component, facts.dockerRoot, document.Name, &service); err != nil {
 			return nil, nil, nil, err
 		}
+		if err := mountLibraryFolder(&document, component.ID, &service, facts.libraryFolder); err != nil {
+			return nil, nil, nil, err
+		}
 		sort.SliceStable(service.Volumes, func(i, j int) bool {
 			return fmt.Sprint(service.Volumes[i]) < fmt.Sprint(service.Volumes[j])
 		})

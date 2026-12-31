@@ -191,6 +191,12 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 	if _, _, err = backuplifecycle.SelectApplicationTransfer(authority.Policy, workloads, closure); err != nil {
 		return err
 	}
+	// The transfer reads Docker volumes, so it would leave these photos behind.
+	for _, volume := range photoVolumesOf(authority.WorkspaceRoot, authority.Policy) {
+		if volume.Locate != nil && slices.Contains(workloads, volume.App) {
+			return errors.New("the photos of this application lie on a drive, which a transfer does not take along")
+		}
+	}
 	if receipt, found, e := recoverApplicationTransferSourceReceipt(authority, operation, target, mode, destination, workloads); e != nil {
 		return e
 	} else if found {

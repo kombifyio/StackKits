@@ -57,7 +57,7 @@ public exposure fails closed (`D-2026-11-20-06`).
 ## Administrator API contracts
 
 The API references for this check are
-[Gitea 28.5.0 current user](https://github.com/go-gitea/gitea/blob/v28.5.0/routers/api/v1/user/user.go)
+[Gitea 29.0.0 current user](https://github.com/go-gitea/gitea/blob/v29.0.0/routers/api/v1/user/user.go)
 and [Forgejo 17.0.5 current user](https://codeberg.org/forgejo/forgejo/src/tag/v17.0.5/routers/api/v1/user/user.go).
 Both return the authenticated user's ID, login, email, active/admin status and
 login prohibition. Authentication policy remains owned by the application.
