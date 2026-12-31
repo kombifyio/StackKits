@@ -104,7 +104,9 @@ func WithStandaloneComposeReadOnlyHTTP(ctx context.Context, workspace string, de
 	if err != nil {
 		return err
 	}
-	return operations.(*osStandaloneComposeWorkloadOperations).withHTTPIdentityMutation(ctx, deployment, run, false)
+	o := operations.(*osStandaloneComposeWorkloadOperations)
+	o.runner = newStandaloneComposeEngineReader(o.runner)
+	return o.withHTTPIdentityMutation(ctx, deployment, run, false)
 }
 
 // ObserveStandaloneComposeContainerCustody reads the exact Compose container
@@ -280,7 +282,13 @@ func (o *osStandaloneComposeWorkloadOperations) withRuntimeProjectHTTP(ctx conte
 		if err != nil {
 			return "", "", err
 		}
-		port, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
+		var port []byte
+		args := standaloneComposeArgs(project, "port")
+		if engine, direct := o.runner.(standaloneComposeEngineReader); direct {
+			port, err = engine.port(ctx, entry.ID, args[len(args)-1])
+		} else {
+			port, err = o.runner.Run(ctx, args, project.directory)
+		}
 		if err != nil {
 			return "", "", err
 		}

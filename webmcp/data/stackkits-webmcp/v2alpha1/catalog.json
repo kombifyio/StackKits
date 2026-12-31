@@ -1,6 +1,6 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "f197508544c6cdbd03fd028e296c460b58e8532f",
+  "source_sha": "70182f2b8b7a133f477ed7a9862a6169b3d29445",
   "authority_bundle_sha256": "2a4a0cd0a9d429ee9b517a6c946b161e6161263a4ddbf61930c009ae06ee7852",
   "kits": [
     {
@@ -21358,5 +21358,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "353d4347d935b643353525e5c7dd2d4a4f926f52edc4cfd701d2c7208d29bec3"
+  "catalog_sha256": "a5f39a95393818e4eca60edbc8ec8c3eba8afe7fb252b2645a730945056df762"
 }
