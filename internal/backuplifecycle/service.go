@@ -34,6 +34,7 @@ const (
 	operationDirectory           = ".stackkit/backups/operations"
 	restoreRecoveryDirectory     = ".stackkit/backups/restore-recovery-anchors"
 	restoreOperationDirectory    = ".stackkit/backups/restore-operations"
+	restoreClosedDirectory       = ".stackkit/backups/restore-operations-closed"
 	restoreResultDirectory       = ".stackkit/backups/restore-results"
 )
 

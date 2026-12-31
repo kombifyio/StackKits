@@ -42,6 +42,9 @@ type SnapshotAnchor struct {
 func (s *Service) Run(ctx context.Context, input RunInput) (SnapshotAnchor, error) {
 	stage := RunStageRuntime
 	anchor, err := s.run(ctx, input, &stage)
+	if err == nil && !anchor.ProtectRecovery && len(anchor.Workloads) == 0 {
+		s.rememberGoneSnapshots(ctx, anchor)
+	}
 	return anchor, WithRunStage(stage, err)
 }
 

@@ -98,7 +98,7 @@ func (s *Service) Restore(ctx context.Context, input RestoreInput) (RestoreResul
 		SnapshotAnchorID:     anchor.ID, OperationID: input.OperationID,
 	}
 	operationPath := restoreOperationDirectory + "/" + operationKey(input.OperationID) + ".json"
-	recovery, stagedReceipt, existingResult, err := s.prepareRestoreOperation(operationPath, operationInput, configuration, anchor)
+	recovery, stagedReceipt, existingResult, err := s.prepareRestoreOperation(ctx, operationPath, operationInput, configuration, anchor)
 	if err != nil {
 		return RestoreResult{}, err
 	}
@@ -114,21 +114,14 @@ func (s *Service) Restore(ctx context.Context, input RestoreInput) (RestoreResul
 	if stagedReceipt != nil {
 		receipt = *stagedReceipt
 	} else {
-		if !restoreApprovalCurrent(recovery, time.Now().UTC()) {
-			return RestoreResult{}, errors.New("backuplifecycle: restore Owner approval expired before staging; use a new operation ID")
-		}
-		receipt, err = s.runtime.RestoreSnapshot(ctx, request)
+		receipt, err = s.stageRestore(ctx, operationPath, operationInput, recovery, request)
 		if err != nil {
-			return RestoreResult{}, fmt.Errorf("backuplifecycle: stage repository snapshot: %w", err)
-		}
-		if err := validateRestoreReceipt(receipt, request); err != nil {
-			return RestoreResult{}, err
-		}
-		if !restoreApprovalCurrent(recovery, receipt.CompletedAt) || receipt.CompletedAt.After(time.Now().UTC()) {
-			return RestoreResult{}, errors.New("backuplifecycle: staged restore receipt is outside its Owner approval")
-		}
-		if err := s.persistStagedRestore(operationPath, operationInput, recovery, receipt); err != nil {
-			return RestoreResult{}, err
+			// Without a staged copy the record holds nothing and would only hold
+			// back every later backup. The run may have ended because its time was up.
+			if closeErr := s.closeUnstagedRestore(context.WithoutCancel(ctx), configuration, operationInput, recovery); closeErr != nil {
+				return RestoreResult{}, fmt.Errorf("%w (this attempt could not be closed; the next backup closes it: %v)", err, closeErr)
+			}
+			return RestoreResult{}, fmt.Errorf("%w (nothing was changed and this attempt is closed; later backups go on)", err)
 		}
 	}
 	verificationStartedAt := time.Now().UTC()
@@ -157,12 +150,54 @@ func (s *Service) Restore(ctx context.Context, input RestoreInput) (RestoreResul
 	return s.completeRestore(operationPath, recovery, anchor, receipt, verification)
 }
 
+// stageRestore restores the snapshot into its isolated staging target and
+// records the staged copy.
+func (s *Service) stageRestore(
+	ctx context.Context,
+	operationPath string,
+	input restoreOperationInput,
+	recovery RestoreRecoveryAnchor,
+	request RepositoryRestoreRequest,
+) (RepositoryRestoreReceipt, error) {
+	if !restoreApprovalCurrent(recovery, time.Now().UTC()) {
+		return RepositoryRestoreReceipt{}, errors.New("backuplifecycle: restore Owner approval expired before staging; use a new operation ID")
+	}
+	receipt, err := s.runtime.RestoreSnapshot(ctx, request)
+	if err != nil {
+		return RepositoryRestoreReceipt{}, fmt.Errorf("backuplifecycle: stage repository snapshot: %w", err)
+	}
+	if err := validateRestoreReceipt(receipt, request); err != nil {
+		return RepositoryRestoreReceipt{}, err
+	}
+	if !restoreApprovalCurrent(recovery, receipt.CompletedAt) || receipt.CompletedAt.After(time.Now().UTC()) {
+		return RepositoryRestoreReceipt{}, errors.New("backuplifecycle: staged restore receipt is outside its Owner approval")
+	}
+	if err := s.persistStagedRestore(operationPath, input, recovery, receipt); err != nil {
+		return RepositoryRestoreReceipt{}, err
+	}
+	return receipt, nil
+}
+
+// RestoreSourceRuntime is an optional extension of a RepositoryRuntime that
+// compares the snapshot of a restore with its signed receipt before the restore.
+type RestoreSourceRuntime interface {
+	VerifyRestoreSource(context.Context, RepositoryRestoreRequest) error
+}
+
 func (s *Service) prepareRestoreOperation(
+	ctx context.Context,
 	operationPath string,
 	input restoreOperationInput,
 	configuration Configuration,
 	anchor SnapshotAnchor,
 ) (RestoreRecoveryAnchor, *RepositoryRestoreReceipt, *RestoreResult, error) {
+	// A restore that ended without a copy can have left files in the folder its
+	// number stands for, so the number is used up, whatever the journal says.
+	if closed, err := s.restoreClosed(input.OperationID); err != nil {
+		return RestoreRecoveryAnchor{}, nil, nil, err
+	} else if closed {
+		return RestoreRecoveryAnchor{}, nil, nil, errors.New("backuplifecycle: the restore with this operation ID ended without a copy; nothing was changed, start the restore anew with a new operation ID")
+	}
 	if existing, err := s.loadRestoreOperation(operationPath); err == nil {
 		if !reflect.DeepEqual(existing.Input, input) {
 			return RestoreRecoveryAnchor{}, nil, nil, errors.New("backuplifecycle: restore operation differs from its persisted owner-authorized input")
@@ -232,6 +267,17 @@ func (s *Service) prepareRestoreOperation(
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return RestoreRecoveryAnchor{}, nil, nil, err
+	}
+	// A backup that is gone or differs is refused before anything is recorded.
+	// Its whole content is read only once, when the copy is staged.
+	if runtime, ok := s.runtime.(RestoreSourceRuntime); ok {
+		request, err := repositoryRestoreRequest(configuration, anchor, input.OperationID)
+		if err != nil {
+			return RestoreRecoveryAnchor{}, nil, nil, err
+		}
+		if err := runtime.VerifyRestoreSource(ctx, request); err != nil {
+			return RestoreRecoveryAnchor{}, nil, nil, fmt.Errorf("backuplifecycle: this backup is gone or could not be checked just now; nothing was changed, try again later or choose another point: %w", err)
+		}
 	}
 
 	now := time.Now().UTC()

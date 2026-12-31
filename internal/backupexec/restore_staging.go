@@ -17,7 +17,7 @@ import (
 // ended first; only then does removing the copy leave nothing behind. Every
 // path is passed as an argument, rm never follows links within the tree, and
 // a substituted root or leaf is refused.
-const discardStagedRestoreScript = `target=$1
+const stagedRestoreWriters = `target=$1
 test -d /restore-staging && test ! -L /restore-staging
 test ! -L "$target"
 writers() {
@@ -28,7 +28,9 @@ writers() {
     case "$arguments" in *"$target"*) printf '%s ' "${process#/proc/}" ;; esac
   done
 }
-signal=TERM
+`
+
+const discardStagedRestoreScript = stagedRestoreWriters + `signal=TERM
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   pids=$(writers)
   test -n "$pids" || break
@@ -39,6 +41,29 @@ done
 test -z "$(writers)"
 rm -rf -- "$target"
 test ! -e "$target" && test ! -L "$target"`
+
+// rmdir removes an empty folder and refuses one that holds anything.
+const freshStagedRestoreScript = stagedRestoreWriters + `test -z "$(writers)"
+test ! -e "$target" || rmdir -- "$target"`
+
+// RequireFreshStaging refuses to stage a restore where an earlier one left
+// files, or still writes: Kopia keeps what is already there, and the copy would
+// be a mixture of both.
+func RequireFreshStaging(ctx context.Context, policy localbackuppolicy.Policy, operationID string) error {
+	if !validOperationID(operationID) {
+		return errors.New("staging a restore requires its operation ID")
+	}
+	client, container, err := inspectDockerV2SourceRuntime(ctx, newLocalDockerV2Client, policy.SourceProjection())
+	if err != nil {
+		return err
+	}
+	if _, err := client.ExecWithStdin(ctx, container.ID, []string{
+		"/bin/sh", "-ceu", freshStagedRestoreScript, "--", localbackuppolicy.RestorePathForOperation(operationID),
+	}, nil); err != nil {
+		return errors.New("the folder of this restore is not fresh or could not be checked; start the restore anew with a new operation ID")
+	}
+	return nil
+}
 
 // DiscardStagedRestore ends the Kopia process that still writes the staged
 // copy of exactly this restore operation and removes that copy. It is safe to

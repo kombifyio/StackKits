@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/backupcustody"
@@ -54,6 +55,58 @@ func (r *Runtime) LookupSnapshotSize(ctx context.Context, request backuplifecycl
 		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, err
 	}
 	return receipt, restoredSize(snapshot), true, nil
+}
+
+// SnapshotsHeld says for each request whether one listing of the repository
+// shows all of its snapshots. It reads no policy, because what is held does not
+// depend on it. A listing without any backup of this homelab is an error.
+func (r *Runtime) SnapshotsHeld(ctx context.Context, scope backuplifecycle.RepositoryScope, requests []backuplifecycle.RepositorySnapshotRequest) ([]bool, error) {
+	if err := r.ready(ctx); err != nil {
+		return nil, err
+	}
+	if scope.RepositoryID != r.repositoryID() {
+		return nil, errors.New("localbackupruntime: repository scope differs from the fixed local repository")
+	}
+	secret, err := r.loadAuthorizedSecret(scope.OwnerRef, scope.AuthorityRef, scope.Lineage)
+	if err != nil {
+		return nil, fmt.Errorf("localbackupruntime: load backup custody for the snapshot list: %w", err)
+	}
+	operations, err := r.newEngine().HeldOperations(ctx, secret)
+	backupcustody.Clear(secret)
+	if err != nil {
+		return nil, snapshotFailure("localbackupruntime: snapshot list failed", err)
+	}
+	if len(operations) == 0 {
+		return nil, errors.New("localbackupruntime: the repository lists no backup of this homelab")
+	}
+	held := make([]bool, len(requests))
+	for i, request := range requests {
+		held[i] = !slices.ContainsFunc(backupexec.SnapshotOperationIDs(request.OperationID, request.Sources),
+			func(member string) bool { return !operations[member] })
+	}
+	return held, nil
+}
+
+// SnapshotAbsent asks for the snapshots of one backup until one of them is
+// clearly not there: without it the backup cannot be restored.
+func (r *Runtime) SnapshotAbsent(ctx context.Context, request backuplifecycle.RepositorySnapshotRequest) (bool, error) {
+	if err := r.ready(ctx); err != nil {
+		return false, err
+	}
+	engineRequest, err := r.historicalSnapshotRequest(request)
+	if err != nil {
+		return false, err
+	}
+	secret, err := r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.Lineage)
+	if err != nil {
+		return false, fmt.Errorf("localbackupruntime: load backup custody for one snapshot: %w", err)
+	}
+	defer backupcustody.Clear(secret)
+	absent, err := r.newEngine().SnapshotAbsent(ctx, engineRequest, secret)
+	if err != nil {
+		return false, snapshotFailure("localbackupruntime: lookup of one snapshot failed", err)
+	}
+	return absent, nil
 }
 
 func (r *Runtime) CreateSnapshot(ctx context.Context, request backuplifecycle.RepositorySnapshotRequest) (backuplifecycle.RepositorySnapshotReceipt, error) {

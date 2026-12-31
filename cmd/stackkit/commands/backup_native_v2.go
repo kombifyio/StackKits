@@ -163,13 +163,16 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 				}
 			}
 			if len(status.History.RecoveryPoints) != 0 {
-				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Recorded recovery points (historical content has not been checked):"); err != nil {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Recovery points (their content is checked before a restore):"); err != nil {
 					return err
 				}
 				for _, point := range status.History.RecoveryPoints {
 					plan := "historical plan"
 					if point.CurrentPlan {
 						plan = "current plan"
+					}
+					if point.Unchecked {
+						plan += ", not checked"
 					}
 					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %s  %s  [%s, %s]\n",
 						point.RecordedAt.Format(time.RFC3339), point.EvidenceID, plan, point.State); err != nil {

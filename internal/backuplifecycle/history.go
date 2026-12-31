@@ -17,11 +17,14 @@ import (
 // manifest. Neither observation proves complete blob integrity, successful
 // application activation, or compliance with a recovery-time objective.
 type History struct {
-	PhotoLibraries     []PhotoLibrary                `json:"photoLibraries,omitempty"`
-	ObservedAt         time.Time                     `json:"observedAt"`
-	Scope              string                        `json:"scope"`
-	Issue              string                        `json:"issue,omitempty"`
-	Snapshot           EvidenceAge                   `json:"snapshot"`
+	PhotoLibraries []PhotoLibrary `json:"photoLibraries,omitempty"`
+	ObservedAt     time.Time      `json:"observedAt"`
+	Scope          string         `json:"scope"`
+	Issue          string         `json:"issue,omitempty"`
+	Snapshot       EvidenceAge    `json:"snapshot"`
+	// RecoveryPoints are the recorded backups without those that are certainly
+	// gone from the repository. A backup its retention removed keeps its signed
+	// record.
 	RecoveryPoints     []EvidenceAge                 `json:"recoveryPoints,omitempty"`
 	StagedRestore      EvidenceAge                   `json:"stagedRestore"`
 	Availability       *SnapshotAvailability         `json:"availability,omitempty"`
@@ -47,6 +50,9 @@ type EvidenceAge struct {
 	RecordedAt       *time.Time `json:"recordedAt,omitempty"`
 	CaptureStartedAt *time.Time `json:"captureStartedAt,omitempty"`
 	AgeSeconds       *int64     `json:"ageSeconds,omitempty"`
+	// Unchecked marks a recovery point of which it is not certain that the
+	// repository still holds it.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 func (s *Service) history(ctx context.Context, configuration Configuration, now time.Time, repositoryReady bool) (History, error) {
@@ -60,6 +66,7 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 	}
 	result.PhotoLibraries = photoLibraries(s.workspaceRoot, configuration)
 	var latest *SnapshotAnchor
+	points := map[string]SnapshotAnchor{}
 	for _, directory := range []string{anchorDirectory, restoreResultDirectory} {
 		ids, err := s.historyIDs(ctx, directory)
 		if err != nil {
@@ -98,6 +105,7 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 					point.CaptureStartedAt = &startedAt
 				}
 				result.RecoveryPoints = append(result.RecoveryPoints, point)
+				points[id] = anchor
 				if result.Snapshot.EvidenceID == id && anchor.Quiescence != nil && anchor.Quiescence.CaptureStartedAt != nil {
 					startedAt := *anchor.Quiescence.CaptureStartedAt
 					result.Snapshot.CaptureStartedAt = &startedAt
@@ -128,8 +136,7 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 			result.StagedRestore = newerEvidence(result.StagedRestore, id, restore.AuthorizationLineage.Binding.PlanHash, restore.Verification.VerifiedAt, now)
 		}
 	}
-	// These are authenticated recorded anchors, not an availability check of
-	// every historical snapshot. Keep the latest-only observation below intact.
+	// Held says nothing about the content: a restore verifies that.
 	sort.Slice(result.RecoveryPoints, func(i, j int) bool {
 		left, right := result.RecoveryPoints[i], result.RecoveryPoints[j]
 		if !left.RecordedAt.Equal(*right.RecordedAt) {
@@ -137,6 +144,10 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 		}
 		return left.EvidenceID < right.EvidenceID
 	})
+	result.RecoveryPoints = s.withoutGonePoints(ctx, configuration, result.RecoveryPoints, points, repositoryReady)
+	if err := ctx.Err(); err != nil {
+		return History{}, err
+	}
 	result.Snapshot.CurrentPlan = result.Snapshot.PlanHash != "" && result.Snapshot.PlanHash == configuration.Lineage.Binding.PlanHash
 	result.StagedRestore.CurrentPlan = result.StagedRestore.PlanHash != "" && result.StagedRestore.PlanHash == configuration.Lineage.Binding.PlanHash
 	availability, restoreSize, err := s.snapshotAvailability(ctx, configuration, result.Snapshot, now, repositoryReady)

@@ -89,12 +89,17 @@ func OpenRestoreDrills(workspace string) ([]string, error) {
 }
 
 // RestoreOperationState returns the journal state of one restore operation,
-// empty when there is none.
+// empty when there is none. One that ended without a copy counts as abandoned:
+// its number is used up.
 func RestoreOperationState(workspace, operationID string) (string, error) {
 	service := &Service{workspaceRoot: workspace}
 	operation, err := service.loadRestoreOperation(restoreOperationDirectory + "/" + operationKey(operationID) + ".json")
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		closed, err := service.restoreClosed(operationID)
+		if closed {
+			return "abandoned", nil
+		}
+		return "", err
 	}
 	return operation.State, err
 }

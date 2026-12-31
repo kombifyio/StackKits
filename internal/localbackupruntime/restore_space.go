@@ -10,7 +10,11 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 )
 
-var _ backuplifecycle.RestoreSizeRuntime = (*Runtime)(nil)
+var (
+	_ backuplifecycle.RestoreSizeRuntime   = (*Runtime)(nil)
+	_ backuplifecycle.RestoreSourceRuntime = (*Runtime)(nil)
+	_ backuplifecycle.HeldSnapshotsRuntime = (*Runtime)(nil)
+)
 
 func restoredSize(snapshot backupexec.Snapshot) *backuplifecycle.RestoredSize {
 	if snapshot.Restored == nil {

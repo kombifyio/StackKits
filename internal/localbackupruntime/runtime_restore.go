@@ -22,6 +22,12 @@ func (r *Runtime) RestoreSnapshot(
 	if err != nil {
 		return backuplifecycle.RepositoryRestoreReceipt{}, err
 	}
+	if r.policy == nil {
+		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: staging a restore requires the held policy")
+	}
+	if err := backupexec.RequireFreshStaging(ctx, *r.policy, request.OperationID); err != nil {
+		return backuplifecycle.RepositoryRestoreReceipt{}, fmt.Errorf("localbackupruntime: %w", err)
+	}
 
 	engineRestore := backupexec.RestoreRequest{
 		SnapshotID:  request.SnapshotReceipt.SnapshotID,
@@ -60,6 +66,13 @@ func (r *Runtime) RestoreSnapshot(
 		RepositoryContentVerified: true,
 		CompletedAt:               time.Now().UTC(),
 	}, nil
+}
+
+// VerifyRestoreSource proves, without writing anything, that the repository
+// holds exactly the snapshot of this request.
+func (r *Runtime) VerifyRestoreSource(ctx context.Context, request backuplifecycle.RepositoryRestoreRequest) error {
+	_, err := r.observeRestoreSnapshot(ctx, request)
+	return err
 }
 
 // observeRestoreSnapshot proves that a restore request still names one snapshot

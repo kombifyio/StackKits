@@ -14,6 +14,9 @@ import (
 const (
 	restoreAbandonmentAPI            = "stackkit.local-backup-restore-abandonment/v1"
 	restoreAbandonmentApprovalMethod = "explicit-cli-owner-custody"
+	// Nobody asked for this one: the restore ended without a staged copy, so its
+	// own run closed it, or the next backup when that run was broken off.
+	restoreAbandonmentNotStaged = "ended-without-staged-copy"
 )
 
 // RestoreAbandonInput authorizes closing one exact pending or staged restore
@@ -27,9 +30,9 @@ type RestoreAbandonInput struct {
 	OwnerApproved  bool             `json:"ownerApproved"`
 }
 
-// RestoreAbandonment is terminal evidence for an explicitly owner-approved
-// abandonment of one historical restore operation. The recovery anchor and
-// any staged receipt remain in the operation journal unchanged.
+// RestoreAbandonment is terminal evidence for closing one historical restore
+// operation; ApprovalMethod says whether the Owner did it or the program.
+// The recovery anchor and any staged receipt remain in the journal unchanged.
 type RestoreAbandonment struct {
 	APIVersion           string                                         `json:"apiVersion"`
 	ID                   string                                         `json:"id"`
@@ -136,6 +139,12 @@ func (s *Service) AbandonRestore(ctx context.Context, input RestoreAbandonInput)
 		return RestoreAbandonment{}, errors.New("backuplifecycle: restore operation state is malformed")
 	}
 
+	return s.closeRestoreOperation(ctx, operationPath, operation, currentBinding, restoreAbandonmentApprovalMethod)
+}
+
+// closeRestoreOperation signs the end of an unfinished restore and records it at
+// operationPath. The caller has verified the journal.
+func (s *Service) closeRestoreOperation(ctx context.Context, operationPath string, operation restoreOperation, currentBinding normalizedBinding, method string) (RestoreAbandonment, error) {
 	now := time.Now().UTC()
 	if now.Before(operation.Recovery.ApprovedAt) {
 		return RestoreAbandonment{}, errors.New("backuplifecycle: restore abandonment clock precedes its Owner approval")
@@ -149,7 +158,7 @@ func (s *Service) AbandonRestore(ctx context.Context, input RestoreAbandonInput)
 		SnapshotAnchorID:     operation.Recovery.SnapshotAnchorID,
 		RecoveryAnchorID:     operation.Recovery.ID,
 		OperationID:          operation.Recovery.OperationID,
-		ApprovalMethod:       restoreAbandonmentApprovalMethod,
+		ApprovalMethod:       method,
 		AbandonedAt:          now,
 	}
 	unsigned, err := canonicalRestoreAbandonment(abandonment)
@@ -198,7 +207,7 @@ func VerifyRestoreAbandonment(workspaceRoot string, abandonment RestoreAbandonme
 		!validDigest(abandonment.SnapshotAnchorID) ||
 		!validDigest(abandonment.RecoveryAnchorID) ||
 		!validOperationID(abandonment.OperationID) ||
-		abandonment.ApprovalMethod != restoreAbandonmentApprovalMethod ||
+		abandonment.ApprovalMethod != restoreAbandonmentApprovalMethod && abandonment.ApprovalMethod != restoreAbandonmentNotStaged ||
 		abandonment.AbandonedAt.IsZero() {
 		return errors.New("backuplifecycle: restore abandonment is incomplete")
 	}

@@ -118,6 +118,24 @@ func (s *Service) readJSON(relative string, target any) error {
 	return nil
 }
 
+func (s *Service) removeJSON(relative string) error {
+	root, err := confinedfs.Open(s.workspaceRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = transaction.Close() }()
+	info, err := transaction.Lstat(relative)
+	if err != nil {
+		return err
+	}
+	return transaction.RemoveRegularFile(relative, info)
+}
+
 func (s *Service) writeJSON(relative string, value any) error {
 	encoded, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

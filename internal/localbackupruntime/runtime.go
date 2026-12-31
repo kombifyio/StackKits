@@ -28,6 +28,8 @@ type engineAPI interface {
 	SourcePolicy(context.Context, string, []string, []byte) (backupexec.SourcePolicy, error)
 	RepositoryStatus(context.Context, []byte) (backupexec.RepositoryStatus, error)
 	FindSnapshot(context.Context, backupexec.SnapshotRequest, []byte) (backupexec.Snapshot, bool, error)
+	HeldOperations(context.Context, []byte) (map[string]bool, error)
+	SnapshotAbsent(context.Context, backupexec.SnapshotRequest, []byte) (bool, error)
 	CreateSnapshot(context.Context, backupexec.SnapshotRequest, []byte) (backupexec.Snapshot, error)
 	DiscardSnapshots(context.Context, backupexec.SnapshotRequest, []byte) error
 	RestoreSnapshot(context.Context, backupexec.RestoreRequest, []byte) (backupexec.RestoreResult, error)

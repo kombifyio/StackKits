@@ -12,6 +12,12 @@ import (
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
+// comingKeepLatest is the rule a later release writes, so that several backups
+// on one day are kept. This release only accepts it: the one before refuses
+// every other number than 0, and a home that goes back to it would make no more
+// backups. The release that writes it follows once homes go back to this one.
+const comingKeepLatest = 3
+
 // ConfigureSourcePolicy applies the CUE-resolved exclusions to the exact
 // snapshot source using a closed argv construction.
 func (e V2Engine) ConfigureSourcePolicy(ctx context.Context, source string, excludePaths []string, password []byte) error {
@@ -197,8 +203,12 @@ func exactKopiaRetention(raw json.RawMessage, expected *localbackuppolicy.Retent
 	if expected.Validate() != nil {
 		return false
 	}
+	latest := 0
+	if string(actual["keepLatest"]) == strconv.Itoa(comingKeepLatest) {
+		latest = comingKeepLatest
+	}
 	values := map[string]int{
-		"keepLatest": 0, "keepHourly": 0,
+		"keepLatest": latest, "keepHourly": 0,
 		"keepDaily": expected.KeepDaily, "keepWeekly": expected.KeepWeekly,
 		"keepMonthly": expected.KeepMonthly, "keepAnnual": expected.KeepYearly,
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"time"
@@ -12,7 +13,8 @@ import (
 // admitSnapshotRetention keeps a retention-bearing snapshot from expiring a
 // source that an unfinished, owner-authorized restore still needs. The
 // restore operation and its signed recovery anchor are the existing source
-// of truth; this helper only reads them and never creates a second lease.
+// of truth; this helper never creates a second lease. A restore that was broken
+// off before it had a staged copy holds nothing: it is closed here.
 func (s *Service) admitSnapshotRetention(ctx context.Context, configuration Configuration) error {
 	if configuration.Policy.Retention == nil {
 		return nil
@@ -49,7 +51,25 @@ func (s *Service) admitSnapshotRetention(ctx context.Context, configuration Conf
 		if err != nil {
 			return restoreRetentionJournalError(operation.Input.OperationID, err)
 		}
-		if (operation.State == "pending" || operation.State == "staged") && !anchor.ProtectRecovery {
+		if operation.State == "pending" && !anchor.ProtectRecovery {
+			// Restores and backups run one at a time, so the run of this one is
+			// over: it was broken off before it had a staged copy.
+			status, err := s.repositoryStatus(ctx, configuration)
+			if err != nil {
+				return err
+			}
+			if !status.Ready {
+				return errors.New("backuplifecycle: repository is not ready for a crash-consistent snapshot")
+			}
+			if err := s.closeUnstagedRestore(ctx, configuration, operation.Input, operation.Recovery); err != nil {
+				return fmt.Errorf("backuplifecycle: close restore operation %s, which was broken off: %w", operation.Input.OperationID, err)
+			}
+			continue
+		}
+		if operation.State == "staged" && !anchor.ProtectRecovery {
+			if err := validateRestoreSource(configuration, anchor); err != nil {
+				return restoreRetentionJournalError(operation.Input.OperationID, err)
+			}
 			leases = append(leases, restoreRetentionLease{
 				operationID: operation.Input.OperationID,
 				anchorID:    operation.Input.SnapshotAnchorID,
@@ -82,6 +102,54 @@ type restoreRetentionLease struct {
 	approvedAt  time.Time
 }
 
+// closeUnstagedRestore closes a restore that ended before its staged copy was
+// complete. Nothing of the home was changed by it, and its backup stays as it is.
+//
+// The signed end stands beside the journal, not in it: a home that goes back to
+// an earlier StackKits, which knows only an end the Owner approved, would refuse
+// every backup over this record. A run that is broken off between the two steps
+// is repeated by the next backup.
+func (s *Service) closeUnstagedRestore(ctx context.Context, configuration Configuration, input restoreOperationInput, recovery RestoreRecoveryAnchor) error {
+	name := "/" + operationKey(input.OperationID) + ".json"
+	// Exactly the restore the caller looked at, and still the same one when its
+	// end is signed.
+	load := func() (restoreOperation, error) {
+		operation, err := s.loadRestoreOperation(restoreOperationDirectory + name)
+		if err != nil {
+			return restoreOperation{}, err
+		}
+		if operation.State != "pending" || operation.Receipt != nil || operation.Result != nil || operation.Abandonment != nil ||
+			!reflect.DeepEqual(operation.Input, input) || operation.Recovery.ID != recovery.ID || operation.Recovery.Signature != recovery.Signature {
+			return restoreOperation{}, errors.New("backuplifecycle: the restore changed meanwhile; only the one without a staged copy closes by itself")
+		}
+		return operation, VerifyRestoreRecoveryAnchor(s.workspaceRoot, operation.Recovery)
+	}
+	operation, err := load()
+	if err != nil {
+		return err
+	}
+	if _, err := s.closeRestoreOperation(ctx, restoreClosedDirectory+name, operation, normalizedBinding{
+		OwnerRef: configuration.OwnerRef, AuthorityRef: configuration.AuthorityRef,
+		Lineage: configuration.Lineage, PolicyArtifactDigest: configuration.PolicyArtifactDigest,
+	}, restoreAbandonmentNotStaged); err != nil {
+		return err
+	}
+	if _, err := load(); err != nil {
+		return err
+	}
+	return s.removeJSON(restoreOperationDirectory + name)
+}
+
+// restoreClosed says whether a restore with this number ended without a copy.
+// A record that cannot be read counts as an error, never as none.
+func (s *Service) restoreClosed(operationID string) (bool, error) {
+	_, err := s.loadRestoreOperation(restoreClosedDirectory + "/" + operationKey(operationID) + ".json")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func restoreOperationUsesRetentionScope(operation restoreOperation, configuration Configuration) bool {
 	return operation.Recovery.OwnerRef == configuration.OwnerRef &&
 		operation.Recovery.RepositoryID == configuration.Repository.RepositoryID
@@ -100,11 +168,6 @@ func (s *Service) validateRestoreRetentionOperation(
 	}
 	if anchor.OwnerRef != configuration.OwnerRef || anchor.Repository.RepositoryID != configuration.Repository.RepositoryID {
 		return SnapshotAnchor{}, errors.New("restore source anchor is not bound to the current Owner and repository")
-	}
-	if !anchor.ProtectRecovery && (operation.State == "pending" || operation.State == "staged") {
-		if err := validateRestoreSource(configuration, anchor); err != nil {
-			return SnapshotAnchor{}, err
-		}
 	}
 	switch operation.State {
 	case "pending":

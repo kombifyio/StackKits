@@ -2,6 +2,7 @@ package backupexec
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -119,18 +120,9 @@ func (e V2Engine) FindSnapshot(ctx context.Context, request SnapshotRequest, pas
 
 // operationSnapshots lists the finished snapshots one operation took of one source.
 func (e V2Engine) operationSnapshots(ctx context.Context, request SnapshotRequest, password []byte) ([]Snapshot, error) {
-	input, err := repositoryPasswordInput(password, 1)
+	out, err := e.listOperation(ctx, request, password)
 	if err != nil {
 		return nil, err
-	}
-	defer clear(input)
-	out, err := e.invoke(ctx, []string{
-		"snapshot", "list", request.Source,
-		"--tags", "stackkit.operation:" + request.OperationID,
-		"--json",
-	}, input)
-	if err != nil {
-		return nil, fmt.Errorf("lookup kopia snapshot operation: %w", err)
 	}
 	snapshots, err := parseSnapshotListPTY(out)
 	if err != nil {
@@ -139,6 +131,84 @@ func (e V2Engine) operationSnapshots(ctx context.Context, request SnapshotReques
 	return slices.DeleteFunc(snapshots, func(snapshot Snapshot) bool {
 		return snapshot.OperationID != request.OperationID
 	}), nil
+}
+
+// operationAbsent is true only for a complete answer without a single row. A row
+// that is unfinished, or that lacks the tag that was asked for, is no absence.
+func (e V2Engine) operationAbsent(ctx context.Context, request SnapshotRequest, password []byte) (bool, error) {
+	out, err := e.listOperation(ctx, request, password)
+	if err != nil {
+		return false, err
+	}
+	var rows []json.RawMessage
+	if err := decodePTYJSONValue(out, '[', &rows); err != nil {
+		return false, fmt.Errorf("parse kopia snapshot lookup: %w", err)
+	}
+	return len(rows) == 0, nil
+}
+
+// listOperation asks for the snapshots one operation took of one source.
+func (e V2Engine) listOperation(ctx context.Context, request SnapshotRequest, password []byte) (string, error) {
+	input, err := repositoryPasswordInput(password, 1)
+	if err != nil {
+		return "", err
+	}
+	defer clear(input)
+	out, err := e.invoke(ctx, []string{
+		"snapshot", "list", request.Source,
+		"--tags", "stackkit.operation:" + request.OperationID,
+		"--json",
+	}, input)
+	if err != nil {
+		return "", fmt.Errorf("lookup kopia snapshot operation: %w", err)
+	}
+	return out, nil
+}
+
+// HeldOperations lists the repository once and returns the operations of this
+// homelab that have a finished snapshot in it. An operation that is not among
+// them may still be there: SnapshotAbsent asks for one backup on its own.
+func (e V2Engine) HeldOperations(ctx context.Context, password []byte) (map[string]bool, error) {
+	input, err := repositoryPasswordInput(password, 1)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(input)
+	out, err := e.invoke(ctx, []string{"snapshot", "list", "--all", "--json"}, input)
+	if err != nil {
+		return nil, fmt.Errorf("list kopia snapshots: %w", err)
+	}
+	snapshots, err := parseSnapshotListPTY(out)
+	if err != nil {
+		return nil, fmt.Errorf("parse kopia snapshot list: %w", err)
+	}
+	held := map[string]bool{}
+	for _, snapshot := range snapshots {
+		if snapshot.OperationID != "" && snapshot.SourceHost == e.hostname {
+			held[snapshot.OperationID] = true
+		}
+	}
+	return held, nil
+}
+
+// SnapshotAbsent asks for each snapshot of one backup by its exact source and
+// operation until one is missing. Only a complete, empty answer is an absence;
+// the first question that fails ends it as unknown.
+func (e V2Engine) SnapshotAbsent(ctx context.Context, request SnapshotRequest, password []byte) (bool, error) {
+	if len(request.Sources) == 0 {
+		return e.operationAbsent(ctx, request, password)
+	}
+	for _, source := range request.Sources {
+		engine, err := e.withSnapshotSource(source)
+		if err != nil {
+			return false, err
+		}
+		absent, err := engine.operationAbsent(ctx, memberSnapshotRequest(request, source), password)
+		if err != nil || absent {
+			return absent, err
+		}
+	}
+	return false, nil
 }
 
 // DiscardSnapshots removes what an unfinished operation left in the repository,
