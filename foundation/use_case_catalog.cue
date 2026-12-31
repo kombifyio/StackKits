@@ -723,20 +723,6 @@ UseCaseCatalog: #UseCaseCatalog & {
 					realization: "install"
 				},
 				{
-					id:    "library-volume"
-					name:  "Where photos are stored"
-					kind:  "choice"
-					group: "storage"
-					depth: "advanced"
-					help:  "A dedicated disk keeps a growing library off the system disk."
-					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
-						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for photos"},
-					]
-					default:     "kit-storage"
-					realization: "recorded"
-				},
-				{
 					id:          "public-sharing"
 					name:        "Public share links"
 					kind:        "toggle"
@@ -784,7 +770,6 @@ UseCaseCatalog: #UseCaseCatalog & {
 					alternative: "immich"
 					settings: {
 						"machine-learning": true
-						"library-volume":   "kit-storage"
 						kiosk:              true
 					}
 					firstSteps: ["phone-backup", "google-import", "invite-household", "first-album-on-tv"]
@@ -805,14 +790,11 @@ UseCaseCatalog: #UseCaseCatalog & {
 					id: "big-library"
 					label: {de: "Große Sammlung", en: "Big library"}
 					summary: {
-						de: "Eigene Festplatte und Werkzeuge für viele Fotos."
-						en: "Its own disk and tools for a large library."
+						de: "Werkzeuge zum Sortieren und Aufräumen vieler Fotos."
+						en: "Tools to sort and tidy a large number of photos."
 					}
 					alternative: "immich"
-					settings: {
-						"library-volume": "dedicated-disk"
-						"power-tools":    true
-					}
+					settings: "power-tools": true
 					firstSteps: ["phone-backup", "google-import"]
 				},
 				{
@@ -910,20 +892,6 @@ UseCaseCatalog: #UseCaseCatalog & {
 					realization: "recorded"
 				},
 				{
-					id:    "library-volume"
-					name:  "Where media is stored"
-					kind:  "choice"
-					group: "storage"
-					depth: "advanced"
-					help:  "A dedicated disk keeps a large library off the system disk."
-					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
-						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for media"},
-					]
-					default:     "kit-storage"
-					realization: "recorded"
-				},
-				{
 					id:          "music-server"
 					name:        "Music streaming"
 					kind:        "toggle"
@@ -1014,20 +982,6 @@ UseCaseCatalog: #UseCaseCatalog & {
 					default:     false
 					realization: "install"
 					workloadRef: "files-office"
-				},
-				{
-					id:    "library-volume"
-					name:  "Where files are stored"
-					kind:  "choice"
-					group: "storage"
-					depth: "advanced"
-					help:  "A dedicated disk keeps your files off the system disk."
-					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
-						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for files"},
-					]
-					default:     "kit-storage"
-					realization: "recorded"
 				},
 			]
 			capabilities: [

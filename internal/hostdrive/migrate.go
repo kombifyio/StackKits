@@ -2,7 +2,6 @@ package hostdrive
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,8 @@ import (
 type MigrationStage string
 
 const (
+	StagePreCopy                 MigrationStage = "live-pre-copy"
+	StageDeltaSync               MigrationStage = "delta-sync"
 	StagePreflight               MigrationStage = "preflight"
 	StagePauseWriters            MigrationStage = "pause-writers"
 	StageCopyAndVerify           MigrationStage = "copy-and-verify"
@@ -46,6 +47,7 @@ type MigrationRequest struct {
 	Recovery      RecoveryPointEvidence
 	// VerifyDestination must be a read-only application consistency check.
 	VerifyDestination func(destPath string) error
+	Progress          func(MigrationProgress)
 }
 
 // MigrationWriterControl can retarget stopped writers. Rebind must be
@@ -69,6 +71,8 @@ type Migration struct {
 	Writers          []FencedWriter        `json:"writers,omitempty"`
 	SHA256           string                `json:"sha256,omitempty"`
 	SourceBytes      int64                 `json:"sourceBytes"`
+	FileCount        int64                 `json:"fileCount"`
+	BytesCopied      int64                 `json:"bytesCopied"`
 	// CleanupPending records unreachable or unverified pre-cutover scratch data.
 	CleanupPending bool `json:"cleanupPending,omitempty"`
 }
@@ -159,6 +163,8 @@ func migrationByID(workspace, id string) (migrationSession, error) {
 		}
 		if !safeBindingName(id) || key != m.Source.key() || key != m.Destination.key() ||
 			m.Destination.Path != stagePath(m.Destination.MountPoint, id) ||
+			m.Destination.VolumeID == VolumeServer && m.Destination.MountPoint != workspace ||
+			m.Source.ReadOnly || m.Destination.ReadOnly || m.Source.Class == ClassMovies ||
 			m.Source.VolumeID == m.Destination.VolumeID || (!sameLocation(r.Binding, m.Source) && !sameLocation(r.Binding, m.Destination)) {
 			return migrationSession{}, errors.New("invalid drive migration record")
 		}
@@ -180,73 +186,35 @@ func MigrateBinding(ctx context.Context, workspace string, req MigrationRequest,
 	if control == nil || req.VerifyDestination == nil {
 		return m, errors.New("writer control and destination consistency check required")
 	}
-	err := tryLock(workspace, bindingDirectory, func() error {
-		records, err := LoadBindings(workspace)
+	err := withMigrationLocks(workspace, control, func() error {
+		s, err := prepareMigration(ctx, workspace, req, host, false)
 		if err != nil {
 			return err
 		}
-		r, ok := records[req.Source.key()]
-		if !ok || !sameLocation(r.Binding, req.Source) || !r.onDrive() || r.ReadOnly || r.Path == r.MountPoint || r.Fence != nil ||
-			(r.Migration != nil && r.Migration.Stage != StageRolledBack && r.Migration.Stage != StageSourceReleased) {
-			return errMigrationHeld
-		}
-		m = Migration{ID: rand.Text(), Source: r.Binding, Recovery: req.Recovery, DestinationDrive: req.Destination}
-		s := migrationSession{workspace, records, &m}
-		if err := s.preflight(ctx, host); err != nil {
-			return err
-		}
-		m.Writers, err = control.Writers(ctx, m.Source.Path)
+		defer func() { m = *s.Migration }()
+		s.Writers, err = control.Writers(ctx, s.Source.Path)
 		if err != nil {
 			return err
 		}
-		if len(m.Writers) > 0 {
+		if len(s.Writers) > 0 {
 			if _, ok := control.(MigrationWriterControl); !ok {
-				return errors.New("writers require stopped bind mount reconfiguration")
+				return errors.New("running writers require --rebind for stopped bind mount reconfiguration")
 			}
 		}
-		if err := s.save(StagePreflight, m.Source, true); err != nil {
+		if err := noWriters(ctx, control, s.Destination.Path); err != nil {
 			return err
 		}
-		if err := s.save(StagePauseWriters, m.Source, true); err != nil {
+		// Let a supervising command durably associate the journal ID with
+		// its job before anything is fenced, even if the worker dies here.
+		s.Stage = StagePreflight
+		s.emit(req.Progress)
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := stopWriters(ctx, control, m.Source.Path, m.Writers); err != nil {
+		if err := s.save(StagePreflight, s.Source, true); err != nil {
 			return err
 		}
-		if err := noWriters(ctx, control, m.Destination.Path); err != nil {
-			return err
-		}
-		if err := s.validate(ctx, host, true); err != nil {
-			return err
-		}
-		if err := s.copyTree(ctx); err != nil {
-			return err
-		}
-		if err := s.save(StageCopyAndVerify, m.Source, true); err != nil {
-			return err
-		}
-		if err := m.verify(ctx, host, m.Destination, req.VerifyDestination); err != nil {
-			return err
-		}
-		if err := noWriters(ctx, control, m.Source.Path); err != nil {
-			return err
-		}
-		if err := noWriters(ctx, control, m.Destination.Path); err != nil {
-			return err
-		}
-		if err := m.checkDigest(ctx, m.Source); err != nil {
-			return err
-		}
-		if err := s.validate(ctx, host, false); err != nil {
-			return err
-		}
-		if err := s.save(StageCutover, m.Destination, true); err != nil {
-			return err
-		}
-		if err := s.restart(ctx, host, control, m.Source, m.Destination, req.VerifyDestination); err != nil {
-			return err
-		}
-		return s.save(StageCompletedSourceRetained, m.Destination, false)
+		return s.runMove(ctx, host, control, req.VerifyDestination, req.Progress)
 	})
 	return m, err
 }

@@ -903,6 +903,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.71 (2026-12-31)
+
+### Added
+
+* **drive:** select and move application libraries from Guard
+* move photo and document libraries between the server and connected drives
+
+### Fixed
+
+* **catalog:** the empty server of the home check loads its packages from the near mirror
+* **stackkits:** a Cloud Kit home whose address was changed can be set up again
+* **catalog:** the empty server of the home check installs without starting services
+* **homelab:** photos, documents and media no longer offer a separate disk that stored nothing, and a too-small internal disk is named as the reason
+* **catalog:** the home check of the core starts with an environment of its own
+* **identity:** the assistant reaches an app that runs
+* **catalog:** the home check of the core gets its own runtime directory behind sudo
+
 ## 0.72.70 (2026-12-31)
 
 ### Added

@@ -33,6 +33,7 @@ const (
 	driveRestoreVersion   = "stackkit.drive-restore/v1"
 	driveUseBackup        = "backup"
 	driveUseMedia         = "media"
+	driveUseLibrary       = "library"
 	driveCopyNotSelected  = "not-selected"
 	driveCopyPending      = "waiting-for-first-copy"
 	driveCopyCurrent      = "current"
@@ -59,7 +60,8 @@ type drivesResult struct {
 	// BackupDriveID is the drive in use for the backup, connected or not.
 	BackupDriveID string `json:"backupDriveId,omitempty"`
 	// MediaDrives are the drives in use for media, connected or not.
-	MediaDrives []hostdrive.MediaDrive `json:"mediaDrives,omitempty"`
+	MediaDrives   []hostdrive.MediaDrive `json:"mediaDrives,omitempty"`
+	LibraryDrives []libraryDriveEntry    `json:"libraryDrives,omitempty"`
 }
 
 // driveCopyStatus is what the owner needs to know about the second copy.
@@ -91,6 +93,7 @@ type driveRestoreResult struct {
 }
 
 type driveOptions struct {
+	apps                              []string
 	json, erase, approved, background bool
 	preview, nothingRemoved           bool
 	purpose, target, keyFile, copyID  string
@@ -129,11 +132,14 @@ empty drive is formatted, and only with --erase.`,
 		},
 	}
 	use := &cobra.Command{
-		Use: "use <drive>", Short: "Use a drive for the backup copy or for media", Args: cobra.ExactArgs(1), Annotations: noObservation,
-		Long: `Use a drive for the second copy of the backup or for media.
+		Use: "use <drive>", Short: "Use a drive for backups, media or application libraries", Args: cobra.ExactArgs(1), Annotations: noObservation,
+		Long: `Use a drive for the second copy of the backup, media or application libraries.
+
+For a writable library, name each application with --app. This selects the
+drive without moving existing files. Use drive library move for that.
 
 For the backup, the first copy starts right away and every later backup run
-updates it. Existing media libraries are mounted read-only. Only a new
+updates it. Existing media libraries are mounted read-only. For media only a new
 filesystem prepared with --erase is mounted for writing. The mount persists and
 the command prints the folder for storage.mediaRoot in the StackSpec.`,
 		Example: `  # Keep a second copy of the backup on a drive
@@ -148,7 +154,8 @@ the command prints the folder for storage.mediaRoot in the StackSpec.`,
 			return driveCommandError(cmd, options.json, runDriveUse(cmd, args[0], options))
 		},
 	}
-	use.Flags().StringVar(&options.purpose, "for", driveUseBackup, "What the drive is used for: backup or media")
+	use.Flags().StringArrayVar(&options.apps, "app", nil, "Application served by this library drive (repeat for each app)")
+	use.Flags().StringVar(&options.purpose, "for", driveUseBackup, "What the drive is used for: backup, media or library")
 	use.Flags().BoolVar(&options.erase, "erase", false, "Format an empty drive first; a drive with files is never formatted")
 	use.Flags().BoolVar(&options.approved, "owner-approve", false, "Approve using this drive")
 	use.Flags().BoolVar(&options.background, "background", false, "Start the first copy in the background and return")
@@ -180,7 +187,8 @@ the command prints the folder for storage.mediaRoot in the StackSpec.`,
 			return driveCommandError(cmd, options.json, runDriveStop(cmd, args, options))
 		},
 	}
-	stop.Flags().StringVar(&options.purpose, "for", driveUseBackup, "Which use ends: backup or media")
+	stop.Flags().StringArrayVar(&options.apps, "app", nil, "Application served by this library drive (repeat for each app)")
+	stop.Flags().StringVar(&options.purpose, "for", driveUseBackup, "Which use ends: backup, media or library")
 	stop.Flags().BoolVar(&options.approved, "owner-approve", false, "Approve no longer using this drive")
 	restore := &cobra.Command{
 		Use: "restore <drive>", Short: "Bring a lost home or its files back from a drive", Args: cobra.ExactArgs(1), Annotations: noObservation,
@@ -218,7 +226,11 @@ its files come back.`,
   # Only read the files back into a folder
   stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --to /srv/restored --key-file recovery-key.txt`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return driveCommandError(cmd, options.json, runDriveRestore(cmd, args[0], options))
+			restore := func() error { return runDriveRestore(cmd, args[0], options) }
+			if options.target != "" {
+				return driveCommandError(cmd, options.json, hostdrive.WithLock(getWorkDir(), restore))
+			}
+			return driveCommandError(cmd, options.json, restore())
 		},
 	}
 	restore.Flags().StringVar(&options.target, "to", "", "Only write the files into this empty folder")
@@ -228,6 +240,7 @@ its files come back.`,
 	restore.Flags().BoolVar(&options.nothingRemoved, "nothing-removed-since", false, "Confirm that no device and no person was removed after the copy was written, and keep all of them")
 	restore.Flags().StringVar(&options.keyFile, "key-file", "", "File with the recovery key (default: standard input)")
 	group.AddCommand(list, health, use, sync, status, stop, restore, newDriveImportCommand(&options.json), newDriveBindingsCommand(&options.json))
+	group.AddCommand(newDriveLibraryCommand(&options.json))
 	addDriveMigrationCommands(group, &options.json)
 	cleanUpOnInterrupt(group)
 	return group
@@ -300,6 +313,9 @@ func runDriveList(cmd *cobra.Command, options driveOptions) error {
 	if result.MediaDrives, err = hostdrive.MediaDrives(drives); err != nil {
 		return err
 	}
+	if err := result.listLibraries(drives); err != nil {
+		return err
+	}
 	if options.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
 	}
@@ -309,6 +325,11 @@ func runDriveList(cmd *cobra.Command, options driveOptions) error {
 	}
 	for _, drive := range drives {
 		_, _ = fmt.Fprintf(out, "%s\n  %s\n  %s\n", driveTitle(drive), drive.ID, driveStateText(drive, result))
+	}
+	for _, library := range result.LibraryDrives {
+		if !library.Connected {
+			_, _ = fmt.Fprintf(out, "Library drive that is not connected\n  %s\n  %s\n", library.DriveID, strings.Join(library.Apps, ", "))
+		}
 	}
 	for _, media := range result.MediaDrives {
 		if !slices.ContainsFunc(drives, func(d hostdrive.Drive) bool { return strings.EqualFold(d.UUID, media.DriveID) }) {
@@ -368,6 +389,11 @@ func driveTitle(drive hostdrive.Drive) string {
 }
 
 func driveStateText(drive hostdrive.Drive, result drivesResult) string {
+	for _, library := range result.LibraryDrives {
+		if library.DriveID == drive.UUID {
+			return "library drive for " + strings.Join(library.Apps, ", ")
+		}
+	}
 	switch {
 	case drive.UUID != "" && drive.UUID == result.BackupDriveID:
 		if drive.State != hostdrive.StateReady {
@@ -401,8 +427,8 @@ func driveStateText(drive hostdrive.Drive, result drivesResult) string {
 }
 
 func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
-	if options.purpose != driveUseBackup && options.purpose != driveUseMedia {
-		return errors.New("--for must be backup or media")
+	if err := options.validateDrivePurpose(); err != nil {
+		return err
 	}
 	if !options.approved {
 		return errors.New("drive use requires --owner-approve")
@@ -412,7 +438,7 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 	}
 	ctx, workspace := cmd.Context(), getWorkDir()
 	forMedia := options.purpose == driveUseMedia
-	if !forMedia {
+	if options.purpose == driveUseBackup {
 		// A server without a backup must not format or claim a drive for one.
 		if _, err := inspectHomeBackupAuthority(ctx, workspace, specFile); err != nil {
 			return fmt.Errorf("this server has no local backup to copy: %w", err)
@@ -427,6 +453,9 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 		return err
 	}
 	blank := drive.State == hostdrive.StateBlank
+	if options.purpose == driveUseLibrary && (blank && id != drive.Path || !blank && id != drive.UUID) {
+		return errors.New("name a library drive by filesystem UUID or an empty disk by device path")
+	}
 	switch {
 	case drive.State == hostdrive.StateUnusable && (!forMedia || options.erase || !drive.NotClosed()):
 		return fmt.Errorf("%s cannot be used: %s", drive.Name, drive.Reason)
@@ -436,7 +465,7 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 		return fmt.Errorf("%s already holds a filesystem and is not formatted; repeat without --erase to use it as it is", drive.Name)
 	case blank:
 		drive, err = hostdrive.PrepareBlank(ctx, drive.Confirmation(), hostdrive.PrepareOptions{
-			ForMedia: forMedia, Protected: protectedDrivePaths(),
+			ForMedia: forMedia || options.purpose == driveUseLibrary, Protected: protectedDrivePaths(),
 			Progress: func(scan hostdrive.ScanProgress) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Checking %s is empty: %s of %s read, %s remaining\n",
 					drive.Name, hostdrive.FormatBytes(scan.DoneBytes), hostdrive.FormatBytes(scan.TotalBytes), scan.Remaining.Round(time.Second))
@@ -445,6 +474,12 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 		if err != nil {
 			return err
 		}
+	}
+	if options.purpose == driveUseLibrary {
+		return useLibraryDrive(cmd, drive, options)
+	}
+	if err := requireNonLibraryDrive(drive.UUID); err != nil {
+		return err
 	}
 	if forMedia {
 		mount := hostdrive.MountLibraryReadOnly
@@ -523,6 +558,9 @@ func mediaDrive(ctx context.Context, name string) (string, bool) {
 }
 
 func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error {
+	if err := options.validateDrivePurpose(); err != nil {
+		return err
+	}
 	if !options.approved {
 		return errors.New("drive stop requires --owner-approve")
 	}
@@ -531,6 +569,13 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 	}
 	workspace := getWorkDir()
 	switch options.purpose {
+	case driveUseLibrary:
+		if len(args) != 1 {
+			return errors.New("name the library drive to release")
+		}
+		if err := stopLibraryDrive(cmd.Context(), args[0], options.apps); err != nil {
+			return err
+		}
 	case driveUseMedia:
 		if len(args) == 0 {
 			return errors.New("name the media drive to release; `stackkit drive list` shows it")
@@ -538,6 +583,9 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 		uuid, used := mediaDrive(cmd.Context(), args[0])
 		if !used {
 			return errors.New("this drive is not in use for media")
+		}
+		if err := requireNonLibraryDrive(uuid); err != nil {
+			return err
 		}
 		if err := hostdrive.ReleaseMedia(cmd.Context(), uuid); err != nil {
 			return err
@@ -559,10 +607,14 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 			return err
 		}
 	default:
-		return errors.New("--for must be backup or media")
+		return errors.New("--for must be backup, media or library")
 	}
 	if options.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), map[string]string{"apiVersion": drivesAPIVersion, "stopped": options.purpose})
+	}
+	if options.purpose == driveUseLibrary {
+		_, err := fmt.Fprintln(cmd.OutOrStdout(), "The named applications no longer use this drive. Their files stay on it.")
+		return err
 	}
 	_, err := fmt.Fprintln(cmd.OutOrStdout(), "The drive is no longer used and can be unplugged. Everything on it stays.")
 	return err

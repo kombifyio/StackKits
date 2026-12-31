@@ -50,8 +50,8 @@ type Retirement struct {
 // silently inherit today's no-op translations.
 func releaseMigrations(current string) []Migration {
 	const (
-		full   = "sha256:dac40a4f42b2a963048b4356c8b67ae9434ff45dcb1d736f3feca5719ab12f97"
-		public = "sha256:468f449b09a203536a989b99c877d736f28e4e818a822c57789b0e69ddeeb8a7"
+		full   = "sha256:d235aaaea070a8db104a325d4cb7f077c65a851b76fdf6bb66ecc87e44676a1c"
+		public = "sha256:e65c7cd5e46b826119c908c9646f97857d798a06e65579c65ea14a91252b7280"
 	)
 	var other string
 	switch current {
@@ -63,7 +63,6 @@ func releaseMigrations(current string) []Migration {
 		return nil
 	}
 	return []Migration{{From: []string{
-		other,
 		"sha256:cb370e943b3df298499086ee2b0489c13198960c9fb16344c150602b11125fd7", // through 0.72.4
 		"sha256:d4b0f7fdc133beba39622e38178a4d80d60195bc2fc0fd1b4d29e6bd4ae87db1", // public 0.72.2 export
 		"sha256:ea5044a8c9a6eb6a8d63828b185f4f201009bd007350e86f133c57503ce0484a", // 0.72.5
@@ -85,7 +84,19 @@ func releaseMigrations(current string) []Migration {
 		"sha256:a91f1a2808871cee5285d1950494078c01fa6fbc4f66f4b7e4a9856d2c8ec163", // corresponding public projection
 		"sha256:4aec4e25de8ebb4c88cfb5bb53e39e84047d2628b4a1f0c9644c7697687a6118", // before photo recognition and vault sign-up installed
 		"sha256:771f9b2c8648d0dcfd5270f56c1ac06399e001eb3f261873a46a4a433976be40", // corresponding public projection
-	}, Installs: []InstalledSetting{{"photos", "machine-learning"}, {"vault", "open-signups"}}}}
+	}, Installs: []InstalledSetting{{"photos", "machine-learning"}, {"vault", "open-signups"}}}, {
+		// A separate disk was only a recorded wish: it moved no data and no
+		// home could accept it. A file loses nothing without the question.
+		From: []string{
+			"sha256:dac40a4f42b2a963048b4356c8b67ae9434ff45dcb1d736f3feca5719ab12f97", // through 0.72.55
+			"sha256:468f449b09a203536a989b99c877d736f28e4e818a822c57789b0e69ddeeb8a7", // corresponding public projection
+		},
+		Retire: []Retirement{
+			{Group: "photos", Setting: "library-volume"},
+			{Group: "files", Setting: "library-volume"},
+			{Group: "media", Setting: "library-volume"},
+		},
+	}, {From: []string{other}}}
 }
 
 var catalogDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)

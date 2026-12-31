@@ -1,7 +1,7 @@
 {
   "documentHashes": {
     "catalog.json": "sha256:ecd42bdddf9265dd1556d2401399af6d35bfc540a9cb79846f0559c28a21db78",
-    "compute-tier-fits.json": "sha256:b42f28c40a7050a57c0162af7acae1ebb8eac20a4edf2f2ad41a7979fb1f5c7c",
+    "compute-tier-fits.json": "sha256:268532bc201330680be379cc7db54e36b62a005727a14a4d06074c42f28ee9ca",
     "definitions/basement-kit.json": "sha256:0dda2f9cd46433b8ec075ecd902cb1641eac78cfe4fe5098cd466ed3bb463900",
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
     "definitions/modern-homelab.json": "sha256:b855f53bdd16624990f87c4336e01ac013a25df20cc65a74948d15a7dcc5bf62",

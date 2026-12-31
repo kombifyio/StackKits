@@ -235,7 +235,7 @@ func verifyContainerListener(
 	if !composeProject.MatchString(project) || !composeService.MatchString(service) {
 		return false, composeLabelsInvalid
 	}
-	runtimeDir, ok := claimedRuntimeDirectory(labels, directories)
+	runtimeDir, overlay, ok := claimedRuntimeDirectory(root, project, service, labels, directories)
 	if !ok {
 		return false, runtimeDiffers
 	}
@@ -251,7 +251,7 @@ func verifyContainerListener(
 	// Only the core's own project, running as root, can be that server.
 	rootServer := service == "stackkit-server" && container.Config.User == rootServerUser &&
 		isKitCoreRuntimeDirectory(root, runtimeDir) && project == "stackkit-"+filepath.Base(runtimeDir)
-	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, compose, project, service, false, cache)
+	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, compose, overlay, project, service, false, cache)
 	if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, compose, project, claimed, false)) {
 		if priorCompose == "" || !isKitCoreRuntimeDirectory(root, runtimeDir) || !filepath.IsAbs(priorCompose) {
 			if !ok {
@@ -259,7 +259,7 @@ func verifyContainerListener(
 			}
 			return false, composeDiffers
 		}
-		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, priorCompose, project, service, true, cache)
+		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, priorCompose, overlay, project, service, true, cache)
 		if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, priorCompose, project, claimed, true)) {
 			if !ok {
 				return false, priorComposeUnavailable
@@ -343,20 +343,41 @@ func publishesHostListener(container inspectedRuntimeContainer, listener Listene
 // core runtime directories. Both the working directory and the Compose file path
 // must match, so a container started from an identically named project outside
 // this workspace is rejected.
-func claimedRuntimeDirectory(labels map[string]string, directories []string) (string, bool) {
+//
+// The address change of a Cloud Kit home starts its two session consumers,
+// TinyAuth and the Hub, from the core's Compose file plus the session overlay
+// beside it (nativehost.CloudSessionRuntime.Activate). Compose records both
+// files on those two containers, so exactly that pair is admitted for exactly
+// those two services, and the overlay path is returned for the hash proof.
+func claimedRuntimeDirectory(root, project, service string, labels map[string]string, directories []string) (string, string, bool) {
 	workingDir := filepath.Clean(labels["com.docker.compose.project.working_dir"])
-	configFiles := filepath.Clean(labels["com.docker.compose.project.config_files"])
+	raw := labels["com.docker.compose.project.config_files"]
+	configFiles := filepath.Clean(raw)
 	for _, directory := range directories {
-		if workingDir == directory && configFiles == filepath.Join(directory, "compose.yaml") {
-			return directory, true
+		if workingDir != directory {
+			continue
+		}
+		compose := filepath.Join(directory, "compose.yaml")
+		if configFiles == compose {
+			return directory, "", true
+		}
+		overlay := filepath.Join(root, filepath.FromSlash(localevidence.CloudSessionOverlayPath))
+		if filepath.Dir(overlay) != directory || project != "stackkit-"+filepath.Base(directory) ||
+			(service != "tinyauth" && service != "hub") || raw != compose+","+overlay {
+			continue
+		}
+		// A symlinked or missing overlay proves nothing about this workspace.
+		if info, err := os.Lstat(overlay); err == nil && info.Mode().IsRegular() {
+			return directory, overlay, true
 		}
 	}
-	return "", false
+	return "", "", false
 }
 
 type composeHashCacheKey struct {
 	runtimeDir       string
 	composePath      string
+	overlayPath      string
 	project          string
 	projectDirectory bool
 }
@@ -378,16 +399,20 @@ func newComposeHashCache() *composeHashCache {
 
 func runtimeConfigHashCached(
 	ctx context.Context,
-	root, runtimeDir, composePath, project, service string,
+	root, runtimeDir, composePath, overlayPath, project, service string,
 	projectDirectory bool,
 	cache *composeHashCache,
 ) (string, bool) {
-	if cache == nil {
+	if cache == nil && overlayPath == "" {
 		return runtimeConfigHashWithFile(ctx, root, runtimeDir, composePath, project, service, projectDirectory)
+	}
+	if cache == nil {
+		cache = newComposeHashCache()
 	}
 	key := composeHashCacheKey{
 		runtimeDir:       runtimeDir,
 		composePath:      composePath,
+		overlayPath:      overlayPath,
 		project:          project,
 		projectDirectory: projectDirectory,
 	}
@@ -408,7 +433,11 @@ func runtimeConfigHashCached(
 		// its hash can differ from the running container's config-hash label even
 		// when both use this exact definition. Resolve the complete model once
 		// per Compose file, then hash all services without persisting secrets.
-		args = append(args, "-f", composePath, "config")
+		args = append(args, "-f", composePath)
+		if overlayPath != "" {
+			args = append(args, "-f", overlayPath)
+		}
+		args = append(args, "config")
 		resolved, ok := boundedDockerOutput(ctx, runtimeDir, environment, args...)
 		if !ok || len(resolved) == 0 {
 			return "", false

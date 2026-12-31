@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -30,12 +31,12 @@ func independent(a, b Drive) bool {
 
 func (h BindingHost) inventory(ctx context.Context, workspace string) ([]Drive, error) {
 	if h.Detect == nil {
-		h.Detect = Detect
+		h.Detect = MigrationDrives
 	}
 	return h.Detect(ctx, workspace)
 }
 
-func (s migrationSession) preflight(ctx context.Context, h BindingHost) error {
+func (s migrationSession) preflight(ctx context.Context, h BindingHost, preview bool) error {
 	drives, err := h.inventory(ctx, s.workspace)
 	if err != nil {
 		return err
@@ -45,15 +46,32 @@ func (s migrationSession) preflight(ctx context.Context, h BindingHost) error {
 		return fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}
 	s.SourceDrive = source.Confirmation()
+	server := s.DestinationDrive.UUID == VolumeServer
+	if server {
+		d, err := Find(drives, VolumeServer)
+		if err != nil || d.ID != VolumeServer {
+			return ErrChanged
+		}
+		s.DestinationDrive = d.Confirmation()
+	}
 	dest, err := Confirmed(drives, s.DestinationDrive)
 	if err != nil {
 		return err
 	}
 	s.Destination = s.Source
 	s.Destination.VolumeID, s.Destination.MountPoint = dest.UUID, dest.MountPoint
-	s.Destination.Path = stagePath(dest.MountPoint, s.ID)
+	if server {
+		s.Destination.VolumeID, s.Destination.MountPoint = VolumeServer, s.workspace
+	}
+	s.Destination.Path = stagePath(s.Destination.MountPoint, s.ID)
+	if overlaps(s.Source.Path, s.Destination.Path) || s.Source.Path == "/" ||
+		strings.HasPrefix(s.workspace+"/", s.Source.Path+"/") ||
+		overlaps(s.Source.Path, path.Join(s.workspace, ".stackkit")) ||
+		overlaps(s.Source.Path, path.Join(s.workspace, ".stackkits-control")) {
+		return ErrChanged
+	}
 	s.Destination.State, s.Destination.Mismatch = BindingBound, nil
-	if err := s.checkDrives(h, drives); err != nil {
+	if err := s.checkDrives(h, drives, preview); err != nil {
 		return err
 	}
 	for k, r := range s.records {
@@ -67,7 +85,7 @@ func (s migrationSession) preflight(ctx context.Context, h BindingHost) error {
 	if observeDisk(ctx, source.Physical, h.SMART).Health == HealthUnreadable {
 		return ErrSourceUnreadable
 	}
-	return s.capacity(ctx, h)
+	return s.capacity(ctx, h, preview)
 }
 
 func (s migrationSession) validate(ctx context.Context, h BindingHost, checkSpace bool) error {
@@ -75,16 +93,16 @@ func (s migrationSession) validate(ctx context.Context, h BindingHost, checkSpac
 	if err != nil {
 		return err
 	}
-	if err := s.checkDrives(h, drives); err != nil {
+	if err := s.checkDrives(h, drives, false); err != nil {
 		return err
 	}
 	if checkSpace {
-		return s.capacity(ctx, h)
+		return s.capacity(ctx, h, false)
 	}
 	return nil
 }
 
-func (s migrationSession) checkDrives(h BindingHost, drives []Drive) error {
+func (s migrationSession) checkDrives(h BindingHost, drives []Drive, preview bool) error {
 	source, err := Confirmed(drives, s.SourceDrive)
 	if err != nil {
 		return err
@@ -93,10 +111,10 @@ func (s migrationSession) checkDrives(h BindingHost, drives []Drive) error {
 	if err != nil {
 		return err
 	}
-	if source.UUID == dest.UUID || !independent(source, dest) || overlaps(source.MountPoint, dest.MountPoint) {
+	if source.UUID == dest.UUID || !independent(source, dest) || s.Source.onDrive() && s.Destination.onDrive() && overlaps(source.MountPoint, dest.MountPoint) {
 		return ErrChanged
 	}
-	if !s.Recovery.valid(source, dest) {
+	if !preview && !s.Recovery.valid(source, dest) {
 		return ErrRecoveryRequired
 	}
 	if !dest.Offers(RoleAppData) || dest.WriteAccess != WriteWritable {
@@ -115,7 +133,10 @@ func (s migrationSession) checkDrives(h BindingHost, drives []Drive) error {
 // Check the live mount, not just the listing. Reject shadow mounts and
 // symlinked ancestors before opening a tree or cleaning partial staging.
 func (h BindingHost) migrationMount(b Binding, d Drive, writable bool) error {
-	if b.VolumeID != d.UUID || d.MountPoint != b.MountPoint || path.Clean(b.MountPoint) != b.MountPoint || b.Path == b.MountPoint || !b.onDrive() {
+	if b.VolumeID == VolumeServer {
+		return serverMount(h, b, d, writable)
+	}
+	if d.ID == VolumeServer || b.VolumeID != d.UUID || d.MountPoint != b.MountPoint || path.Clean(b.MountPoint) != b.MountPoint || b.Path == b.MountPoint || !b.onDrive() {
 		return ErrChanged
 	}
 	b.ReadOnly = true
@@ -146,28 +167,46 @@ func (h BindingHost) migrationMount(b Binding, d Drive, writable bool) error {
 	return nil
 }
 
-func (s migrationSession) capacity(ctx context.Context, h BindingHost) error {
+func (s migrationSession) capacity(ctx context.Context, h BindingHost, preview bool) error {
 	source, err := openData(s.Source)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}
 	defer source.Close()
-	size, _, err := scanTree(ctx, source, nil, false)
+	size, count, _, err := scanTree(ctx, source, treeScan{})
 	if err != nil {
 		return err
 	}
-	s.SourceBytes = size
+	s.SourceBytes, s.FileCount = size, count
+	if preview {
+		return nil
+	}
 	free, err := h.facts().FreeBytes(s.Destination.MountPoint)
 	if err != nil {
 		return err
 	}
 	if free < spaceReserve || size > free-spaceReserve {
-		return errors.New("insufficient free space on replacement drive including reserve")
+		return ErrMigrationSpace
 	}
 	return nil
 }
 
 func openData(b Binding) (*os.Root, error) {
+	if b.VolumeID == VolumeServer && (b.MountPoint == "" || path.Dir(b.Path) != b.MountPoint || !strings.HasPrefix(path.Base(b.Path), ".kombify-migration-")) {
+		real, err := filepath.EvalSymlinks(b.Path)
+		if err != nil || real != b.Path {
+			return nil, errors.Join(ErrChanged, err)
+		}
+		root, err := os.OpenRoot(real)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := root.Lstat(bindingMarkerName); errors.Is(err, os.ErrNotExist) {
+			return root, nil
+		}
+		root.Close()
+		return nil, ErrChanged
+	}
 	drive, err := os.OpenRoot(b.MountPoint)
 	if err != nil {
 		return nil, err
@@ -218,11 +257,11 @@ func (m Migration) checkDigest(ctx context.Context, b Binding) error {
 		return err
 	}
 	defer root.Close()
-	_, digest, err := scanTree(ctx, root, nil, true)
+	size, count, digest, err := scanTree(ctx, root, treeScan{hash: true})
 	if err != nil {
 		return err
 	}
-	if m.SHA256 != "" && digest != m.SHA256 {
+	if m.SHA256 != "" && (digest != m.SHA256 || count != m.FileCount || size != m.SourceBytes) {
 		if sameLocation(b, m.Destination) {
 			return ErrDestinationChanged
 		}

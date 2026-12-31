@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/agentsurface"
 	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -206,8 +207,14 @@ type appliedApp struct {
 // withholds its result when the installation changed meanwhile. Its errors are
 // appAccessRefusal values.
 func withAppliedApp(ctx context.Context, root string, admit func(*nativeV2AppliedAuthority) bool, useCase, alternative string, use func(appliedApp) error) error {
-	current, err := inspectNativeV2AppliedAuthority(ctx, root, "")
+	chosen := chooseAppliedSources(root)
+	current, err := inspectNativeV2AppliedAuthority(ctx, root, specFile)
 	if err != nil {
+		return appAccessNotReady
+	}
+	// The inspection takes seconds and records its sources at the end. A setup
+	// file or Inventory written meanwhile is not the one it resolved.
+	if chosen.known && chosen != inspectedSources(current) {
 		return appAccessNotReady
 	}
 	if !admit(&current) {
@@ -261,9 +268,79 @@ func withAppliedApp(ctx context.Context, root string, admit func(*nativeV2Applie
 	if err != nil {
 		return appAccessNotReady
 	}
-	latest, err := inspectNativeV2AppliedAuthority(ctx, root, "")
-	if err != nil || latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
+	if err := appliedAuthorityStands(ctx, root, chosen, current); err != nil {
 		return appAccessNotReady
+	}
+	return nil
+}
+
+// appliedSources are the setup file and the Inventory a lookup starts from.
+type appliedSources struct {
+	// known is false when they could not be read or lie outside the workspace.
+	known, inventory         bool
+	specPath, specDigest     string
+	inventoryPath, invDigest string
+}
+
+// chooseAppliedSources selects and reads both files as every lookup does.
+func chooseAppliedSources(root string) appliedSources {
+	held, err := confinedfs.Open(root)
+	if err != nil {
+		return appliedSources{}
+	}
+	defer func() { _ = held.Close() }()
+	transaction, err := held.BeginTransaction()
+	if err != nil {
+		return appliedSources{}
+	}
+	defer func() { _ = transaction.Close() }()
+	specPath, specDigest := snapshotWorkspaceSpecDigest(held.Name(), specFile, transaction)
+	present, inventoryPath, inventoryDigest, err := snapshotWorkspaceInventoryDigest(held.Name(), transaction)
+	return appliedSources{
+		known: err == nil && specDigest != "", specPath: specPath, specDigest: specDigest,
+		inventory: present, inventoryPath: inventoryPath, invDigest: inventoryDigest,
+	}
+}
+
+func inspectedSources(current nativeV2AppliedAuthority) appliedSources {
+	return appliedSources{
+		known: current.InventorySnapshotted && current.SpecDigest != "", specPath: current.SpecRelPath, specDigest: current.SpecDigest,
+		inventory: current.InventoryPresent, inventoryPath: current.InventoryRelPath, invDigest: current.InventoryDigest,
+	}
+}
+
+// appliedAuthorityStands reports whether the installation is still the one
+// current describes. Unchanged files prove it without resolving the plan a
+// second time, because the assistant waits for every answer; anything unclear
+// is decided by a complete inspection.
+func appliedAuthorityStands(ctx context.Context, root string, chosen appliedSources, current nativeV2AppliedAuthority) error {
+	unchanged := func() error {
+		held, err := confinedfs.Open(current.WorkspaceRoot)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = held.Close() }()
+		transaction, err := held.BeginTransaction()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = transaction.Close() }()
+		return verifyNativeV2AppliedAuthorityUnchanged(ctx, transaction, current, nativeV2InspectionOptions{requireApply: true})
+	}
+	if latest := chooseAppliedSources(root); chosen.known && latest.known {
+		if latest != chosen {
+			return errors.New("the setup of this server changed")
+		}
+		if unchanged() == nil {
+			return nil
+		}
+	}
+	latest, err := inspectNativeV2AppliedAuthority(ctx, root, specFile)
+	if err != nil {
+		return err
+	}
+	if latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
+		return errors.New("the applied installation changed")
 	}
 	return nil
 }

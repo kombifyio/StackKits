@@ -137,7 +137,7 @@
       ]
     }
   ],
-  "contentDigest": "sha256:194ddf8f501d66a8ab1b7329042485d605bd32369417eb30c137834d925444b9",
+  "contentDigest": "sha256:e14f484f4670b653258d9abb08901cc4680c5a452796ea88e1108b6e70851baf",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -3674,28 +3674,6 @@
           "name": "Office editing",
           "realization": "install",
           "workloadRef": "files-office"
-        },
-        {
-          "default": "kit-storage",
-          "depth": "advanced",
-          "group": "storage",
-          "help": "A dedicated disk keeps your files off the system disk.",
-          "id": "library-volume",
-          "kind": "choice",
-          "name": "Where files are stored",
-          "options": [
-            {
-              "id": "kit-storage",
-              "name": "Kit storage",
-              "note": "Shared storage of this StackKit"
-            },
-            {
-              "id": "dedicated-disk",
-              "name": "Dedicated disk",
-              "note": "An extra disk on the Node, just for files"
-            }
-          ],
-          "realization": "recorded"
         }
       ],
       "title": "File Storage and Documents",
@@ -4791,28 +4769,6 @@
           "realization": "recorded"
         },
         {
-          "default": "kit-storage",
-          "depth": "advanced",
-          "group": "storage",
-          "help": "A dedicated disk keeps a large library off the system disk.",
-          "id": "library-volume",
-          "kind": "choice",
-          "name": "Where media is stored",
-          "options": [
-            {
-              "id": "kit-storage",
-              "name": "Kit storage",
-              "note": "Shared storage of this StackKit"
-            },
-            {
-              "id": "dedicated-disk",
-              "name": "Dedicated disk",
-              "note": "An extra disk on the Node, just for media"
-            }
-          ],
-          "realization": "recorded"
-        },
-        {
           "default": false,
           "depth": "summary",
           "group": "features",
@@ -5728,28 +5684,6 @@
           "realization": "install"
         },
         {
-          "default": "kit-storage",
-          "depth": "advanced",
-          "group": "storage",
-          "help": "A dedicated disk keeps a growing library off the system disk.",
-          "id": "library-volume",
-          "kind": "choice",
-          "name": "Where photos are stored",
-          "options": [
-            {
-              "id": "kit-storage",
-              "name": "Kit storage",
-              "note": "Shared storage of this StackKit"
-            },
-            {
-              "id": "dedicated-disk",
-              "name": "Dedicated disk",
-              "note": "An extra disk on the Node, just for photos"
-            }
-          ],
-          "realization": "recorded"
-        },
-        {
           "default": false,
           "depth": "summary",
           "group": "access",
@@ -5800,7 +5734,6 @@
           "recommended": true,
           "settings": {
             "kiosk": true,
-            "library-volume": "kit-storage",
             "machine-learning": true
           },
           "summary": {
@@ -5839,12 +5772,11 @@
             "en": "Big library"
           },
           "settings": {
-            "library-volume": "dedicated-disk",
             "power-tools": true
           },
           "summary": {
-            "de": "Eigene Festplatte und Werkzeuge für viele Fotos.",
-            "en": "Its own disk and tools for a large library."
+            "de": "Werkzeuge zum Sortieren und Aufräumen vieler Fotos.",
+            "en": "Tools to sort and tidy a large number of photos."
           }
         },
         {

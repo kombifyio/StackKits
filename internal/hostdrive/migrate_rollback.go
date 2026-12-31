@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"slices"
 )
 
 // RollbackMigration can be retried after interruption. Never assume a Start
@@ -16,7 +15,7 @@ func RollbackMigration(ctx context.Context, workspace, id string, host BindingHo
 	if control == nil || consistencyCheck == nil {
 		return errors.New("writer control and source consistency check required")
 	}
-	return tryLock(workspace, bindingDirectory, func() error {
+	return withMigrationLocks(workspace, control, func() error {
 		s, err := migrationByID(workspace, id)
 		if err != nil {
 			return err
@@ -24,7 +23,7 @@ func RollbackMigration(ctx context.Context, workspace, id string, host BindingHo
 		switch s.Stage {
 		case StageRolledBack:
 			return nil
-		case StagePreflight, StagePauseWriters, StageCopyAndVerify, StageCutover, StageCompletedSourceRetained, StageFencingDestination, StageRestoringSource:
+		case StagePreCopy, StageDeltaSync, StagePreflight, StagePauseWriters, StageCopyAndVerify, StageCutover, StageCompletedSourceRetained, StageFencingDestination, StageRestoringSource:
 		default:
 			return errMigrationHeld
 		}
@@ -43,11 +42,7 @@ func RollbackMigration(ctx context.Context, workspace, id string, host BindingHo
 		if err != nil {
 			return err
 		}
-		for _, w := range running {
-			if !slices.ContainsFunc(s.Writers, func(p FencedWriter) bool { return p.Name == w.Name }) {
-				s.Writers = append(s.Writers, w)
-			}
-		}
+		s.remember(running)
 		if err := s.save(s.Stage, active, true); err != nil {
 			return err
 		}
@@ -79,7 +74,7 @@ func RollbackMigration(ctx context.Context, workspace, id string, host BindingHo
 				return err
 			}
 		}
-		if s.Stage == StageCopyAndVerify {
+		if s.Stage == StageCopyAndVerify || s.Stage == StagePreCopy || s.Stage == StageDeltaSync {
 			if err := noWriters(ctx, control, s.Destination.Path); err != nil {
 				return err
 			}
@@ -113,7 +108,7 @@ func (s migrationSession) checkReplacement(host BindingHost, drives []Drive, sou
 	if err != nil {
 		return err
 	}
-	if !independent(source, dest) || overlaps(s.Source.MountPoint, s.Destination.MountPoint) {
+	if !independent(source, dest) || s.Source.onDrive() && s.Destination.onDrive() && overlaps(s.Source.MountPoint, s.Destination.MountPoint) {
 		return ErrChanged
 	}
 	if forCleanup && (!dest.Offers(RoleAppData) || dest.WriteAccess != WriteWritable) {
