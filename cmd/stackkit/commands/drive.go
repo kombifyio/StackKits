@@ -41,9 +41,21 @@ const (
 	driveCopyFailed       = "failed"
 )
 
+// Keep the full host drive document. Guard also reads these facts without
+// having to interpret serial numbers or infer access from the drive state.
+type listedDrive struct {
+	hostdrive.Drive
+	ParentDisk            string `json:"parentDisk,omitempty"`
+	Kind                  string `json:"kind,omitempty"`
+	PhysicallyIndependent *bool  `json:"physicallyIndependent,omitempty"`
+	ReadOnly              *bool  `json:"readOnly,omitempty"`
+}
+
 type drivesResult struct {
-	APIVersion string            `json:"apiVersion"`
-	Drives     []hostdrive.Drive `json:"drives"`
+	APIVersion string                   `json:"apiVersion"`
+	Drives     []listedDrive            `json:"drives"`
+	ObservedAt *time.Time               `json:"observedAt,omitempty"`
+	Disks      []hostdrive.PhysicalDisk `json:"disks,omitempty"`
 	// BackupDriveID is the drive in use for the backup, connected or not.
 	BackupDriveID string `json:"backupDriveId,omitempty"`
 	// MediaDrives are the drives in use for media, connected or not.
@@ -89,7 +101,7 @@ func newDriveCommand() *cobra.Command {
 	noObservation := map[string]string{noDeployObservabilityAnnotation: "true"}
 	group := &cobra.Command{
 		Use:   "drive",
-		Short: "Use a connected drive for the backup or for media",
+		Short: "Check drive health and manage backups, media and application data",
 		Long: `Use a drive connected to this server.
 
 A backup drive holds a second, encrypted copy of the local backup, with the
@@ -110,12 +122,19 @@ empty drive is formatted, and only with --erase.`,
 			return driveCommandError(cmd, options.json, runDriveList(cmd, options))
 		},
 	}
+	health := &cobra.Command{
+		Use: "health", Short: "Show SMART health and free space for each attached disk", Args: cobra.NoArgs, Annotations: noObservation,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return driveCommandError(cmd, options.json, runDriveHealth(cmd, options.json))
+		},
+	}
 	use := &cobra.Command{
 		Use: "use <drive>", Short: "Use a drive for the backup copy or for media", Args: cobra.ExactArgs(1), Annotations: noObservation,
 		Long: `Use a drive for the second copy of the backup or for media.
 
 For the backup, the first copy starts right away and every later backup run
-updates it. For media, the drive is mounted now and after every restart, and
+updates it. Existing media libraries are mounted read-only. Only a new
+filesystem prepared with --erase is mounted for writing. The mount persists and
 the command prints the folder for storage.mediaRoot in the StackSpec.`,
 		Example: `  # Keep a second copy of the backup on a drive
   stackkit drive use 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --owner-approve
@@ -208,7 +227,8 @@ its files come back.`,
 	restore.Flags().StringVar(&options.copyID, "copy", "", "Restore this copy of --preview instead of the newest one")
 	restore.Flags().BoolVar(&options.nothingRemoved, "nothing-removed-since", false, "Confirm that no device and no person was removed after the copy was written, and keep all of them")
 	restore.Flags().StringVar(&options.keyFile, "key-file", "", "File with the recovery key (default: standard input)")
-	group.AddCommand(list, use, sync, status, stop, restore)
+	group.AddCommand(list, health, use, sync, status, stop, restore, newDriveImportCommand(&options.json), newDriveBindingsCommand(&options.json))
+	addDriveMigrationCommands(group, &options.json)
 	cleanUpOnInterrupt(group)
 	return group
 }
@@ -217,6 +237,12 @@ its files come back.`,
 // its container.
 func cleanUpOnInterrupt(group *cobra.Command) {
 	for _, command := range group.Commands() {
+		if command.HasSubCommands() {
+			cleanUpOnInterrupt(command)
+		}
+		if command.RunE == nil {
+			continue
+		}
 		run := command.RunE
 		command.RunE = func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM)
@@ -241,16 +267,33 @@ func requireDriveAccess() error {
 	return nil
 }
 
+func protectedDrivePaths() []string {
+	return []string{getWorkDir(), localbackuppolicy.GovernedSource().HostPath, breakGlassDirOrDefault()}
+}
+
 func connectedDrives(ctx context.Context) ([]hostdrive.Drive, error) {
-	return hostdrive.Detect(ctx, getWorkDir(), localbackuppolicy.GovernedSource().HostPath, breakGlassDirOrDefault())
+	return hostdrive.Detect(ctx, protectedDrivePaths()...)
 }
 
 func runDriveList(cmd *cobra.Command, options driveOptions) error {
-	drives, err := connectedDrives(cmd.Context())
+	inventory, err := hostdrive.Observe(cmd.Context(), protectedDrivePaths()...)
 	if err != nil {
 		return err
 	}
-	result := drivesResult{APIVersion: drivesAPIVersion, Drives: drives}
+	drives := inventory.Drives
+	result := drivesResult{
+		APIVersion: drivesAPIVersion, ObservedAt: &inventory.ObservedAt, Disks: inventory.Disks,
+		Drives: make([]listedDrive, 0, len(drives)),
+	}
+	for _, drive := range drives {
+		entry := listedDrive{Drive: drive, ParentDisk: drive.Physical.Device, Kind: drive.Physical.Kind,
+			PhysicallyIndependent: &drive.Physical.IndependenceProven}
+		if drive.WriteAccess == hostdrive.WriteReadOnly || drive.WriteAccess == hostdrive.WriteWritable {
+			readOnly := drive.WriteAccess == hostdrive.WriteReadOnly
+			entry.ReadOnly = &readOnly
+		}
+		result.Drives = append(result.Drives, entry)
+	}
 	if selection, err := hostdrive.LoadSelection(getWorkDir()); err == nil {
 		result.BackupDriveID = selection.UUID
 	}
@@ -270,6 +313,47 @@ func runDriveList(cmd *cobra.Command, options driveOptions) error {
 	for _, media := range result.MediaDrives {
 		if !slices.ContainsFunc(drives, func(d hostdrive.Drive) bool { return strings.EqualFold(d.UUID, media.DriveID) }) {
 			_, _ = fmt.Fprintf(out, "Media drive that is not connected\n  %s\n  in use for media; it comes back when you plug it in\n", media.DriveID)
+		}
+	}
+	return nil
+}
+
+func runDriveHealth(cmd *cobra.Command, asJSON bool) error {
+	inventory, err := hostdrive.Observe(cmd.Context(), protectedDrivePaths()...)
+	if err != nil {
+		return err
+	}
+	disks := hostdrive.ObserveHealth(cmd.Context(), inventory.Drives, nil)
+	if err := cmd.Context().Err(); err != nil {
+		return err
+	}
+	if asJSON {
+		if disks == nil {
+			disks = []hostdrive.DiskHealth{}
+		}
+		return writeCommandResult(cmd, cmd.CommandPath(), struct {
+			ObservedAt time.Time              `json:"observedAt"`
+			Disks      []hostdrive.DiskHealth `json:"disks"`
+		}{inventory.ObservedAt, disks})
+	}
+	out := cmd.OutOrStdout()
+	if len(disks) == 0 {
+		_, err = fmt.Fprintln(out, "No attached data disks found.")
+		return err
+	}
+	for _, disk := range disks {
+		_, _ = fmt.Fprintf(out, "%s  SMART %s\n", disk.Physical.Device, disk.Health)
+		if disk.Action != "" {
+			_, _ = fmt.Fprintf(out, "  Action: %s\n", disk.Action)
+		}
+		if disk.TemperatureC != nil {
+			_, _ = fmt.Fprintf(out, "  Temperature: %d °C\n", *disk.TemperatureC)
+		}
+		if disk.PowerOnHours != nil {
+			_, _ = fmt.Fprintf(out, "  Power-on hours: %d\n", *disk.PowerOnHours)
+		}
+		for _, sample := range disk.Capacity {
+			_, _ = fmt.Fprintf(out, "  %s: %s free at %s\n", sample.UUID, hostdrive.FormatBytes(sample.FreeBytes), sample.ObservedAt.Format(time.RFC3339))
 		}
 	}
 	return nil
@@ -342,20 +426,32 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 	if err != nil {
 		return err
 	}
+	blank := drive.State == hostdrive.StateBlank
 	switch {
 	case drive.State == hostdrive.StateUnusable && (!forMedia || options.erase || !drive.NotClosed()):
 		return fmt.Errorf("%s cannot be used: %s", drive.Name, drive.Reason)
-	case drive.State == hostdrive.StateBlank && !options.erase:
+	case blank && !options.erase:
 		return fmt.Errorf("%s (%s) has no filesystem and nothing was found on it, but only you know whether it holds data; formatting erases it, so repeat with --erase only if you are sure", drive.Name, hostdrive.FormatBytes(drive.SizeBytes))
 	case drive.State == hostdrive.StateReady && options.erase:
 		return fmt.Errorf("%s already holds a filesystem and is not formatted; repeat without --erase to use it as it is", drive.Name)
-	case drive.State == hostdrive.StateBlank:
-		if drive, err = hostdrive.Prepare(ctx, drive, forMedia); err != nil {
+	case blank:
+		drive, err = hostdrive.PrepareBlank(ctx, drive.Confirmation(), hostdrive.PrepareOptions{
+			ForMedia: forMedia, Protected: protectedDrivePaths(),
+			Progress: func(scan hostdrive.ScanProgress) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Checking %s is empty: %s of %s read, %s remaining\n",
+					drive.Name, hostdrive.FormatBytes(scan.DoneBytes), hostdrive.FormatBytes(scan.TotalBytes), scan.Remaining.Round(time.Second))
+			},
+		})
+		if err != nil {
 			return err
 		}
 	}
 	if forMedia {
-		mediaRoot, err := hostdrive.MountForMedia(ctx, drive)
+		mount := hostdrive.MountLibraryReadOnly
+		if blank {
+			mount = hostdrive.MountForMedia
+		}
+		mediaRoot, err := mount(ctx, drive)
 		if err != nil {
 			return err
 		}

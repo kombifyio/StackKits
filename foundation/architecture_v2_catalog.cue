@@ -11691,8 +11691,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "audiobookshelf", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/advplyr/audiobookshelf:2.39.0"
-					digest: "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"
+					ref:    "ghcr.io/advplyr/audiobookshelf:3.0.1"
+					digest: "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69"
 				}
 				dependsOn: []
 				networkRefs: ["audiobookshelf-internal"]
@@ -11718,7 +11718,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/audiobookshelf/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:2a2d003d3b5d85020914fafdb5a0fcd0710630fae33a2026113eabb0ee684c7b"
+			contractHash: "sha256:7bbb8ed861c11460cbf20c7848bc815ad4268d3cf8c966ac205b727ba5521829"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

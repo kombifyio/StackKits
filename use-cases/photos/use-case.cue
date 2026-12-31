@@ -446,8 +446,8 @@ Package: foundation.#UseCasePackage & {
 				(edition): {
 					auth: {kind: "header", headerName: "x-api-key", prefix: ""}
 					credential: "scoped-key"
-					permissions: ["user.read", "server.statistics", "adminSession.read", "session.read", "asset.statistics", "album.read"]
-					household: false
+					grants: [{allows: "photos-overview", permissions: ["user.read", "server.statistics", "adminSession.read", "session.read", "asset.statistics", "album.read"]}]
+					household: "closed"
 				}
 			}
 		}

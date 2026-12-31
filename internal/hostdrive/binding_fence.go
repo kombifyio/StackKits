@@ -2,6 +2,7 @@ package hostdrive
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -261,6 +262,8 @@ type BindingRecord struct {
 	BoundAt time.Time `json:"boundAt,omitzero"`
 	// Fence is set while the applications that write here are stopped.
 	Fence *Fence `json:"fence,omitempty"`
+	// The binding and its migration journal have one atomic commit point.
+	Migration *Migration `json:"migration,omitempty"`
 }
 
 // LoadBindings returns every kept binding by its key.
@@ -308,7 +311,13 @@ func updateBinding(workspace string, binding Binding, change func(*BindingRecord
 		if err != nil {
 			return err
 		}
+		if err := checkMigrationAccess(bindings, binding.key(), binding.Path); err != nil {
+			return err
+		}
 		record = bindings[binding.key()]
+		if record.Migration != nil && (record.Migration.busy() || !sameLocation(record.Binding, binding)) {
+			return errMigrationHeld
+		}
 		fence, boundAt := record.Fence, record.BoundAt
 		record.Binding, record.Fence, record.BoundAt = binding, fence, boundAt
 		if err := change(&record); err != nil {
@@ -323,6 +332,9 @@ func updateBinding(workspace string, binding Binding, change func(*BindingRecord
 // BindingHost is what the server knows about its mounts. The zero value asks
 // the server itself.
 type BindingHost struct {
+	// Detect and SMART default to live drive detection and smartctl.
+	Detect func(context.Context, ...string) ([]Drive, error)
+	SMART  SMARTReader
 	// Mounts returns the mounted filesystems as /proc/self/mountinfo lists them.
 	Mounts func() (string, error)
 	// Device returns the device node and the kernel number ("8:17") of the
@@ -450,8 +462,8 @@ func probeBinding(binding Binding, point string) BindingCheck {
 	if err != nil || json.Unmarshal(raw, &note) != nil || note != noteOf(binding) {
 		return BindingCheck{Health: BindingWrongIdentity, Reason: "the folder of the application is not on this drive"}
 	}
-	name := path.Join(folder, fmt.Sprintf("%s%d", bindingProbePrefix, os.Getpid()))
-	probe, err := drive.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	name := path.Join(folder, bindingProbePrefix+rand.Text())
+	probe, err := drive.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err == nil {
 		_, err = probe.Write([]byte("kombify\n"))
 		err = errors.Join(err, probe.Sync(), probe.Close())
@@ -488,35 +500,10 @@ func (h BindingHost) PrepareBinding(workspace string, binding Binding) (BindingR
 	if binding.State == BindingRefused {
 		return BindingRecord{}, &BindingError{Binding: binding, Check: h.Check(binding)}
 	}
-	if binding.onDrive() && !binding.ReadOnly && binding.State == BindingBound {
-		// Check without the note: the mount and the identity come first.
-		mounted := binding
-		mounted.ReadOnly = true
-		if check := h.Check(mounted); check.Health != BindingHealthy {
-			return BindingRecord{}, &BindingError{Binding: binding, Check: check}
-		}
-		point := path.Clean(binding.MountPoint)
-		drive, err := os.OpenRoot(point)
-		if err != nil {
-			return BindingRecord{}, err
-		}
-		defer func() { _ = drive.Close() }()
-		folder := strings.TrimPrefix(strings.TrimPrefix(binding.Path, point), "/")
-		if err := drive.MkdirAll(folder, 0o755); err != nil { // #nosec G301 -- the application's container reads its own data folder.
-			return BindingRecord{}, fmt.Errorf("write to the drive: %w", err)
-		}
-		raw, err := json.Marshal(noteOf(binding))
-		if err != nil {
-			return BindingRecord{}, err
-		}
-		if err := writeSmall(drive, path.Join(folder, bindingMarkerName), append(raw, '\n')); err != nil {
-			return BindingRecord{}, fmt.Errorf("write to the drive: %w", err)
-		}
-	}
-	if check := h.Check(binding); check.Health != BindingHealthy {
-		return BindingRecord{}, &BindingError{Binding: binding, Check: check}
-	}
 	return updateBinding(workspace, binding, func(record *BindingRecord) error {
+		if err := h.prepareFolder(binding); err != nil {
+			return err
+		}
 		if record.BoundAt.IsZero() {
 			record.BoundAt = time.Now().UTC().Truncate(time.Second)
 		}
@@ -524,11 +511,46 @@ func (h BindingHost) PrepareBinding(workspace string, binding Binding) (BindingR
 	})
 }
 
+func (h BindingHost) prepareFolder(binding Binding) error {
+	if binding.onDrive() && !binding.ReadOnly && binding.State == BindingBound {
+		// Check without the note: the mount and the identity come first.
+		mounted := binding
+		mounted.ReadOnly = true
+		if check := h.Check(mounted); check.Health != BindingHealthy {
+			return &BindingError{Binding: binding, Check: check}
+		}
+		point := path.Clean(binding.MountPoint)
+		drive, err := os.OpenRoot(point)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = drive.Close() }()
+		folder := strings.TrimPrefix(strings.TrimPrefix(binding.Path, point), "/")
+		if err := drive.MkdirAll(folder, 0o755); err != nil { // #nosec G301 -- the application's container reads its own data folder.
+			return fmt.Errorf("write to the drive: %w", err)
+		}
+		raw, err := json.Marshal(noteOf(binding))
+		if err != nil {
+			return err
+		}
+		if err := writeSmall(drive, path.Join(folder, bindingMarkerName), append(raw, '\n')); err != nil {
+			return fmt.Errorf("write to the drive: %w", err)
+		}
+	}
+	if check := h.Check(binding); check.Health != BindingHealthy {
+		return &BindingError{Binding: binding, Check: check}
+	}
+	return nil
+}
+
 // Require is the gate before an application that writes to the binding starts
 // or restarts: it refuses while the binding is fenced or not healthy.
 func (h BindingHost) Require(workspace string, binding Binding) error {
 	bindings, err := LoadBindings(workspace)
 	if err != nil {
+		return err
+	}
+	if err := checkMigrationAccess(bindings, binding.key(), binding.Path); err != nil {
 		return err
 	}
 	if record, kept := bindings[binding.key()]; kept && record.Fence != nil {
@@ -545,6 +567,17 @@ func (h BindingHost) Require(workspace string, binding Binding) error {
 // drive, and no kept binding at or above it may be fenced. Other folders pass.
 func (h BindingHost) RequireMountedPath(workspace, folder string) error {
 	folder = path.Clean(filepath.ToSlash(folder))
+	var bindings map[string]BindingRecord
+	if workspace != "" {
+		var err error
+		bindings, err = LoadBindings(workspace)
+		if err != nil {
+			return err
+		}
+		if err := checkMigrationAccess(bindings, "", folder); err != nil {
+			return err
+		}
+	}
 	rest, below := strings.CutPrefix(folder, mediaMountRoot+"/")
 	if !below {
 		return nil
@@ -568,13 +601,6 @@ func (h BindingHost) RequireMountedPath(workspace, folder string) error {
 	}
 	if check := h.Check(binding); check.Health != BindingHealthy {
 		return &BindingError{Binding: binding, Check: check}
-	}
-	if workspace == "" {
-		return nil
-	}
-	bindings, err := LoadBindings(workspace)
-	if err != nil {
-		return err
 	}
 	for _, record := range bindings {
 		if record.Fence != nil && record.Path != "" && (folder == record.Path || strings.HasPrefix(folder, record.Path+"/") || strings.HasPrefix(record.Path, folder+"/")) {
@@ -656,6 +682,9 @@ func FenceBinding(ctx context.Context, workspace string, binding Binding, check 
 			}
 			return nil
 		})
+		if record.Fence == nil {
+			return Fence{}, errors.Join(err, stopErr)
+		}
 		return *record.Fence, errors.Join(fmt.Errorf("the applications that write to the %s data of %s could not all be stopped: %w", binding.Class, binding.App, stopErr), err)
 	}
 	return *record.Fence, nil
@@ -670,6 +699,9 @@ func (h BindingHost) ResumeBinding(ctx context.Context, workspace string, bindin
 		return err
 	}
 	record, kept := bindings[binding.key()]
+	if kept && record.Migration != nil && (record.Migration.busy() || !sameLocation(record.Binding, binding)) {
+		return errMigrationHeld
+	}
 	if !kept || record.Fence == nil {
 		return nil
 	}

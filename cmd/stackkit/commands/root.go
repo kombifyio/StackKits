@@ -264,6 +264,7 @@ func init() {
 	rootCmd.AddCommand(newRelocateCommand())
 	rootCmd.AddCommand(newDeviceCommand())
 	rootCmd.AddCommand(newDriveCommand())
+	rootCmd.AddCommand(newPeripheralCommand())
 	rootCmd.AddCommand(newConnectCommand())
 	rootCmd.AddCommand(newConnectorCommand())
 	rootCmd.AddCommand(newVPNCommand())

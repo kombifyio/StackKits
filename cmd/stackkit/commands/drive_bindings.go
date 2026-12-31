@@ -1,0 +1,183 @@
+package commands
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os/exec"
+	"path/filepath"
+	"slices"
+
+	"github.com/kombifyio/stackkits/internal/hostdrive"
+	"github.com/spf13/cobra"
+)
+
+func newDriveBindingsCommand(asJSON *bool) *cobra.Command {
+	group := &cobra.Command{
+		Use: "bindings", Short: "Manage the drive folders applications use", Args: cobra.NoArgs,
+	}
+	var prepareApproved, resumeApproved bool
+	var component, checker string
+	prepare := &cobra.Command{
+		Use: "prepare <app> <class> <drive>", Args: cobra.ExactArgs(3),
+		Short: "Prepare a folder on a mounted drive without moving existing data",
+		Long: `Choose photo-originals, photo-objects, files, documents, movies, system or database.
+Movies require a read-only library. System data and databases need a built-in SSD.`,
+		Example: "  stackkit drive bindings prepare immich photo-originals 4E1A-22F7 --owner-approve",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !prepareApproved {
+				return errors.New("drive bindings prepare requires --owner-approve")
+			}
+			drives, err := connectedDrives(cmd.Context())
+			if err != nil {
+				return err
+			}
+			drive, err := hostdrive.Find(drives, args[2])
+			if err != nil {
+				return err
+			}
+			record, err := prepareDriveBinding(drive, hostdrive.BindingRequest{
+				App: args[0], Component: component, Class: hostdrive.DataClass(args[1]),
+			})
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				return writeCommandResult(cmd, cmd.CommandPath(), record)
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), record.Path)
+			return err
+		},
+	}
+	prepare.Flags().StringVar(&component, "component", "", "Component within the application")
+	prepare.Flags().BoolVar(&prepareApproved, "owner-approve", false, "Approve preparing this binding")
+	list := &cobra.Command{
+		Use: "list", Short: "Show binding keys, folders and fences", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			records, err := hostdrive.LoadBindings(getWorkDir())
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				return writeCommandResult(cmd, cmd.CommandPath(), records)
+			}
+			for _, key := range slices.Sorted(maps.Keys(records)) {
+				record := records[key]
+				state := record.State
+				if record.Fence != nil {
+					state = "fenced: " + record.Fence.Reason
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", key, record.Path, state)
+			}
+			return nil
+		},
+	}
+	guard := &cobra.Command{
+		Use: "guard", Short: "Check mounts once and stop writers on unhealthy bindings", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			checks, err := (hostdrive.BindingHost{}).GuardBindings(cmd.Context(), getWorkDir(), hostdrive.DockerWriters())
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				return writeCommandResult(cmd, cmd.CommandPath(), checks)
+			}
+			for _, key := range slices.Sorted(maps.Keys(checks)) {
+				check := checks[key]
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\n", key, check.Health, check.Reason)
+			}
+			return nil
+		},
+	}
+	resume := &cobra.Command{
+		Use: "resume <key>", Short: "Check application data and restart the writers of a fenced binding", Args: cobra.ExactArgs(1),
+		Long: `Use a key from drive bindings list. Supply a trusted application consistency
+checker by absolute path. It runs as root with the data folder as its only
+argument and must exit successfully before any writer can restart.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !resumeApproved || !filepath.IsAbs(checker) {
+				return errors.New("drive bindings resume requires --owner-approve and --check with an absolute executable path")
+			}
+			workspace := getWorkDir()
+			records, err := hostdrive.LoadBindings(workspace)
+			if err != nil {
+				return err
+			}
+			record, ok := records[args[0]]
+			if !ok || record.Fence == nil {
+				return fmt.Errorf("%q is not a fenced binding", args[0])
+			}
+			check := func(folder string) error {
+				program := exec.CommandContext(cmd.Context(), checker, folder) // #nosec G204 -- explicit local root CLI argument, no shell.
+				program.Stdout, program.Stderr = cmd.ErrOrStderr(), cmd.ErrOrStderr()
+				return program.Run()
+			}
+			if err := (hostdrive.BindingHost{}).ResumeBinding(cmd.Context(), workspace, record.Binding, hostdrive.DockerWriters(), check); err != nil {
+				return err
+			}
+			if *asJSON {
+				return writeCommandResult(cmd, cmd.CommandPath(), map[string]string{"resumed": args[0]})
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Resumed %s\n", args[0])
+			return err
+		},
+	}
+	resume.Flags().BoolVar(&resumeApproved, "owner-approve", false, "Approve resuming this binding")
+	resume.Flags().StringVar(&checker, "check", "", "Absolute path of the application's consistency checker")
+	for _, command := range []*cobra.Command{list, prepare, guard, resume} {
+		command.Annotations = map[string]string{noDeployObservabilityAnnotation: "true"}
+		run := command.RunE
+		command.RunE = func(cmd *cobra.Command, args []string) error {
+			if cmd != list {
+				if err := requireDriveAccess(); err != nil {
+					return driveCommandError(cmd, *asJSON, err)
+				}
+			}
+			return driveCommandError(cmd, *asJSON, run(cmd, args))
+		}
+		group.AddCommand(command)
+	}
+	return group
+}
+
+// Bind only a measured mount. PrepareBinding verifies its identity again
+// before writing. Retrying must never replace a missing marker or a fence.
+func prepareDriveBinding(drive hostdrive.Drive, request hostdrive.BindingRequest) (hostdrive.BindingRecord, error) {
+	var zero hostdrive.BindingRecord
+	if drive.MountPoint == "" || drive.UUID == "" || drive.UUID == hostdrive.VolumeServer {
+		return zero, errors.New("choose a mounted drive")
+	}
+	readOnly := drive.WriteAccess == hostdrive.WriteReadOnly
+	var free int64
+	if request.Class == hostdrive.ClassMovies {
+		if !readOnly || !drive.Offers(hostdrive.RoleMediaReadOnly) {
+			return zero, errors.New("movies need a read-only library mounted with drive use --for media")
+		}
+	} else {
+		if !drive.Offers(hostdrive.RoleAppData) || drive.WriteAccess != hostdrive.WriteWritable || drive.FreeBytes == nil {
+			return zero, errors.New("choose a writable ext4, XFS or Btrfs drive with known free space")
+		}
+		free = *drive.FreeBytes
+	}
+	solid := drive.Physical.Kind == hostdrive.KindNVMe || drive.Physical.Kind == hostdrive.KindSATASSD
+	volume := hostdrive.DriveVolume(drive, drive.MountPoint, solid, readOnly, free)
+	request.Chosen = volume.ID
+	binding := hostdrive.ResolveBindings([]hostdrive.BindingRequest{request}, []hostdrive.Volume{volume})[0]
+	if binding.State == hostdrive.BindingRefused {
+		return zero, errors.New(binding.Reason)
+	}
+	workspace, host := getWorkDir(), hostdrive.BindingHost{}
+	records, err := hostdrive.LoadBindings(workspace)
+	if err != nil {
+		return zero, err
+	}
+	for _, record := range records {
+		if record.App == binding.App && record.Component == binding.Component && record.Class == binding.Class {
+			if record.VolumeID != binding.VolumeID || record.Path != binding.Path || record.MountPoint != binding.MountPoint || record.ReadOnly != binding.ReadOnly {
+				return zero, errors.New("this application already has a different destination and its data was not moved")
+			}
+			return record, host.Require(workspace, record.Binding)
+		}
+	}
+	return host.PrepareBinding(workspace, binding)
+}

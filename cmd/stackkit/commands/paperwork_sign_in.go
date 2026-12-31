@@ -115,7 +115,7 @@ func readPaperworkSignInRecord(workspace string) (paperworkSignInRecord, error) 
 
 func newApplyPaperworkSignInCommand() *cobra.Command {
 	var tenant, server string
-	var generation uint64
+	var generation, since uint64
 	var approved bool
 	cmd := &cobra.Command{
 		Use:    "apply-paperwork-sign-in",
@@ -132,7 +132,7 @@ func newApplyPaperworkSignInCommand() *cobra.Command {
 			}
 			workspace := getWorkDir()
 			return withLifecycleMutation(workspace, "host delivery apply-paperwork-sign-in", func() error {
-				state, err := applyPaperworkSignIn(workspace, tenant, server, generation, raw)
+				state, err := applyPaperworkSignIn(workspace, tenant, server, guardGenerations{since: since, current: generation}, raw)
 				if err != nil {
 					return err
 				}
@@ -143,18 +143,32 @@ func newApplyPaperworkSignInCommand() *cobra.Command {
 	cmd.Flags().StringVar(&tenant, "tenant-ref", "", "Enrolled tenant from the Guard")
 	cmd.Flags().StringVar(&server, "server-id", "", "Enrolled server from the Guard")
 	cmd.Flags().Uint64Var(&generation, "guard-generation", 0, "Current enrolled Guard generation")
+	cmd.Flags().Uint64Var(&since, "guard-generation-since", 0, "First Guard generation of the present approval; without it only the current one counts")
 	cmd.Flags().BoolVar(&approved, "owner-approve", false, "Authorize the linked sign-in custody change")
 	return cmd
 }
 
-func applyPaperworkSignIn(workspace, tenant, server string, generation uint64, raw []byte) (string, error) {
+// guardGenerations are those the owner's present approval has stood for: routine
+// key renewals raise the current one. An emergency replacement and a new pairing
+// end the approval, so what was delivered before them is below since.
+type guardGenerations struct{ since, current uint64 }
+
+func (g guardGenerations) include(generation uint64) bool {
+	since := g.since
+	if since == 0 {
+		since = g.current
+	}
+	return generation >= since && generation <= g.current
+}
+
+func applyPaperworkSignIn(workspace, tenant, server string, generations guardGenerations, raw []byte) (string, error) {
 	current, err := readPaperworkSignInRecord(workspace)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
 	hash := sha256.Sum256(raw)
 	if err == nil && current.DeliveryHash == hash && current.Tenant == tenant && current.Server == server &&
-		current.Credential.GuardGeneration == generation {
+		(current.Revoked || generations.include(current.Credential.GuardGeneration)) {
 		if current.Revoked {
 			return "removed", nil
 		}
@@ -168,7 +182,10 @@ func applyPaperworkSignIn(workspace, tenant, server string, generation uint64, r
 	defer clear(delivery.Plaintext)
 	importing := delivery.Context.Operation == hostdelivery.OperationPaperworkSignIn
 	credential, err := parsePaperworkSignIn(delivery.Plaintext, importing)
-	if err != nil || credential.GuardGeneration != generation || delivery.Context.DeliveryRef != "paperwork-sign-in:"+server {
+	// The credential names the generation the owner approved. A removal may name an
+	// earlier one: it only takes something away.
+	if err != nil || credential.GuardGeneration > generations.current ||
+		(importing && !generations.include(credential.GuardGeneration)) || delivery.Context.DeliveryRef != "paperwork-sign-in:"+server {
 		return "", errors.New("linked Paperwork delivery does not match this Guard binding")
 	}
 	if importing && !linkedPaperworkInstallEnabled() {

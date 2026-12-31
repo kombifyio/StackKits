@@ -90,15 +90,28 @@ func RequestHomeOwnerStepUp(root string, action HomeStepUpAction, summary string
 // client, for exactly this action and challenge, at most 60 seconds old and
 // never used before. The request is removed whatever the outcome.
 func AwaitHomeOwnerStepUp(ctx context.Context, root string, request HomeOwnerStepUpRequest, poll time.Duration) (string, error) {
-	return awaitHomeOwnerStepUp(ctx, root, request, poll, false)
-}
-
-// WaitHomeOwnerStepUp is AwaitHomeOwnerStepUp for a caller that is dispatched
-// again (the Guard's agent link delivery): when ctx ends before the Owner
-// answered, the request stays open for the rest of its life, so the Owner can
-// still approve it and the next dispatch verifies the approval.
-func WaitHomeOwnerStepUp(ctx context.Context, root string, request HomeOwnerStepUpRequest, poll time.Duration) (string, error) {
-	return awaitHomeOwnerStepUp(ctx, root, request, poll, true)
+	defer removeHomeOwnerStepUpRequest(root, request.ID)
+	for {
+		current, err := loadHomeOwnerStepUpRequest(root, request.ID)
+		if err != nil {
+			return "", err
+		}
+		if current.IDToken != "" {
+			trust, trustErr := loadCurrentHomeTrust(root, time.Now())
+			if trustErr != nil {
+				return "", ErrHomeStepUpDenied
+			}
+			return VerifyHomeStepUp(root, request.Action, HomeStepUpApprover{Account: trust.PocketID.Subject}, request.Challenge, current.IDToken, time.Now())
+		}
+		if !time.Now().Before(request.ExpiresAt) {
+			return "", ErrHomeStepUpRequestExpired
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(poll):
+		}
+	}
 }
 
 // OpenHomeOwnerStepUpRequest returns the open request for exactly this
@@ -115,37 +128,6 @@ func OpenHomeOwnerStepUpRequest(root string, action HomeStepUpAction, now time.T
 		}
 	}
 	return HomeOwnerStepUpRequest{}, false
-}
-
-func awaitHomeOwnerStepUp(ctx context.Context, root string, request HomeOwnerStepUpRequest, poll time.Duration, keepOpen bool) (string, error) {
-	answered := false
-	defer func() {
-		if answered || !keepOpen || !time.Now().Before(request.ExpiresAt) {
-			removeHomeOwnerStepUpRequest(root, request.ID)
-		}
-	}()
-	for {
-		current, err := loadHomeOwnerStepUpRequest(root, request.ID)
-		if err != nil {
-			return "", err
-		}
-		if current.IDToken != "" {
-			answered = true
-			trust, trustErr := loadCurrentHomeTrust(root, time.Now())
-			if trustErr != nil {
-				return "", ErrHomeStepUpDenied
-			}
-			return VerifyHomeStepUp(root, request.Action, HomeStepUpApprover{Account: trust.PocketID.Subject}, request.Challenge, current.IDToken, time.Now())
-		}
-		if !time.Now().Before(request.ExpiresAt) {
-			return "", ErrHomeStepUpRequestExpired
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(poll):
-		}
-	}
 }
 
 // registerHomeStepUpRequestRoutes mounts the Owner device's approval routes:

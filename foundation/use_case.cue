@@ -353,8 +353,12 @@ import (
 	// permissions, a token of a separate account that has only those, or an
 	// application password, which acts as the whole account.
 	credential: "scoped-key" | "restricted-account" | "app-password"
-	// permissions carry the application's own names, exactly as requested.
-	permissions: [...string & =~"^[A-Za-z][A-Za-z0-9_.:-]*$"] & list.UniqueItems
+	// grants are the credential's rights in the words of the question the Owner
+	// confirms in the Hub: allows names one of them, permissions carry the
+	// application's own names of it, exactly as requested. A right that an
+	// earlier release did not have stays closed until the Owner confirms again.
+	grants: [#UseCaseNodeGrant, ...#UseCaseNodeGrant]
+	permissions: list.UniqueItems & [for grant in grants for permission in grant.permissions {permission}]
 	if credential != "app-password" {
 		permissions: list.MinItems(1)
 	}
@@ -363,8 +367,17 @@ import (
 	if credential == "app-password" {
 		limit: string
 	}
-	// household is closed: a household member never gets this access.
-	household: false
+	// closed: no household member ever gets this access. owner-shared: members
+	// get it for playing only while the owner shares this installation with them;
+	// without that decision it is closed too.
+	household: "closed" | "owner-shared"
+}
+
+#UseCaseNodeGrant: {
+	// The Hub carries the sentence of each one in every language
+	// (approvalFor.may in internal/identity/hub/app.js).
+	allows: "photos-overview" | "files-change" | "documents-read" | "media-read" | "code-read" | "hosting-read"
+	permissions: [...string & =~"^[A-Za-z][A-Za-z0-9_.:-]*$"]
 }
 
 #UseCaseLifecycleMCP: {

@@ -101,14 +101,26 @@ type NodeAuth struct {
 	Username   string `json:"username,omitempty"`
 }
 
-// NodeAccess is the declared access of the paired host to one application.
-type NodeAccess struct {
-	Auth        NodeAuth `json:"auth"`
-	Credential  string   `json:"credential"`
+// NodeGrant is a part of the rights in the words of the Owner's question.
+type NodeGrant struct {
+	Allows      string   `json:"allows"`
 	Permissions []string `json:"permissions"`
-	Limit       string   `json:"limit,omitempty"`
-	Household   bool     `json:"household"`
 }
+
+// NodeAccess is the declared access of the paired host to one application.
+// Permissions are those of all Grants.
+type NodeAccess struct {
+	Auth        NodeAuth    `json:"auth"`
+	Credential  string      `json:"credential"`
+	Grants      []NodeGrant `json:"grants"`
+	Permissions []string    `json:"permissions"`
+	Limit       string      `json:"limit,omitempty"`
+	Household   string      `json:"household"`
+}
+
+// HouseholdOwnerShared marks an application whose owner may share it with the
+// household. Until they do, no member gets this access.
+const HouseholdOwnerShared = "owner-shared"
 
 type Surface struct {
 	ProductAlternatives []string              `json:"productAlternatives,omitempty"`
@@ -211,7 +223,7 @@ func cloneSurface(src Surface) Surface {
 	}
 	dst.NodeAccess = maps.Clone(src.NodeAccess)
 	for alternative, access := range dst.NodeAccess {
-		access.Permissions = slices.Clone(access.Permissions)
+		access.Permissions, access.Grants = slices.Clone(access.Permissions), slices.Clone(access.Grants)
 		dst.NodeAccess[alternative] = access
 	}
 	if src.UIModules != nil {
@@ -250,6 +262,20 @@ func DeclaredNodeAccess(useCase, alternative string) (NodeAccess, bool, error) {
 	access, declared := catalog[useCase].NodeAccess[alternative]
 	access.Permissions = slices.Clone(access.Permissions)
 	return access, declared, nil
+}
+
+// EveryNodeAccess calls each with every declared access, in a stable order.
+func EveryNodeAccess(each func(useCase, alternative string, access NodeAccess)) error {
+	catalog, err := loadEmbeddedCatalogReadOnly()
+	if err != nil {
+		return err
+	}
+	for _, useCase := range slices.Sorted(maps.Keys(catalog)) {
+		for _, alternative := range slices.Sorted(maps.Keys(catalog[useCase].NodeAccess)) {
+			each(useCase, alternative, catalog[useCase].NodeAccess[alternative])
+		}
+	}
+	return nil
 }
 
 // Project emits only the interfaces of applications selected for each use case.

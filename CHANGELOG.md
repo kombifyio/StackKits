@@ -903,6 +903,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.70 (2026-12-31)
+
+### Added
+
+* discover USB peripherals and manage Zigbee reservations from stackkit
+* **drive:** check disk health and replace a drive with rollback support
+* **identity:** the owner confirms the assistant once and in peace
+* detect household peripherals and require consent to bind a Zigbee coordinator
+* **homelab:** a linked Paperwork sign-in survives a routine key renewal
+* **hostdrive:** report disk health and safely migrate a failing drive
+* **drive:** protect existing media, import SD cards and stop writers when drives go missing
+* **identity:** name the installation an owner shares with the household
+
+### Fixed
+
+* **catalog:** the home check of the core gets a user number of its own
+* **catalog:** raise installed images to their newest versions
+* **homelab:** a Paperwork entry from before an emergency no longer counts
+* **network:** an unstable link or a linked folder no longer keeps a home from its new address
+
 ## 0.72.69 (2026-12-31)
 
 ### Added

@@ -184,25 +184,42 @@ type State struct {
 	// even though the recorded addresses already match.
 	ApplyPending bool `json:"applyPending,omitempty"`
 	// SeenAddress is the new address the watcher sees and SeenSince since when,
-	// without another one in between.
+	// without another one in between. SeenLost is since when the server has no
+	// readable address: that time does not count, and it starts nothing anew.
 	SeenAddress string     `json:"seenAddress,omitempty"`
 	SeenSince   *time.Time `json:"seenSince,omitempty"`
+	SeenLost    *time.Time `json:"seenLost,omitempty"`
 	// LastApplied is when the watcher last applied the stack.
 	LastApplied *time.Time `json:"lastApplied,omitempty"`
 }
 
 // See records the address the server has now and reports whether the record
-// changed. Without a move there is none to remember.
-func (s *State) See(address string, moved bool, now time.Time) bool {
+// changed. Without a move there is none to remember; while the address is
+// unknown, for example with the link shortly down, the wait only pauses.
+func (s *State) See(address, verdict string, now time.Time) bool {
 	switch {
-	case !moved:
-		changed := s.SeenAddress != "" || s.SeenSince != nil
-		s.SeenAddress, s.SeenSince = "", nil
+	case verdict == VerdictUnknown:
+		if s.SeenSince == nil || s.SeenLost != nil {
+			return false
+		}
+		s.SeenLost = &now
+		return true
+	case verdict != VerdictMoved:
+		changed := s.SeenAddress != "" || s.SeenSince != nil || s.SeenLost != nil
+		s.SeenAddress, s.SeenSince, s.SeenLost = "", nil, nil
 		return changed
 	case s.SeenAddress == address && s.SeenSince != nil && !s.SeenSince.After(now):
-		return false
+		if s.SeenLost == nil {
+			return false
+		}
+		if lost := now.Sub(*s.SeenLost); lost > 0 {
+			since := s.SeenSince.Add(lost)
+			s.SeenSince = &since
+		}
+		s.SeenLost = nil
+		return true
 	}
-	s.SeenAddress, s.SeenSince = address, &now
+	s.SeenAddress, s.SeenSince, s.SeenLost = address, &now, nil
 	return true
 }
 
@@ -218,9 +235,10 @@ func (s State) Unsettled(now time.Time) string {
 	return ""
 }
 
-// ShouldBackOff reports whether the previous attempt failed too recently.
+// ShouldBackOff reports whether the previous attempt failed too recently. An
+// attempt in the future comes from a wrong clock and holds nothing up.
 func (s State) ShouldBackOff(now time.Time) bool {
-	return s.LastFailed && now.Sub(s.LastAttempt) < RetryBackoff
+	return s.LastFailed && !s.LastAttempt.After(now) && now.Sub(s.LastAttempt) < RetryBackoff
 }
 
 // LoadState reads the state; a missing or unreadable file is the zero state.

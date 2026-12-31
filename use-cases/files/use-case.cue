@@ -363,30 +363,30 @@ Package: foundation.#UseCasePackage & {
 			nextcloud: {
 				auth: kind: "basic"
 				credential: "app-password"
-				permissions: []
+				grants: [{allows: "files-change", permissions: []}]
 				limit:     "Nextcloud cannot narrow an app password: it reads and changes everything the account may. It cannot confirm an administrator action."
-				household: false
+				household: "closed"
 			}
 			"paperless-ngx": {
 				auth: {kind: "header", headerName: "Authorization", prefix: "Token"}
 				credential: "restricted-account"
-				permissions: ["view_correspondent", "view_customfield", "view_document", "view_documenttype", "view_note", "view_storagepath", "view_tag"]
+				grants: [{allows: "documents-read", permissions: ["view_correspondent", "view_customfield", "view_document", "view_documenttype", "view_note", "view_storagepath", "view_tag"]}]
 				limit:     "The separate account reads documents without an owner and those of the server's owners. It sees no document of another household member and not the names of tags or correspondents that belong to a person."
-				household: false
+				household: "closed"
 			}
 			papra: {
 				auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
 				credential: "scoped-key"
-				permissions: ["documents:read", "organizations:read", "tags:read"]
+				grants: [{allows: "documents-read", permissions: ["documents:read", "organizations:read", "tags:read"]}]
 				limit:     "Papra cannot narrow a key to one organization: it reads the documents and tags of every organization the owner belongs to, including ones shared with household members. It changes nothing and cannot manage members, keys or the administration."
-				household: false
+				household: "closed"
 			}
 			opencloud: {
 				auth: kind: "basic"
 				credential: "restricted-account"
-				permissions: ["User"]
+				grants: [{allows: "files-change", permissions: ["User"]}]
 				limit:     "The separate account holds only OpenCloud's regular User role and no password. It reads and changes its own space and what is shared with it, not the owner's files until the owner shares them. It cannot administer users, roles or spaces."
-				household: false
+				household: "closed"
 			}
 		}
 		configBaseline: {

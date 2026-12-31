@@ -1,7 +1,7 @@
 name: stackkit-wiki-main
 services:
     wiki:
-        image: api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481@sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b
+        image: api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b@sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795
         restart: unless-stopped
         logging:
             driver: json-file

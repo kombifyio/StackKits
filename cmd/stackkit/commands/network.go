@@ -249,7 +249,7 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 	}
 	if options.auto {
 		state := netmove.LoadState(wd)
-		if state.See(report.CurrentAddress, report.Verdict == netmove.VerdictMoved, now) {
+		if state.See(report.CurrentAddress, report.Verdict, now) {
 			if err := netmove.SaveState(wd, state); err != nil {
 				return result, err
 			}
@@ -354,13 +354,27 @@ func homeCoreRuns(ctx context.Context, wd string) bool {
 	if err != nil {
 		return false
 	}
+	own := filepath.Join(wd, ".stackkit")
 	for line := range strings.Lines(string(output)) {
 		project, folder, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if slices.Contains(docker.CanonicalComposeProjects, project) && strings.HasPrefix(folder, filepath.Join(wd, ".stackkit")+string(filepath.Separator)) {
+		if slices.Contains(docker.CanonicalComposeProjects, project) && (folderWithin(folder, own) || folderWithin(resolvedFolder(folder), resolvedFolder(own))) {
 			return true
 		}
 	}
 	return false
+}
+
+// resolvedFolder follows symbolic links, so a home behind one is recognized
+// whichever of its two names Docker recorded. An unreadable path stays as it is.
+func resolvedFolder(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
+}
+
+func folderWithin(folder, parent string) bool {
+	return strings.HasPrefix(folder, parent+string(filepath.Separator))
 }
 
 func firstNonEmpty(values ...string) string {

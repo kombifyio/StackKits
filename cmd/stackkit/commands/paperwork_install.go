@@ -35,7 +35,7 @@ func newInstallPaperworkBundleCommand() *cobra.Command {
 	var pin hostdelivery.PaperworkBundlePin
 	var approved bool
 	var tenant, server string
-	var generation uint64
+	var generation, since uint64
 	cmd := &cobra.Command{
 		Use:    "install-paperwork-bundle",
 		Short:  "Start the pinned self-hosted Paperwork bundle on this node",
@@ -54,7 +54,7 @@ func newInstallPaperworkBundleCommand() *cobra.Command {
 			}
 			workspace := getWorkDir()
 			return withLifecycleMutation(workspace, "host delivery install-paperwork-bundle", func() error {
-				environment, err := paperworkInstallEnvironment(workspace, authMode, tenant, server, generation)
+				environment, err := paperworkInstallEnvironment(workspace, authMode, tenant, server, guardGenerations{since: since, current: generation})
 				if err != nil {
 					return err
 				}
@@ -73,10 +73,11 @@ func newInstallPaperworkBundleCommand() *cobra.Command {
 	cmd.Flags().StringVar(&tenant, "tenant-ref", "", "Enrolled tenant from the Guard for linked sign-in")
 	cmd.Flags().StringVar(&server, "server-id", "", "Enrolled server from the Guard for linked sign-in")
 	cmd.Flags().Uint64Var(&generation, "guard-generation", 0, "Current enrolled Guard generation for linked sign-in")
+	cmd.Flags().Uint64Var(&since, "guard-generation-since", 0, "First Guard generation of the present approval; without it only the current one counts")
 	return cmd
 }
 
-func paperworkInstallEnvironment(workspace, authMode, tenant, server string, generation uint64) ([]string, error) {
+func paperworkInstallEnvironment(workspace, authMode, tenant, server string, generations guardGenerations) ([]string, error) {
 	keys := []string{"PAPERWORK_PUBLIC_URL"}
 	switch authMode {
 	case "oidc":
@@ -98,7 +99,7 @@ func paperworkInstallEnvironment(workspace, authMode, tenant, server string, gen
 	}
 	if authMode == "linked" {
 		record, err := readPaperworkSignInRecord(workspace)
-		if err != nil || record.Revoked || record.Tenant != tenant || record.Server != server || record.Credential.GuardGeneration != generation ||
+		if err != nil || record.Revoked || record.Tenant != tenant || record.Server != server || !generations.include(record.Credential.GuardGeneration) ||
 			record.Credential.Origin != os.Getenv("PAPERWORK_PUBLIC_URL") {
 			return nil, errors.New("node custody has no linked Paperwork credential for the enrolled generation and configured origin")
 		}

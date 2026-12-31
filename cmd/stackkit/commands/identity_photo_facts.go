@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/guardenrollment"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 var errPhotoFactsUnavailable = errors.New("the Photos facts access is not available on this server")
@@ -19,11 +17,11 @@ var errPhotoFactsUnavailable = errors.New("the Photos facts access is not availa
 // runIdentityPhotoFacts tells the paired host connector where this node's
 // Immich listens right now and gives it a key that reads household counts. The
 // loopback port changes with every container start, so nothing is written to a
-// file. The answer goes to a private pipe and never to a terminal. app-access
+// file. The answer goes to a private pipe and to nothing else. app-access
 // answers the same for every application; this command stays until the host
 // programs in the field ask there.
 func runIdentityPhotoFacts(cmd *cobra.Command, _ []string) error {
-	if out, ok := cmd.OutOrStdout().(*os.File); ok && term.IsTerminal(int(out.Fd())) {
+	if !answersOnPrivatePipe(cmd) {
 		return errPhotoFactsUnavailable
 	}
 	var request struct {

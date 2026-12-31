@@ -140,7 +140,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "1.21.0", Ref: "docker.io/mintplexlabs/anythingllm:1.21.0", Digest: "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"},
 	}},
 	"stackkits-audiobookshelf-runtime": {Component: "audiobookshelf", Images: []workloadReleaseImage{
-		{Release: "2.39.0", Ref: "ghcr.io/advplyr/audiobookshelf:2.39.0", Digest: "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"},
+		{Release: "3.0.1", Ref: "ghcr.io/advplyr/audiobookshelf:3.0.1", Digest: "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69"},
 	}},
 	"stackkits-basement-core-lite-runtime": {Component: "hub", Images: []workloadReleaseImage{
 		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"},
@@ -302,7 +302,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "1.38.0", Ref: "ghcr.io/dani-garcia/vaultwarden:1.38.0", Digest: "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"},
 	}},
 	"stackkits-wiki-runtime": {Component: "wiki", Images: []workloadReleaseImage{
-		{Release: "git-092c18ccacfaa36acfa7cefa424c1136c0092481", Ref: "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481", Digest: "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b"},
+		{Release: "git-fff5075ab104cf293788360b0c1647ad1e78da0b", Ref: "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b", Digest: "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795"},
 	}},
 	"stackkits-woodpecker-runtime": {Component: "woodpecker-server", Images: []workloadReleaseImage{
 		{Release: "v3.21.0", Ref: "docker.io/woodpeckerci/woodpecker-server:v3.21.0", Digest: "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"},

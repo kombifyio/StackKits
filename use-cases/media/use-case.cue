@@ -261,30 +261,30 @@ Package: foundation.#UseCasePackage & {
 			jellyfin: {
 				auth: {kind: "header", headerName: "Authorization", prefix: ""}
 				credential: "restricted-account"
-				permissions: ["EnableAllFolders"]
+				grants: [{allows: "media-read", permissions: ["EnableAllFolders"]}]
 				limit:     "The separate account sees the libraries, not the owner's own watch progress."
-				household: false
+				household: "owner-shared"
 			}
 			emby: {
 				auth: {kind: "header", headerName: "x-emby-token", prefix: ""}
 				credential: "restricted-account"
-				permissions: ["EnableAllFolders"]
+				grants: [{allows: "media-read", permissions: ["EnableAllFolders"]}]
 				limit:     "The separate account sees the libraries, not the owner's own watch progress."
-				household: false
+				household: "owner-shared"
 			}
 			audiobookshelf: {
 				auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
 				credential: "restricted-account"
-				permissions: ["accessAllLibraries", "accessAllTags", "accessExplicitContent"]
+				grants: [{allows: "media-read", permissions: ["accessAllLibraries", "accessAllTags", "accessExplicitContent"]}]
 				limit:     "The separate account sees the libraries, not the owner's own listening progress."
-				household: false
+				household: "owner-shared"
 			}
 			navidrome: {
 				auth: kind: "subsonic"
 				credential: "restricted-account"
-				permissions: ["library.read"]
+				grants: [{allows: "media-read", permissions: ["library.read"]}]
 				limit:     "Navidrome issues no keys and has no read-only account: the separate account could also keep playlists, favourites and shares of its own. It sees the libraries and shared playlists, not the owner's favourites."
-				household: false
+				household: "owner-shared"
 			}
 		}
 		configBaseline: {

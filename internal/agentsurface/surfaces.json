@@ -339,6 +339,18 @@
             "prefix": "Token"
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "code-read",
+              "permissions": [
+                "read:issue",
+                "read:notification",
+                "read:organization",
+                "read:repository",
+                "read:user"
+              ]
+            }
+          ],
           "permissions": [
             "read:issue",
             "read:notification",
@@ -347,7 +359,7 @@
             "read:user"
           ],
           "limit": "The token belongs to the owner account, so it reads every repository that account may read.",
-          "household": false
+          "household": "closed"
         },
         "gitea": {
           "auth": {
@@ -356,6 +368,18 @@
             "prefix": "Token"
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "code-read",
+              "permissions": [
+                "read:issue",
+                "read:notification",
+                "read:organization",
+                "read:repository",
+                "read:user"
+              ]
+            }
+          ],
           "permissions": [
             "read:issue",
             "read:notification",
@@ -364,7 +388,7 @@
             "read:user"
           ],
           "limit": "The token belongs to the owner account, so it reads every repository that account may read.",
-          "household": false
+          "household": "closed"
         }
       }
     },
@@ -531,9 +555,15 @@
             "prefix": ""
           },
           "credential": "app-password",
+          "grants": [
+            {
+              "allows": "files-change",
+              "permissions": []
+            }
+          ],
           "permissions": [],
           "limit": "Nextcloud cannot narrow an app password: it reads and changes everything the account may. It cannot confirm an administrator action.",
-          "household": false
+          "household": "closed"
         },
         "opencloud": {
           "auth": {
@@ -541,11 +571,19 @@
             "prefix": ""
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "files-change",
+              "permissions": [
+                "User"
+              ]
+            }
+          ],
           "permissions": [
             "User"
           ],
           "limit": "The separate account holds only OpenCloud's regular User role and no password. It reads and changes its own space and what is shared with it, not the owner's files until the owner shares them. It cannot administer users, roles or spaces.",
-          "household": false
+          "household": "closed"
         },
         "paperless-ngx": {
           "auth": {
@@ -554,6 +592,20 @@
             "prefix": "Token"
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "documents-read",
+              "permissions": [
+                "view_correspondent",
+                "view_customfield",
+                "view_document",
+                "view_documenttype",
+                "view_note",
+                "view_storagepath",
+                "view_tag"
+              ]
+            }
+          ],
           "permissions": [
             "view_correspondent",
             "view_customfield",
@@ -564,7 +616,7 @@
             "view_tag"
           ],
           "limit": "The separate account reads documents without an owner and those of the server's owners. It sees no document of another household member and not the names of tags or correspondents that belong to a person.",
-          "household": false
+          "household": "closed"
         },
         "papra": {
           "auth": {
@@ -573,13 +625,23 @@
             "prefix": "Bearer"
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "documents-read",
+              "permissions": [
+                "documents:read",
+                "organizations:read",
+                "tags:read"
+              ]
+            }
+          ],
           "permissions": [
             "documents:read",
             "organizations:read",
             "tags:read"
           ],
           "limit": "Papra cannot narrow a key to one organization: it reads the documents and tags of every organization the owner belongs to, including ones shared with household members. It changes nothing and cannot manage members, keys or the administration.",
-          "household": false
+          "household": "closed"
         }
       },
       "uiModuleRequires": {
@@ -877,10 +939,18 @@
             "prefix": "Bearer"
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "hosting-read",
+              "permissions": [
+                "read"
+              ]
+            }
+          ],
           "permissions": [
             "read"
           ],
-          "household": false
+          "household": "closed"
         }
       }
     },
@@ -1027,13 +1097,23 @@
             "prefix": "Bearer"
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "media-read",
+              "permissions": [
+                "accessAllLibraries",
+                "accessAllTags",
+                "accessExplicitContent"
+              ]
+            }
+          ],
           "permissions": [
             "accessAllLibraries",
             "accessAllTags",
             "accessExplicitContent"
           ],
           "limit": "The separate account sees the libraries, not the owner's own listening progress.",
-          "household": false
+          "household": "owner-shared"
         },
         "emby": {
           "auth": {
@@ -1042,11 +1122,19 @@
             "prefix": ""
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "media-read",
+              "permissions": [
+                "EnableAllFolders"
+              ]
+            }
+          ],
           "permissions": [
             "EnableAllFolders"
           ],
           "limit": "The separate account sees the libraries, not the owner's own watch progress.",
-          "household": false
+          "household": "owner-shared"
         },
         "jellyfin": {
           "auth": {
@@ -1055,11 +1143,19 @@
             "prefix": ""
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "media-read",
+              "permissions": [
+                "EnableAllFolders"
+              ]
+            }
+          ],
           "permissions": [
             "EnableAllFolders"
           ],
           "limit": "The separate account sees the libraries, not the owner's own watch progress.",
-          "household": false
+          "household": "owner-shared"
         },
         "navidrome": {
           "auth": {
@@ -1067,11 +1163,19 @@
             "prefix": ""
           },
           "credential": "restricted-account",
+          "grants": [
+            {
+              "allows": "media-read",
+              "permissions": [
+                "library.read"
+              ]
+            }
+          ],
           "permissions": [
             "library.read"
           ],
           "limit": "Navidrome issues no keys and has no read-only account: the separate account could also keep playlists, favourites and shares of its own. It sees the libraries and shared playlists, not the owner's favourites.",
-          "household": false
+          "household": "owner-shared"
         }
       },
       "uiModules": [
@@ -1500,6 +1604,19 @@
             "prefix": ""
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "photos-overview",
+              "permissions": [
+                "user.read",
+                "server.statistics",
+                "adminSession.read",
+                "session.read",
+                "asset.statistics",
+                "album.read"
+              ]
+            }
+          ],
           "permissions": [
             "user.read",
             "server.statistics",
@@ -1508,7 +1625,7 @@
             "asset.statistics",
             "album.read"
           ],
-          "household": false
+          "household": "closed"
         },
         "immich-lite": {
           "auth": {
@@ -1517,6 +1634,19 @@
             "prefix": ""
           },
           "credential": "scoped-key",
+          "grants": [
+            {
+              "allows": "photos-overview",
+              "permissions": [
+                "user.read",
+                "server.statistics",
+                "adminSession.read",
+                "session.read",
+                "asset.statistics",
+                "album.read"
+              ]
+            }
+          ],
           "permissions": [
             "user.read",
             "server.statistics",
@@ -1525,7 +1655,7 @@
             "asset.statistics",
             "album.read"
           ],
-          "household": false
+          "household": "closed"
         }
       },
       "uiModules": [

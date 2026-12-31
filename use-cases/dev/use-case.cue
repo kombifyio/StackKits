@@ -193,9 +193,9 @@ Package: foundation.#UseCasePackage & {
 				(forge): {
 					auth: {kind: "header", headerName: "Authorization", prefix: "Token"}
 					credential: "scoped-key"
-					permissions: ["read:issue", "read:notification", "read:organization", "read:repository", "read:user"]
+					grants: [{allows: "code-read", permissions: ["read:issue", "read:notification", "read:organization", "read:repository", "read:user"]}]
 					limit:     "The token belongs to the owner account, so it reads every repository that account may read."
-					household: false
+					household: "closed"
 				}
 			}
 		}

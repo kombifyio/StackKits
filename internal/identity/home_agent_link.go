@@ -72,6 +72,13 @@ var (
 	// ErrHomeAgentLinkRefused refuses a link the node cannot pin exactly.
 	ErrHomeAgentLinkRefused = errors.New("identity: the agent link is not a valid Gateway key document for this node")
 
+	// ErrHomeAgentLinkServer refuses a link that names another server than this
+	// node's own Guard enrollment, or a node whose enrollment cannot be read.
+	ErrHomeAgentLinkServer = fmt.Errorf("%w: it does not name the server of this node's Guard enrollment", ErrHomeAgentLinkRefused)
+	// ErrHomeAgentLinkAccount means the owner or a linked member has no enabled
+	// account the Authority confirms.
+	ErrHomeAgentLinkAccount = errors.New("identity: an account of the agent link is not confirmed at the Authority")
+
 	homeAgentNodeID       = regexp.MustCompile(`^tsn_[0-9A-HJKMNP-TV-Z]{26}$`)
 	homeAgentKeyID        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,48}\.([1-9][0-9]{0,17})$`)
 	homeAgentRef          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
@@ -123,6 +130,14 @@ type HomeAgentLinkRequest struct {
 	AgentEnvelope HomeAgentKey          `json:"agentEnvelope"`
 	OwnerSubject  string                `json:"ownerSubject"`
 	Members       []HomeAgentLinkMember `json:"members"`
+	// Attempt numbers the requests and removals of a home
+	// (home_agent_link_question.go). An older Homelab leaves it out.
+	Attempt int64 `json:"attempt,omitempty"`
+	// Ask says that the Owner wants the assistant to have the rights that this
+	// release offers and the Owner has not confirmed yet.
+	Ask bool `json:"ask,omitempty"`
+	// Look says that Homelab only reads a finished link: nobody is asked.
+	Look bool `json:"look,omitempty"`
 }
 
 // HomeAgentAccountResolver resolves a Pocket ID username to the Homelab
@@ -160,7 +175,7 @@ func DecodeHomeAgentLinkRequest(raw []byte) (HomeAgentLinkRequest, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.Schema != HomeAgentLinkRequestSchema {
+	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF || request.Schema != HomeAgentLinkRequestSchema || request.Attempt < 0 {
 		return HomeAgentLinkRequest{}, ErrHomeAgentLinkRefused
 	}
 	return request, nil
@@ -174,6 +189,13 @@ func DecodeHomeAgentLinkRequest(raw []byte) (HomeAgentLinkRequest, error) {
 // references may change; a lower generation, a retired key or another node,
 // server or tenant is refused (remove the link first).
 func InstallHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
+	if err := checkHomeAgentLinkServer(request); err != nil {
+		return HomeAgentLink{}, err
+	}
+	return pinHomeAgentLink(root, request, accounts, now)
+}
+
+func pinHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
 	prior, priorErr := LoadHomeAgentLink(root)
 	freshLink := errors.Is(priorErr, ErrHomeAgentLinkAbsent)
 	link, err := prepareHomeAgentLink(root, request, accounts, now)
@@ -203,19 +225,26 @@ func InstallHomeAgentLink(root string, request HomeAgentLinkRequest, accounts Ho
 // CheckHomeAgentLink runs every check of InstallHomeAgentLink without pinning,
 // so a request that could never be pinned raises no Owner step-up.
 func CheckHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts) error {
+	if err := checkHomeAgentLinkServer(request); err != nil {
+		return err
+	}
 	_, err := prepareHomeAgentLink(root, request, accounts, time.Now())
 	return err
 }
 
-func prepareHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
-	if request.Schema != HomeAgentLinkRequestSchema || accounts.Resolve == nil || len(request.Members) >= homeAgentLinkMaxSubjects {
-		return HomeAgentLink{}, ErrHomeAgentLinkRefused
-	}
-	// The link is for this node only: its server is the server of this
-	// node's own Guard enrollment (or the root-owned pinned identity under
-	// the authenticated split executor), never one a request names.
+// checkHomeAgentLinkServer admits a link for this node only: its server is the
+// server of this node's own Guard enrollment (or the root-owned pinned identity
+// under the authenticated split executor), never one a request names.
+func checkHomeAgentLinkServer(request HomeAgentLinkRequest) error {
 	enrollment, err := guardenrollment.ReadAgentLink()
 	if err != nil || enrollment.ServerID != request.ServerID {
+		return ErrHomeAgentLinkServer
+	}
+	return nil
+}
+
+func prepareHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
+	if request.Schema != HomeAgentLinkRequestSchema || accounts.Resolve == nil || len(request.Members) >= homeAgentLinkMaxSubjects {
 		return HomeAgentLink{}, ErrHomeAgentLinkRefused
 	}
 	subjects, err := resolveHomeAgentSubjects(request, accounts)
@@ -261,14 +290,6 @@ func HomeAgentLinkNeedsOwner(root string, request HomeAgentLinkRequest) bool {
 		prior.TenantID != request.TenantID || prior.OwnerSubject != request.OwnerSubject
 }
 
-// HomeAgentLinkStepUpAction is the Owner step-up that approves installing
-// exactly this link request: the key document, server, tenant, owner subject
-// and members. A re-key or a change of owner is another request and needs its
-// own step-up.
-func HomeAgentLinkStepUpAction(request HomeAgentLinkRequest) (HomeStepUpAction, error) {
-	return NewHomeStepUpAction(HomeStepUpAgentLink, request)
-}
-
 // homeAgentLinkReplaces decides whether a request may replace the pinned link.
 // Another node, server or tenant is another link (remove the current one
 // first). A higher binding generation is a new binding; at the same generation
@@ -302,7 +323,7 @@ func resolveHomeAgentSubjects(request HomeAgentLinkRequest, accounts HomeAgentAc
 	}
 	owner, err := accounts.Resolve(accounts.OwnerUsername)
 	if err != nil {
-		return nil, fmt.Errorf("identity: the Owner has no enabled Homelab account yet: %w", err)
+		return nil, fmt.Errorf("%w: the Owner has no enabled Homelab account yet: %w", ErrHomeAgentLinkAccount, err)
 	}
 	subjects := make([]HomeAgentSubject, 0, len(request.Members)+1)
 	subjects = append(subjects, HomeAgentSubject{CloudSubject: request.OwnerSubject, Account: owner})
@@ -312,7 +333,7 @@ func resolveHomeAgentSubjects(request HomeAgentLinkRequest, accounts HomeAgentAc
 		}
 		account, err := accounts.Resolve(member.Username)
 		if err != nil {
-			return nil, fmt.Errorf("identity: the linked member %q has no enabled Homelab account: %w", member.Username, err)
+			return nil, fmt.Errorf("%w: the linked member %q has no enabled Homelab account: %w", ErrHomeAgentLinkAccount, member.Username, err)
 		}
 		if account == owner {
 			return nil, ErrHomeAgentLinkRefused
@@ -326,8 +347,7 @@ func resolveHomeAgentSubjects(request HomeAgentLinkRequest, accounts HomeAgentAc
 // already pinned for this node's own Guard identity (same key, server, tenant
 // and resolved subjects), so a repeated dispatch changes nothing.
 func HomeAgentLinkPinned(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts) bool {
-	enrollment, err := guardenrollment.ReadAgentLink()
-	if err != nil || enrollment.ServerID != request.ServerID {
+	if checkHomeAgentLinkServer(request) != nil {
 		return false
 	}
 	prior, err := LoadHomeAgentLink(root)
@@ -348,10 +368,32 @@ func HomeAgentLinkRequestDigest(raw []byte) string {
 // RemoveHomeAgentLink clears any kombify-account sign-in policy first and then
 // deletes the agent-link pin (Connect revoke, homelab-node.revoked or Guard
 // detach). Clearing the policy first and propagating errors guarantees a later
-// re-link cannot inherit an enabled human sign-in policy.
-func RemoveHomeAgentLink(root string) (bool, error) {
+// re-link cannot inherit an enabled human sign-in policy. It ends the open
+// question with its answer, so nothing the Owner confirmed before pins again.
+// attempt is the number of this removal, 0 for a removal at the console: an
+// older request that arrives later is refused, and so is an older removal.
+func RemoveHomeAgentLink(root string, attempt int64) (bool, error) {
+	release, err := lockHomeAgentLink(root)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	state, err := loadHomeAgentLinkState(root)
+	if err != nil {
+		return false, err
+	}
+	if attempt != 0 && attempt < state.Attempt {
+		return false, ErrHomeAgentLinkSuperseded
+	}
+	if err := dropHomeAgentLinkQuestion(root, &state); err != nil {
+		return false, err
+	}
+	state = homeAgentLinkState{Attempt: max(state.Attempt, attempt), State: homeAgentLinkRemoved, AskedAt: state.AskedAt}
+	if err := saveHomeAgentLinkState(root, state); err != nil {
+		return false, err
+	}
 	clearErr := clearHomeKombifySignInPolicy(root)
-	err := os.Remove(filepath.Join(root, filepath.FromSlash(homeAgentLinkPath)))
+	err = os.Remove(filepath.Join(root, filepath.FromSlash(homeAgentLinkPath)))
 	removed := err == nil
 	if errors.Is(err, fs.ErrNotExist) {
 		err = nil

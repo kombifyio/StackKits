@@ -15,11 +15,11 @@ import (
 	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 const nodeAppAccessSchema = "kombify.node-app-access.v1"
@@ -47,7 +47,12 @@ type nodeAppAccessAnswer struct {
 	Origin        string            `json:"origin"`
 	Auth          nodeAppAnswerAuth `json:"auth"`
 	Credential    string            `json:"credential"`
-	Household     bool              `json:"household"`
+	// Household is what the use case declares: "closed", or "owner-shared" for an
+	// application the owner may share with the household.
+	Household string `json:"household"`
+	// Installation is what the owner's decision is tied to. It is empty for a
+	// closed application.
+	Installation string `json:"installation"`
 }
 
 // nodeAppAnswerAuth carries every field, also those a kind does not use.
@@ -61,9 +66,9 @@ type nodeAppAnswerAuth struct {
 // runIdentityAppAccess tells the paired host connector where one installed
 // application listens right now and gives it a dedicated, limited credential.
 // The loopback port changes with every container start, so nothing is written
-// to a file. The answer goes to a private pipe and never to a terminal.
+// to a file. The answer goes to a private pipe and to nothing else.
 func runIdentityAppAccess(cmd *cobra.Command, _ []string) error {
-	if out, ok := cmd.OutOrStdout().(*os.File); ok && term.IsTerminal(int(out.Fd())) {
+	if !answersOnPrivatePipe(cmd) {
 		return errors.New("application access is answered on a private pipe only")
 	}
 	var request struct {
@@ -106,19 +111,41 @@ func runIdentityAppAccess(cmd *cobra.Command, _ []string) error {
 	return json.NewEncoder(cmd.OutOrStdout()).Encode(answer)
 }
 
+// answersOnPrivatePipe reports whether standard output is a pipe that belongs to
+// this account and that only it can read, as the paired host opens it. A terminal, a file, a device or
+// a socket could keep or show the credential.
+func answersOnPrivatePipe(cmd *cobra.Command) bool {
+	out, ok := cmd.OutOrStdout().(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := out.Stat()
+	return err == nil && info.Mode().Type() == os.ModeNamedPipe && info.Mode().Perm()&0o077 == 0 && ownedByThisAccount(info)
+}
+
 // readAppAccess returns the declared access to one applied application, with a
 // credential issued or checked for this call. notes takes one line without
 // values when the credential works but does not see everything yet.
 func readAppAccess(ctx context.Context, root, account, useCase, alternative string, notes io.Writer) (nodeAppAccessAnswer, error) {
 	answer := nodeAppAccessAnswer{SchemaVersion: nodeAppAccessSchema, UseCase: useCase, Alternative: alternative}
-	err := withAppliedApp(ctx, root, func(current *nativeV2AppliedAuthority) bool {
+	confirmed, err := identity.ConfirmedHomeAgentRights(root)
+	if err != nil {
+		return answer, appAccessNotReady
+	}
+	err = withAppliedApp(ctx, root, func(current *nativeV2AppliedAuthority) bool {
 		return current.Lineage.PocketIDSubject == account
 	}, useCase, alternative, func(app appliedApp) error {
+		// The credential carries what the Owner confirmed in the Hub, never what a
+		// later release would add to it.
+		permissions, allowed := confirmed.Within(useCase+"/"+alternative, identity.HomeAgentAppRight{Credential: app.declared.Credential, Permissions: app.declared.Permissions})
+		if !allowed {
+			return appAccessNotLinked
+		}
 		request := appsetup.NodeAppAccessRequest{
 			Workspace: app.workspace, ModuleRef: app.moduleRef, Client: app.Client, Origin: app.Origin,
-			Permissions: app.declared.Permissions, OwnerSubject: account, IssueCoolifyKey: app.IssueKey,
+			Permissions: permissions, OwnerSubject: account, IssueCoolifyKey: app.IssueKey,
+			NameInstallation: app.declared.Household == agentsurface.HouseholdOwnerShared,
 		}
-		var err error
 		if request.Owner, err = app.owner(); err != nil {
 			return err
 		}
@@ -157,6 +184,7 @@ func readAppAccess(ctx context.Context, root, account, useCase, alternative stri
 		}
 		answer.Origin, answer.Auth, answer.Credential = app.Origin, nodeAppAnswerAuth(app.declared.Auth), access.Secret
 		answer.Auth.Username, answer.Household = access.Username, app.declared.Household
+		answer.Installation = access.Installation
 		return nil
 	})
 	if err != nil {

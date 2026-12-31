@@ -43847,7 +43847,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:2a2d003d3b5d85020914fafdb5a0fcd0710630fae33a2026113eabb0ee684c7b",
+          "contractHash": "sha256:7bbb8ed861c11460cbf20c7848bc815ad4268d3cf8c966ac205b727ba5521829",
           "id": "audiobookshelf",
           "inputBindings": [
             {
@@ -44021,8 +44021,8 @@
             },
             "id": "audiobookshelf",
             "image": {
-              "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
-              "ref": "ghcr.io/advplyr/audiobookshelf:2.39.0"
+              "digest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+              "ref": "ghcr.io/advplyr/audiobookshelf:3.0.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -44070,8 +44070,8 @@
         "entryComponentRef": "audiobookshelf",
         "execution": "executable",
         "image": {
-          "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
-          "ref": "ghcr.io/advplyr/audiobookshelf:2.39.0"
+          "digest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+          "ref": "ghcr.io/advplyr/audiobookshelf:3.0.1"
         },
         "kind": "container"
       },
@@ -55452,7 +55452,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:32cb6e55cec84d771235c72e9627fdbcc805f22269792baf7794523543629cd2",
+          "contractHash": "sha256:92bcb7d885a3b38cc0f7e23d7246ecb69c95e63d3dd4becc11ef89d9717c9939",
           "id": "wiki",
           "inputBindings": [
             {
@@ -55639,8 +55639,8 @@
             },
             "id": "wiki",
             "image": {
-              "digest": "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b",
-              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481"
+              "digest": "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795",
+              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -55679,8 +55679,8 @@
         "entryComponentRef": "wiki",
         "execution": "executable",
         "image": {
-          "digest": "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b",
-          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481"
+          "digest": "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795",
+          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b"
         },
         "kind": "container"
       },

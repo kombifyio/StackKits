@@ -9344,7 +9344,7 @@
       "group": "reference",
       "usage": "stackkit identity agent-link [flags]",
       "short": "Pin, show or remove the Gateway key that kombify agent envelopes are verified against",
-      "description": "A kombify agent reaches this node's /mcp with a Gateway-signed envelope that the Access Gate verifies against the key pinned here at linking and maps through the D10 reference to a Homelab account. Homelab delivers the link over the Guard when the server is registered as a Connect node and whenever the key or the linked members change. install pins the key document for this node's own Guard enrollment and maps the owner's kombify subject to the Owner of this node's custody and each linked member to their account. Pinning a key, re-keying and changing the owner need the Owner's passkey step-up in the Hub (the request waits up to --wait and stays open for five minutes; a later dispatch picks up the approval); a change of the linked members under the pinned key does not. A higher binding generation or a new Gateway key id replaces the pin; an unchanged request changes nothing. remove deletes the pin when the node is unlinked, status shows what is pinned.",
+      "description": "A kombify agent reaches this node's /mcp with a Gateway-signed envelope that the Access Gate verifies against the key pinned here at linking and maps through the D10 reference to a Homelab account. Homelab delivers the link over the Guard when the server is registered as a Connect node and whenever the key or the linked members change. install pins the key document for this node's own Guard enrollment and maps the owner's kombify subject to the Owner of this node's custody and each linked member to their account. Pinning a key, re-keying and changing the owner need the Owner's passkey step-up in the Hub, which also covers what the assistant may do in the apps; a change of the linked members under the pinned key does not. The identity signer waits for the approval, for five minutes, and pins the link at once. A request with an attempt number asks once: the same number reads its state again, a higher one or a removal ends it together with its answer. A higher binding generation or a new Gateway key id replaces the pin; an unchanged request changes nothing. remove deletes the pin when the node is unlinked, status shows what is pinned.",
       "runnable": false,
       "examples": [],
       "flags": [],
@@ -9366,6 +9366,12 @@
       "runnable": true,
       "examples": [],
       "flags": [
+        {
+          "name": "attempt",
+          "type": "int",
+          "description": "The attempt number the request carries; a request with another number is refused",
+          "required": false
+        },
         {
           "name": "expect-sha256",
           "type": "string",
@@ -9394,7 +9400,7 @@
           "name": "wait",
           "type": "duration",
           "default": "5m0s",
-          "description": "How long to wait for the Owner's passkey step-up when one is needed; the request stays open after a shorter wait",
+          "description": "How long to look for the Owner's passkey step-up when one is needed; the identity signer waits for it either way, 0s answers at once",
           "required": false
         }
       ],
@@ -9412,6 +9418,12 @@
       "runnable": true,
       "examples": [],
       "flags": [
+        {
+          "name": "attempt",
+          "type": "int",
+          "description": "The number of this removal; an older request that arrives later is refused",
+          "required": false
+        },
         {
           "name": "json",
           "type": "bool",

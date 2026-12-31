@@ -164,8 +164,8 @@ Package: foundation.#UseCasePackage & {
 		nodeAccess: coolify: {
 			auth: {kind: "header", headerName: "Authorization", prefix: "Bearer"}
 			credential: "scoped-key"
-			permissions: ["read"]
-			household: false
+			grants: [{allows: "hosting-read", permissions: ["read"]}]
+			household: "closed"
 		}
 		configBaseline: {
 			status: "omitted"

@@ -81,6 +81,7 @@ func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peer
 	go keepHomeSignInNameClaimed(ctx, absolute)
 	go keepHomePublicCertificateCurrent(ctx, absolute)
 	go keepRecoveryNoticesPublished(ctx, absolute)
+	go waitHomeAgentLinkOwner(ctx, absolute)
 	server := &http.Server{
 		Handler: homeSignerHandler(absolute), ReadHeaderTimeout: homeSignerReadHeaderTimeout,
 		ReadTimeout: homeSignerRequestTimeout, WriteTimeout: homeSignerRequestTimeout, MaxHeaderBytes: 16 << 10,

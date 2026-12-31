@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -37,6 +39,9 @@ var (
 // secret is handed over in memory only.
 type NodeAppAccess struct {
 	Username, Secret string
+	// Installation names this installation of the application, when it was asked
+	// for. It is empty when the name could not be kept.
+	Installation string
 	// Incomplete reports a working credential that could not be given a view of
 	// everything it should see.
 	Incomplete bool
@@ -47,7 +52,7 @@ type NodeAppAccess struct {
 type NodeAppOwner struct{ Username, Email, Password string }
 
 // NodeAppAccessRequest carries one application on its verified loopback
-// address, with the permissions its use case declares.
+// address, with the declared permissions the Owner confirmed.
 type NodeAppAccessRequest struct {
 	Workspace   string
 	ModuleRef   string
@@ -66,14 +71,22 @@ type NodeAppAccessRequest struct {
 	OpenCloud OpenCloudAppTokenHost
 	// IssueCoolifyKey issues inside the container: Coolify has no API for it.
 	IssueCoolifyKey func(ctx context.Context, name string, abilities []string) (string, error)
+	// NameInstallation asks for the name an owner's decision to share the
+	// application is tied to.
+	NameInstallation bool
 }
 
 // nodeAppCredential is the encrypted custody record of one credential. The
-// permissions it was issued with decide whether it still matches the use case.
+// permissions it was issued with decide whether it still matches the request.
 type nodeAppCredential struct {
 	Permissions []string `json:"permissions"`
 	Username    string   `json:"username,omitempty"`
 	Secret      string   `json:"secret"`
+	// Installation is a random name without any meaning outside this node. It
+	// survives restarts, updates and new permissions. It goes with the
+	// credential when the application is removed, and a new one replaces it when
+	// the application no longer knows the credential, as after a reset.
+	Installation string `json:"installation,omitempty"`
 }
 
 // nodeAppIssuer issues and checks the credential of one application. works
@@ -126,8 +139,8 @@ func (i nodeAppIssuer) custodyRef() string {
 
 // EnsureNodeAppAccess returns the paired host's credential for one
 // application. It is issued on first use and again when the application no
-// longer takes it, for example after a restore, or when the use case declares
-// other permissions. An application that does not answer never costs the
+// longer takes it, for example after a restore, or when the permissions the
+// caller admits differ. An application that does not answer never costs the
 // existing credential.
 func EnsureNodeAppAccess(ctx context.Context, request NodeAppAccessRequest) (NodeAppAccess, error) {
 	issuer, ok := nodeAppIssuers()[request.ModuleRef]
@@ -135,8 +148,12 @@ func EnsureNodeAppAccess(ctx context.Context, request NodeAppAccessRequest) (Nod
 		return NodeAppAccess{}, ErrNodeAppUnsupported
 	}
 	// Issuing replaces the credential by name, so two readers must not do it at
-	// once: the first would be handed a credential the second has withdrawn.
-	release, err := localevidence.AcquireCustodyLock(request.Workspace, ".stackkit/custody/home-verifier/app-access-"+issuer.workloadRef, 1000)
+	// once: the first would be handed a credential the second has withdrawn. The
+	// removal of the application takes the same lock. The record is read and the
+	// application asked under it, and every write follows its answer: a removal
+	// that waits deletes what was written, and after one there is no record and no
+	// application left that could answer.
+	release, err := localevidence.AcquireCustodyLock(request.Workspace, nodeAppLock(issuer.workloadRef), 1000)
 	if err != nil {
 		return NodeAppAccess{}, fmt.Errorf("another request holds this application's access: %w", err)
 	}
@@ -150,8 +167,21 @@ func EnsureNodeAppAccess(ctx context.Context, request NodeAppAccessRequest) (Nod
 		clear(raw)
 	}
 	usable := current.Secret != "" && slices.Equal(current.Permissions, request.Permissions)
-	if usable {
-		if usable, err = issuer.works(ctx, request, current); err != nil {
+	// A credential with other permissions is replaced either way. Whether the
+	// application still knows it decides if this is the same installation.
+	known := usable || current.Installation != "" && current.Secret != ""
+	if known {
+		if known, err = issuer.works(ctx, request, current); err != nil {
+			return NodeAppAccess{}, err
+		}
+		usable = usable && known
+	}
+	if !known {
+		current.Installation = ""
+	}
+	unnamed := request.NameInstallation && current.Installation == ""
+	if unnamed {
+		if current.Installation, err = newInstallationName(); err != nil {
 			return NodeAppAccess{}, err
 		}
 	}
@@ -162,39 +192,78 @@ func EnsureNodeAppAccess(ctx context.Context, request NodeAppAccessRequest) (Nod
 		if issueErr != nil {
 			return NodeAppAccess{}, issueErr
 		}
-		issued.Permissions = request.Permissions
+		issued.Permissions, issued.Installation = request.Permissions, current.Installation
 		if usable, err = issuer.works(ctx, request, issued); err != nil {
 			return NodeAppAccess{}, err
 		}
 		if !usable {
 			return NodeAppAccess{}, errors.New("the application refused the credential it has just issued")
 		}
-		raw, encodeErr := json.Marshal(issued)
-		if encodeErr != nil {
-			return NodeAppAccess{}, errors.New("cannot encode the issued credential")
-		}
-		storeErr := localevidence.StoreEncryptedLocalIssuedSecret(request.Workspace, ref, raw)
-		clear(raw)
-		if storeErr != nil {
-			return NodeAppAccess{}, fmt.Errorf("custody the paired host's credential: %w", storeErr)
+		if err := storeNodeAppCredential(request.Workspace, ref, issued); err != nil {
+			return NodeAppAccess{}, err
 		}
 		current = issued
+	} else if unnamed && storeNodeAppCredential(request.Workspace, ref, current) != nil {
+		// The access itself works. A name nobody kept would change with the next
+		// request, so none is given and the application cannot be shared yet.
+		current.Installation = ""
 	}
 	access := NodeAppAccess{Username: current.Username, Secret: current.Secret}
+	if request.NameInstallation {
+		access.Installation = current.Installation
+	}
 	if issuer.complete != nil {
 		access.Incomplete = issuer.complete(ctx, request, current) != nil
 	}
 	return access, nil
 }
 
+func nodeAppLock(workloadRef string) string {
+	return ".stackkit/custody/home-verifier/app-access-" + workloadRef
+}
+
+func storeNodeAppCredential(workspace, ref string, credential nodeAppCredential) error {
+	raw, err := json.Marshal(credential)
+	if err != nil {
+		return errors.New("cannot encode the issued credential")
+	}
+	defer clear(raw)
+	if err := localevidence.StoreEncryptedLocalIssuedSecret(workspace, ref, raw); err != nil {
+		return fmt.Errorf("custody the paired host's credential: %w", err)
+	}
+	return nil
+}
+
+func newInstallationName() (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", errors.New("cannot name the installation")
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
 // RemoveNodeAppAccess drops the paired host's credentials for a removed
 // workload. Kept application data still names the key or account; nobody holds
 // its secret any more, and a new installation replaces it.
+//
+// It waits longer than one request for an access may take: a request under way
+// could otherwise write the credential back after it was dropped here.
 func RemoveNodeAppAccess(workspace, workloadRef string) error {
+	var issuers []nodeAppIssuer
 	for _, issuer := range nodeAppIssuers() {
-		if issuer.workloadRef != workloadRef {
-			continue
+		if issuer.workloadRef == workloadRef {
+			issuers = append(issuers, issuer)
 		}
+	}
+	if _, err := os.Lstat(filepath.Join(workspace, ".stackkit", "custody")); len(issuers) == 0 || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	release, err := localevidence.AcquireCustodyLock(workspace, nodeAppLock(workloadRef), 2500)
+	if err != nil {
+		return fmt.Errorf("another request holds this application's access: %w", err)
+	}
+	defer release()
+	for _, issuer := range issuers {
 		if err := localevidence.RemoveLocalIssuedSecret(workspace, issuer.custodyRef()); err != nil {
 			return fmt.Errorf("remove the paired host's credential: %w", err)
 		}
