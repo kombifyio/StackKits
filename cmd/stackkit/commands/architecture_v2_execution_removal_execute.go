@@ -143,6 +143,12 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 	remove := g.removeCompose
 	if remove == nil {
 		remove = nativehost.RemoveStandaloneComposeWorkload
+		if request.WorkloadRef == "photos" {
+			remove = func(ctx context.Context, workspace string, request workloadremoval.Request) (workloadremoval.Result, error) {
+				return nativehost.RemoveStandaloneComposeWorkloadAfter(ctx, workspace, request, endRemovedPhotoImport(workspace, plan,
+					request.DataDisposition == workloadremoval.DataDispositionDelete))
+			}
+		}
 	}
 	if removalKind == architectureV2WorkloadRemovalMarketplace {
 		remove = g.removeMarketplace
@@ -194,6 +200,9 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 			wd, lifecycleRuns, "workload data was removed but its setup checkpoint could not be retired",
 			"urn:stackkit:removal-result:"+result.ResultDigest, now().UTC(), err,
 		)
+	}
+	if request.WorkloadRef == "photos" && request.DataDisposition == workloadremoval.DataDispositionDelete {
+		forgetPhotoImport(ctx, wd)
 	}
 	if err := succeedArchitectureV2WorkloadRemoval(wd, lifecycleRuns, resultPath, result, now()); err != nil {
 		return requireArchitectureV2ApplicationLifecycleRecovery(

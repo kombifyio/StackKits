@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/ownernotify"
 	"github.com/kombifyio/stackkits/internal/rollout"
@@ -103,6 +104,10 @@ func runVerify(cmd *cobra.Command, args []string) (retErr error) {
 		if receipts, receiptErr := verifyWorkspaceReleaseReceipts(cmd, wd); receiptErr == nil {
 			v2Report.Releases = receipts
 		}
+		if !verifyOffline {
+			settlePhotoImport(ctx, wd, false, 8*time.Second)
+		}
+		v2Report.PhotoImport = photoImportLeftover(ctx, wd)
 		httpProbeFailed := architectureV2HTTPProbeFailed(v2Report.Observations)
 		notifyFailed := false
 		if verifyNotify {

@@ -137,12 +137,13 @@ func runConnectorRemove(ctx context.Context, _ *cobra.Command, host hostconnecto
 // newConnectorRequestCommand is run by the Homelab Guard of a server that was
 // never paired, again and again until the owner approved it at kombify.
 func newConnectorRequestCommand() *cobra.Command {
-	proof := ""
+	proof, record := "", ""
 	command := newConnectorChangeCommand("request", "Ask kombify whether the owner approved this server (requires root)",
 		"The Homelab Guard runs this. It answers as JSON: key, waiting, text_required, paired or failed.",
 		func(ctx context.Context, cmd *cobra.Command, host hostconnector.Host) error {
 			// Root's own copy of the enrollment names the server, never the caller.
-			enrolled, err := guardenrollment.Read()
+			// The Guard's root half runs this and cannot see the daemon's own file.
+			enrolled, err := guardenrollment.ReadConnectorRecord(record)
 			if err != nil {
 				return fmt.Errorf("read which server this is: %w", err)
 			}
@@ -154,6 +155,7 @@ func newConnectorRequestCommand() *cobra.Command {
 		})
 	command.Hidden = true
 	command.Flags().StringVar(&proof, "guard-proof", "", "the Guard's statement about the connector's key")
+	command.Flags().StringVar(&record, "guard-record", "", "the digest of the record the Guard verified")
 	return command
 }
 

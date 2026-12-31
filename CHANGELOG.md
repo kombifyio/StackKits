@@ -903,6 +903,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.84 (2026-12-31)
+
+### Added
+
+* **storage:** check a NAS share or S3 store before it is used, and count independent places
+* **photos:** the home makes and removes the key for one photo import
+
+### Fixed
+
+* **own-app:** bring own applications back after a restored home
+* **ci:** run the golden-image runner guard before checkout outside homelab/
+* **connector:** a linked server asks kombify under its own verified name
+* **own-app:** restore the original of a stacked project after a restart, and refuse a takeover that could not finish
+
 ## 0.72.83 (2026-12-31)
 
 ### Added

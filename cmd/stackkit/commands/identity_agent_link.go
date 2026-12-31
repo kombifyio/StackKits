@@ -103,6 +103,13 @@ func init() {
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE:        runIdentityAppAccess,
 	}
+	photoImport := &cobra.Command{
+		Use:   "photo-import",
+		Short: "Give the paired host a key for the one photo import the owner started, and remove it again",
+		Args:  cobra.NoArgs, Hidden: true, SilenceUsage: true, SilenceErrors: true,
+		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+		RunE:        runIdentityPhotoImport,
+	}
 	ask := &cobra.Command{
 		Use:   "ask",
 		Short: "Open the question of the agent link again for the paired host, whose owner wants to use an application",
@@ -110,7 +117,7 @@ func init() {
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE:        runIdentityAgentLinkAsk,
 	}
-	group.AddCommand(install, remove, status, albums, facts, access, ask)
+	group.AddCommand(install, remove, status, albums, facts, access, photoImport, ask)
 	identityCmd.AddCommand(group)
 }
 
@@ -291,6 +298,8 @@ func runIdentityAgentLinkRemove(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return agentLinkRefusal(err)
 	}
+	// The import the owner started belongs to this link.
+	settlePhotoImport(cmd.Context(), root, false, 8*time.Second)
 	return writeCommandResult(cmd, cmd.CommandPath(), map[string]any{"removed": removed, "linked": false})
 }
 

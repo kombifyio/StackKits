@@ -37,15 +37,27 @@ func rollbackAdoption(ctx context.Context, workspace string, docker nativehost.O
 	return nil
 }
 
+// matchesAdoptedRecord reports whether the record is the application this
+// adoption created, whatever ran on it since. A project carries no original
+// container in its document, so its generation proves it.
 func matchesAdoptedRecord(record Record, checkpoint AdoptionCheckpoint) bool {
 	app := record.Bundle.Application
 	if app.IsAdopted() {
 		return app.AdoptedFrom != nil && app.AdoptedFrom.ContainerID == checkpoint.ContainerID
 	}
-	return app.IsProject() && checkpoint.ComposeProject != "" &&
-		app.Name == checkpoint.Name &&
-		checkpoint.OperationID != "" &&
-		record.Operation.ID == checkpoint.OperationID
+	if !app.IsProject() || checkpoint.ComposeProject == "" || app.Name != checkpoint.Name || checkpoint.OperationID == "" {
+		return false
+	}
+	if checkpoint.Generation != "" {
+		return record.Generation == checkpoint.Generation
+	}
+	return record.Operation.ID == checkpoint.OperationID || record.Generation == createdGeneration("", checkpoint.OperationID)
+}
+
+// adoptedRecordUnproven reports a project under the name of an adoption that
+// kept no generation: it may be the rebuilt application or a later one.
+func adoptedRecordUnproven(record Record, checkpoint AdoptionCheckpoint) bool {
+	return checkpoint.Generation == "" && checkpoint.ComposeProject != "" && record.Bundle.Application.IsProject() && !matchesAdoptedRecord(record, checkpoint)
 }
 
 // removeAdopted removes the rebuilt application through the reviewed
@@ -60,6 +72,9 @@ func removeAdopted(ctx context.Context, workspace string, req AdoptionRequest, n
 	record, exists := state.Applications[name]
 	if !exists || record.State == "removed" {
 		return nil
+	}
+	if adoptedRecordUnproven(record, checkpoint) {
+		return fmt.Errorf("the application %s still exists, and this earlier adoption does not prove that it is the rebuilt one; remove it first with --action remove, which keeps its data, then restore the original", name)
 	}
 	if !matchesAdoptedRecord(record, checkpoint) {
 		return nil

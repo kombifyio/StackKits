@@ -35,11 +35,13 @@ var ErrCopyRunning = errors.New("a backup copy is already running")
 // Selection is the drive the owner chose for the second copy and what
 // happened with it last. It holds no secret.
 type Selection struct {
-	APIVersion    string    `json:"apiVersion"`
-	UUID          string    `json:"uuid"`
-	Name          string    `json:"name"`
-	Label         string    `json:"label,omitempty"`
-	SizeBytes     int64     `json:"sizeBytes"`
+	APIVersion string `json:"apiVersion"`
+	UUID       string `json:"uuid"`
+	Name       string `json:"name"`
+	Label      string `json:"label,omitempty"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	// BackingID is the disk the drive lies on, empty when that is not proven.
+	BackingID     string    `json:"backingId,omitempty"`
 	SelectedAt    time.Time `json:"selectedAt"`
 	LastCopy      *Copy     `json:"lastCopy,omitempty"`
 	LastAttemptAt time.Time `json:"lastAttemptAt,omitzero"`
@@ -84,6 +86,9 @@ func Select(workspace string, drive Drive) (Selection, error) {
 		return Selection{}, fmt.Errorf("%s cannot hold the backup: %s", drive.Name, drive.Reason)
 	}
 	selection := Selection{APIVersion: selectionAPIVersion, UUID: drive.UUID, Name: drive.Name, Label: drive.Label, SizeBytes: drive.SizeBytes, SelectedAt: time.Now().UTC().Truncate(time.Second)}
+	if drive.Physical.IndependenceProven {
+		selection.BackingID = drive.Physical.ID
+	}
 	if current, err := LoadSelection(workspace); err == nil && current.UUID == drive.UUID {
 		selection.SelectedAt, selection.LastCopy, selection.LastAttemptAt, selection.LastError = current.SelectedAt, current.LastCopy, current.LastAttemptAt, current.LastError
 	}

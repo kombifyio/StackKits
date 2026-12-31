@@ -288,6 +288,9 @@ func RemoveNodeAppAccess(workspace, workloadRef string) error {
 			return fmt.Errorf("remove the paired host's credential: %w", err)
 		}
 	}
+	if workloadRef == "photos" {
+		return DropPhotoImportKey(workspace)
+	}
 	return nil
 }
 

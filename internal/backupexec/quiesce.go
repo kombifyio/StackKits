@@ -80,6 +80,10 @@ func (q *dockerV2Quiescer) ManagedContainers(ctx context.Context) ([]QuiesceCont
 		observed = append(observed, container)
 	}
 	for project, graph := range q.applicationGraphs {
+		if _, present := admittedIDs[project]; !present {
+			// ErrApplicationAbsent: a container that appeared since was refused above.
+			continue
+		}
 		seenServices := seenGraphComponents[project]
 		for componentRef := range graph.components {
 			if _, exists := seenServices[componentRef]; !exists {

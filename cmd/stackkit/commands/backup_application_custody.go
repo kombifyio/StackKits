@@ -45,6 +45,17 @@ func nativeBackupApplicationCustody(authority nativeV2BackupAuthority, selected 
 			}
 			return nativehost.ObserveMarketplaceContainerCustody(ctx, authority.WorkspaceRoot, d)
 		}
+		// A move names its applications and needs their containers; the backup
+		// of the home goes on without those of an own application.
+		if strings.HasPrefix(requested.WorkloadRef, "own-") && len(selected) == 0 {
+			absent, err := nativehost.OwnApplicationAbsent(ctx, authority.WorkspaceRoot, requested.ComposeProject)
+			if err != nil {
+				return nil, err
+			}
+			if absent {
+				return nil, backupexec.ErrApplicationAbsent
+			}
+		}
 		deployment := deployments[requested.ComposeProject]
 		if deployment.RuntimeAdapter.ID == "coolify" {
 			return nativehost.ObserveCoolifyContainerCustody(ctx, authority.WorkspaceRoot, deployment)
@@ -189,6 +200,17 @@ func verifyNativeV2SelectedApplications(ctx context.Context, authority nativeV2B
 			return errors.New("selected application restore verifier has no exact signed deployment")
 		}
 		if strings.HasPrefix(graph.WorkloadRef, "own-") {
+			if selected == nil {
+				// The restore of the home starts no own application. One that has
+				// no container here says nothing about the restored rest.
+				absent, e := nativehost.OwnApplicationAbsent(ctx, authority.WorkspaceRoot, graph.ComposeProject)
+				if e != nil {
+					return e
+				}
+				if absent {
+					continue
+				}
+			}
 			runtime, e := nativehost.NewOwnApplicationRuntime(authority.WorkspaceRoot)
 			if e != nil {
 				return e

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -29,7 +30,7 @@ const (
 	// s3MaxProbeRead bounds what is read back, so a store that answers with
 	// something else cannot fill the memory.
 	s3MaxProbeRead = 1 << 20
-	s3ErrorExcerpt = 256
+	s3ErrorExcerpt = 4096
 )
 
 // HTTPS3Probe is the S3Probe that talks to a store itself: path-style
@@ -163,6 +164,9 @@ func (p *HTTPS3Probe) do(ctx context.Context, method, key string, body []byte) (
 	p.sign(request, body)
 	response, err := p.client.Do(request)
 	if err != nil {
+		if wrapped := (*url.Error)(nil); errors.As(err, &wrapped) {
+			err = wrapped.Err // without the address of the object
+		}
 		return nil, fmt.Errorf("%s: %w", method, err)
 	}
 	return response, nil
@@ -234,14 +238,14 @@ func drain(response *http.Response) {
 	_ = response.Body.Close()
 }
 
-// statusError names the status and the error code of the store. The excerpt is
-// what the store sent; requests of this package carry no secret in a place a
-// store echoes.
+var s3ErrorCode = regexp.MustCompile(`<Code>([A-Za-z0-9]{1,64})</Code>`)
+
+// statusError names the status and the error code of the store. The rest of
+// the answer is left out: stores repeat the access key and the path in it.
 func statusError(response *http.Response) error {
 	excerpt, _ := io.ReadAll(io.LimitReader(response.Body, s3ErrorExcerpt))
-	text := strings.Join(strings.Fields(string(excerpt)), " ")
-	if text == "" {
-		return fmt.Errorf("the store answered %s", response.Status)
+	if code := s3ErrorCode.FindSubmatch(excerpt); code != nil {
+		return fmt.Errorf("the store answered %s: %s", response.Status, code[1])
 	}
-	return fmt.Errorf("the store answered %s: %s", response.Status, text)
+	return fmt.Errorf("the store answered %s", response.Status)
 }

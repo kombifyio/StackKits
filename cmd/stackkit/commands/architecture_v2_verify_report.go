@@ -30,6 +30,9 @@ type architectureV2VerifyReport struct {
 	// OwnerNotifications is set only by `verify --notify`: the delivery check
 	// of every declared owner channel, or "not-configured".
 	OwnerNotifications *architectureV2OwnerNotificationCheck `json:"ownerNotifications,omitempty"`
+	// PhotoImport is set only while a key of an ended photo import may still be
+	// in Photos, or may still appear there.
+	PhotoImport string `json:"photoImport,omitempty"`
 }
 
 type architectureV2OwnerNotificationCheck struct {
@@ -164,6 +167,15 @@ func printArchitectureV2VerifyReport(w io.Writer, report architectureV2VerifyRep
 			if _, err := fmt.Fprintf(w, "  %s (%s): %s\n", receipt.Channel, receipt.Type, receipt.Result); err != nil {
 				return err
 			}
+		}
+	}
+	if report.PhotoImport != "" {
+		line := "Photo import: the key of an ended import may still be in Photos. The next Apply removes it."
+		if report.PhotoImport == photoImportKeyUnanswered {
+			line = "Photo import: Photos never answered the making of a key. Every Apply and Verify looks for it and removes it."
+		}
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return err
 		}
 	}
 	if member := report.Owner.Member; member != nil && member.Identity != nil {

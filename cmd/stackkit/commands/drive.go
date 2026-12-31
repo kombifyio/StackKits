@@ -21,6 +21,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/storagequalify"
 	"github.com/spf13/cobra"
 )
 
@@ -85,6 +86,9 @@ type driveCopyStatus struct {
 	Attention []string             `json:"attention,omitempty"`
 	// Photos are copied after the rest of the backup, with or without a drive.
 	Photos []photoCopyStatus `json:"photos,omitempty"`
+	// Places counts the chosen places that are lost one without the other. An
+	// array of disks is one place, and one of unknown backing adds none.
+	Places *storagequalify.IndependenceReport `json:"places,omitempty"`
 }
 
 type driveMediaResult struct {
@@ -454,11 +458,14 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 	}
 	ctx, workspace := cmd.Context(), getWorkDir()
 	forMedia := options.purpose == driveUseMedia
+	repository := ""
 	if options.purpose == driveUseBackup {
 		// A server without a backup must not format or claim a drive for one.
-		if _, err := inspectHomeBackupAuthority(ctx, workspace, specFile); err != nil {
+		authority, err := inspectHomeBackupAuthority(ctx, workspace, specFile)
+		if err != nil {
 			return fmt.Errorf("this server has no local backup to copy: %w", err)
 		}
+		repository = localRepositoryFolder(authority.Policy)
 	}
 	drives, err := connectedDrives(ctx)
 	if err != nil {
@@ -467,6 +474,11 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 	drive, err := hostdrive.Find(drives, id)
 	if err != nil {
 		return err
+	}
+	if options.purpose == driveUseBackup {
+		if err := requireOwnDisk(ctx, drive, repository); err != nil {
+			return err
+		}
 	}
 	blank := drive.State == hostdrive.StateBlank
 	if options.purpose == driveUseLibrary && (blank && id != drive.Path || !blank && id != drive.UUID) {
@@ -541,11 +553,13 @@ func runDriveStatus(cmd *cobra.Command, options driveOptions) error {
 	workspace := getWorkDir()
 	var schedule *localbackuppolicy.Schedule
 	var photos photoCopiesResult
+	var places *storagequalify.IndependenceReport
 	if authority, err := inspectHomeBackupAuthority(cmd.Context(), workspace, specFile); err == nil {
 		schedule, photos = authority.Policy.Schedule, readPhotoCopies(workspace, authority.Policy)
+		places = backupPlaces(cmd.Context(), workspace, localRepositoryFolder(authority.Policy))
 	}
 	status := readDriveCopyStatus(workspace, scheduleMaximumCopyAge(schedule))
-	status.Photos = photos.Photos
+	status.Photos, status.Places = photos.Photos, places
 	if options.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), status)
 	}
@@ -1057,6 +1071,12 @@ func writeDriveCopyStatus(out io.Writer, status driveCopyStatus) {
 			if !last.HomeRecordAt.IsZero() {
 				_, _ = fmt.Fprintf(out, "  Settings and keys of this server: stored %s\n", last.HomeRecordAt.Local().Format("2006-01-02 15:04"))
 			}
+		}
+	}
+	if status.Places != nil {
+		_, _ = fmt.Fprintf(out, "  Independent places: %d\n", status.Places.IndependentCount)
+		for _, reason := range status.Places.NotIndependentReasons {
+			_, _ = fmt.Fprintf(out, "    %s\n", reason.Detail)
 		}
 	}
 	for _, attention := range status.Attention {

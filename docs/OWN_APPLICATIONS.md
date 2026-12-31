@@ -1005,13 +1005,29 @@ select the stored application by `--name`; only create/update take a document.
 `render` previews a document without creating an application.
 
 `start` and `restart` run the exact signed bundle again: its admitted local
-image (nothing is pulled), its network and, for a firewalled application
+image (nothing is pulled while it is on the server), its network and, for a firewalled application
 (outbound Internet or published ports), the host firewall rules freshly
 observed in the review. A firewalled application has restart policy `no` and
 starts only through its firewall watcher once the reviewed rules are applied
 and verified, never by a plain `docker start` around them; this also brings an
 application back after a kit rollback stopped it. `start` needs a stopped
-application and `restart` a running one; neither settles a pending operation.
+application and `restart` a running one; neither settles a pending change. A
+start or restart that did not finish is simply made again.
+
+When this server has no container of the application, both fetch its images
+again by their recorded digests, so nothing newer arrives, and start it on the
+data that is here. Without that data they refuse and name the missing volumes,
+because an empty application in its place would look like a loss. An update and
+a rollback refuse the same way; `stop` and `remove` work without a container.
+
+**After the home comes back on another server**, `stackkit apply` does this for
+every own application the restored record names as running; one the owner had
+stopped stays stopped. An application that cannot start holds up no other: the
+Apply finishes as degraded and names each one with its reason, and
+`stackkit retry-appsetup` or the next Apply tries again. One with outbound
+Internet needs the kombify connection of the home first. An image built on the
+node is not part of the backup; build it again there. An Apply that finds
+nothing missing changes nothing.
 
 Every result carries an `outcome` code: `reviewed` (dry run or render),
 `observed` or `observation_unavailable` (status, logs), `created`,
@@ -1060,8 +1076,8 @@ An application whose state cannot be read, or whose last operation did not
 finish, is `unknown`. Detection changes nothing, and `stackkit drift reconcile`
 does not touch own applications. `--action restart` brings a stopped or removed
 container back; remove a container that was changed by hand first, and the
-restart makes it anew. Missing host rules come back with the next `stackkit
-apply` or a restart. What a running program changes inside its container or its
+restart makes it anew. A container that is gone altogether and missing host
+rules also come back with the next `stackkit apply`. What a running program changes inside its container or its
 data is not compared.
 
 ### Tag update
@@ -1333,7 +1349,8 @@ removes only the admitted local named volume. This option must be part of the
 review. A source change invokes the existing backup rebind path; an existing
 schedule may need renewed backup authorization under the installation's normal
 backup policy. An application with a pending operation is left out of the backup
-until that operation is settled. The rest of the homelab is backed up, and
+until that operation is settled. One without a container stays in it with its
+data as it is. The rest of the homelab is backed up, and
 `backup status` and `backup run` name the application in the warning
 `backup_own_application_unsettled`. Removing an application does not remove its
 receipt. V1 does not garbage-collect retained application records.

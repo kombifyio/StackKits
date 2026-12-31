@@ -39,6 +39,9 @@ type S3TargetConfig struct {
 	// Prefix is the part of the bucket the backup may use. It is required, so
 	// that the keys of the store can be limited to it.
 	Prefix string
+	// WholeBucket admits an empty prefix, for a store that takes the copies of
+	// this server already. A store that is newly chosen needs a prefix.
+	WholeBucket bool
 	// Encryption is who can read the data.
 	Encryption S3Encryption
 	// LocalTest admits plain HTTP, and only for a store on this very machine.
@@ -172,7 +175,7 @@ func reviewS3Target(cfg S3TargetConfig, q *S3Qualification) (s3Target, bool) {
 		return s3Target{}, false
 	}
 	prefix, ok := normalPrefix(cfg.Prefix)
-	if !ok {
+	if !ok && (!cfg.WholeBucket || cfg.Prefix != "") {
 		q.refuse(CheckS3Scope, ReasonS3Scope, "a prefix inside the bucket has to be named, without empty or dotted parts")
 		return s3Target{}, false
 	}

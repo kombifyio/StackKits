@@ -3070,7 +3070,7 @@
       "group": "care",
       "usage": "stackkit backup target import [flags]",
       "short": "Import encrypted S3 custody from JSON on stdin",
-      "description": "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key; from then on the server refuses a passphrase of a provider. A joined server, including the Cloud server of a Modern Homelab, seals that key to Home's recovery key from the Owner-signed statement. A later import replaces the store or its policy.",
+      "description": "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. A store the owner names needs a prefix and is tried first: one small object is written, read back and deleted below the prefix, and a store that fails is not imported. This does not create a bucket. A sealed delivery was tried by whoever sealed it.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key; from then on the server refuses a passphrase of a provider. A joined server, including the Cloud server of a Modern Homelab, seals that key to Home's recovery key from the Owner-signed statement. A later import replaces the store or its policy.",
       "runnable": true,
       "examples": [
         {
@@ -5331,7 +5331,7 @@
       "group": "reference",
       "usage": "stackkit connect [flags]",
       "short": "Bind this server to your kombify account (a free account is enough)",
-      "description": "Bind this server, which already runs the public package, to the kombify account that created the pairing in the Homelab setup. The server shows its state in kombify Cloud afterwards; changes beyond that stay with the paid plans. Paste the one-time pairing at the hidden terminal prompt. Automation can use --token-file or KOMBI_TOKEN, never a token argument. The control plane origin comes from --server or KOMBI_SERVER (public default https://homelab.kombify.io). For a self-hosted control plane, copy the exact --server origin from its Homelab own-server setup in kombify Cloud. A server that is already bound reports its binding and changes nothing. Run it as root on Linux.",
+      "description": "Bind this server, which already runs the public package, to the kombify account that created the pairing in the Homelab setup. The server shows its state in kombify Cloud afterwards, and a home that is already installed can be brought under management there on every plan; some changes kombify operates for you need a paid plan. Paste the one-time pairing at the hidden terminal prompt. Automation can use --token-file or KOMBI_TOKEN, never a token argument. The control plane origin comes from --server or KOMBI_SERVER (public default https://homelab.kombify.io). For a self-hosted control plane, copy the exact --server origin from its Homelab own-server setup in kombify Cloud. A server that is already bound reports its binding and changes nothing. Run it as root on Linux.",
       "runnable": true,
       "examples": [
         {
@@ -6412,6 +6412,12 @@
       "examples": [],
       "flags": [
         {
+          "name": "upload-reports",
+          "type": "string",
+          "description": "Absolute path to a trusted local adapter run as root after stopping writers. It receives a binding key and returns a JSON array of upload reports.",
+          "required": false
+        },
+        {
           "name": "json",
           "type": "bool",
           "description": "Emit stackkit.command-result/v1 JSON",
@@ -6449,13 +6455,17 @@
       "parent": "stackkit drive bindings",
       "aliases": [],
       "group": "reference",
-      "usage": "stackkit drive bindings prepare <app> <class> <drive> [flags]",
-      "short": "Prepare a folder on a mounted drive without moving existing data",
-      "description": "Choose photo-originals, photo-objects, files, documents, movies, system or database.\nMovies require a read-only library. System data and databases need a built-in SSD.",
+      "usage": "stackkit drive bindings prepare <app> <class> <drive|mount point> [flags]",
+      "short": "Prepare a folder on a mounted drive or NAS share without moving existing data",
+      "description": "Choose photo-originals, photo-objects, files, documents, movies, system or database.\nMovies require a read-only library. System data and databases need a built-in SSD.\n\nName a share of a NAS by the folder it is mounted at. This server has to keep\nthe SMB or NFS mount in /etc/fstab, with nofail and x-systemd.mount-timeout, and\nwith a login of its own. The share is unmounted, cut off from this server and\nmounted again before it is used, so no application may use a share of that NAS\nmeanwhile. A share that fails a check, and an application or kind of data\nwithout support for a NAS, is refused.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit drive bindings prepare immich photo-originals 4E1A-22F7 --owner-approve"
+        },
+        {
+          "command": "stackkit drive bindings prepare immich photo-originals /mnt/nas/photos --owner-approve",
+          "description": "Keep the originals on a NAS"
         }
       ],
       "flags": [

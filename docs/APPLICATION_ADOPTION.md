@@ -9,7 +9,8 @@ StackKits takes over an existing application in one of two ways:
 
 "Stack it" works for any single container that fits its rules, and with
 `--adopt-compose-project` for a Compose project of 2 to 8 services (then
-`homelab.own-application/v3`, or v5 when a service keeps several data mounts). It
+`homelab.own-application/v3`, or v5 when a service keeps several data mounts). A
+v3 project has no update to a newer tag; it changes through a new document. It
 is described
 in [Run your own container](OWN_APPLICATIONS.md#stack-an-existing-container-v4).
 It keeps the container's published host ports with their original bind
@@ -221,6 +222,11 @@ operation is durably marked before execution; retries reconcile read-only and
 never blindly repeat a restart. Fresh generation, Apply, setup and removal are
 blocked while the binding remains active. Release relinquishes power-control
 custody and retains the application, its power state and its data.
+
+A home with such a binding does not join Homelab: `stackkit advanced trust
+import` is refused with `application_binding_preserved` before it changes
+anything, and the home stays standalone. Release the application first, then
+add the home again.
 
 Release stays available after another StackKits version or plan resolves for
 this workspace. The signed receipt names what ends, and the release receipt

@@ -187,6 +187,9 @@ func (x *execution) run(ctx context.Context) error {
 	if x.req.ReviewDigest != x.out.ReviewDigest {
 		return errors.New("review digest is stale or differs from the exact action, document, installation or current revision")
 	}
+	if err := x.admitAbsent(ctx); err != nil {
+		return err
+	}
 	if x.replacesImage() || x.req.Action == "start" || x.req.Action == "restart" {
 		if err := nativehost.AdmitHostProtection(ctx, x.bundle.Application); err != nil {
 			return err
@@ -223,6 +226,9 @@ func (x *execution) replacesImage() bool {
 
 func (x *execution) admitRuntimeImage(ctx context.Context) error {
 	if !x.replacesImage() {
+		if x.absent && (x.req.Action == "start" || x.req.Action == "restart") {
+			return x.restoreImages(ctx)
+		}
 		return nil
 	}
 	x.keepAdmittedImages()
@@ -262,7 +268,7 @@ func (x *execution) recordPending() error {
 		x.next.TransitionFrom = &prior
 	}
 	if x.req.Action == "create" {
-		x.next.Generation = hash(struct{ Prior, ID string }{x.current.Generation, x.req.OperationID})
+		x.next.Generation = createdGeneration(x.current.Generation, x.req.OperationID)
 		// A create starts a new generation: the previous generation's image
 		// custody belongs to the removed record and never carries into it.
 		clearPreviousImageCustody(&x.next)
@@ -275,6 +281,12 @@ func (x *execution) recordPending() error {
 	// an unobserved success. Status retains the exact pending image and action.
 	x.state.Applications[x.req.Name] = x.next
 	return save(x.workspace, x.state)
+}
+
+// createdGeneration is the generation a create of this operation starts after
+// the generation the record had before, "" for a name without a record.
+func createdGeneration(prior, operation string) string {
+	return hash(struct{ Prior, ID string }{prior, operation})
 }
 
 // changesFirewalled reports a replacement that has to tear down the network of
@@ -301,6 +313,11 @@ func (x *execution) dispatch(ctx context.Context) error {
 		controlled := x.bundle
 		if x.next.TransitionFrom != nil {
 			controlled = *x.next.TransitionFrom
+		}
+		if x.absent {
+			if err := x.runtime.ReconcilePendingTeardown(ctx, controlled); err != nil {
+				return pendingOperation(err)
+			}
 		}
 		return pendingOperation(x.runtime.Control(ctx, controlled, x.req.Action, x.req.DeleteData, x.current.Generation))
 	}
@@ -340,7 +357,7 @@ func (x *execution) replace(ctx context.Context) error {
 }
 
 func (x *execution) teardown(ctx context.Context, old contract.Bundle) error {
-	if x.current.Operation.Status == "pending" {
+	if x.current.Operation.Status == "pending" || x.absent {
 		// A reviewed reconciliation may rebuild the signed scrubbed recipe;
 		// a crashed prior prepare need not have left a complete runtime file.
 		if err := x.runtime.ReconcilePendingTeardown(ctx, old); err != nil {
@@ -356,7 +373,14 @@ func (x *execution) teardown(ctx context.Context, old contract.Bundle) error {
 }
 
 func (x *execution) power(ctx context.Context) error {
-	if x.req.Action == "restart" {
+	if x.req.Action == "restart" && !x.absent {
+		if interruptedStart(x.current) {
+			// The interrupted start can have stopped before its files were
+			// complete; its exact recipe is written again before the stop.
+			if err := x.runtime.ReconcilePendingTeardown(ctx, x.bundle); err != nil {
+				return err
+			}
+		}
 		if err := x.runtime.Control(ctx, x.bundle, "stop", false, x.current.Generation); err != nil {
 			return err
 		}

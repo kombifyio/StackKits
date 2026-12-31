@@ -2,6 +2,7 @@ package backupexec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -82,6 +83,12 @@ type dockerQuiesceClientFactory func(time.Duration) dockerQuiesceClient
 // artifact. Health/readiness is deliberately outside this callback so stopped
 // containers remain addressable during snapshot recovery.
 type ApplicationContainerCustodyVerifier func(context.Context, localbackuppolicy.ApplicationRuntime) (map[string]string, error)
+
+// ErrApplicationAbsent is the verifier's answer for an application this server
+// runs nothing of: no container of its project exists. Nothing writes to its
+// volumes then, so they are read as they are. It never stops the backup of the
+// rest of the home.
+var ErrApplicationAbsent = errors.New("the application has no container on this server")
 
 type dockerV2Quiescer struct {
 	storeSelections        []localbackuppolicy.MarketplaceService
@@ -216,6 +223,9 @@ func (q *dockerV2Quiescer) applicationContainerIDs(ctx context.Context) (map[str
 	admitted := make(map[string]map[string]string, len(q.applicationGraphs))
 	for project, graph := range q.applicationGraphs {
 		ids, err := q.applicationCustody(ctx, graph.runtime)
+		if errors.Is(err, ErrApplicationAbsent) {
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("verify adapter-owned Docker custody for Compose project %q: %w", project, err)
 		}

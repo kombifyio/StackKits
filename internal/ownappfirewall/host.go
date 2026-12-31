@@ -98,13 +98,14 @@ func New(ctx context.Context, network string, outbound bool, allowlist ...AllowT
 		return &Guard{Policy: Policy{Network: network, IngressOnly: true, EgressAllowlist: cleanAllow}, run: Run}, nil
 	}
 	p := Policy{Network: network, EgressAllowlist: cleanAllow}
+	own := ownBridges(ctx, network)
 	seen := map[string]bool{}
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil, errors.New("own firewall: cannot observe host interfaces")
 	}
 	for _, iface := range interfaces {
-		if iface.Name == Bridge(network) {
+		if own[iface.Name] {
 			continue
 		}
 		prefixes, err := iface.Addrs()
@@ -169,7 +170,7 @@ func New(ctx context.Context, network string, outbound bool, allowlist ...AllowT
 	}
 	hops := map[string]bool{gateway.String(): true}
 	for _, route := range hostRoutes {
-		if route.Dev == Bridge(network) {
+		if own[route.Dev] {
 			continue
 		}
 		for _, hop := range append([]string{route.Gateway}, routeHops(route.Nexthops)...) {
@@ -210,6 +211,20 @@ func New(ctx context.Context, network string, outbound bool, allowlist ...AllowT
 	p.Gateway, p.Uplink = gateway.String(), routes[0].Dev
 	return &Guard{Policy: p, run: Run}, nil
 }
+
+// ownBridges are the interfaces of the application itself: the bridge the
+// policy names and, for one that runs without outbound Internet until now, the
+// bridge Docker named. That network is removed before the granted one is made,
+// so counting it would refuse every such grant as a change since the review.
+func ownBridges(ctx context.Context, network string) map[string]bool {
+	own := map[string]bool{Bridge(network): true}
+	raw, err := Run(ctx, "docker", []string{"--host", localDocker, "network", "inspect", "--format", "{{.Id}}", network}, nil)
+	if id := strings.TrimSpace(string(raw)); err == nil && len(id) >= 12 {
+		own["br-"+id[:12]] = true
+	}
+	return own
+}
+
 func (g *Guard) command(ctx context.Context, args []string, input []byte) ([]byte, error) {
 	return g.run(ctx, "nft", args, input)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
 	"github.com/kombifyio/stackkits/internal/advancedchangeset"
 	"github.com/kombifyio/stackkits/internal/advancedtrust"
+	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -342,6 +343,9 @@ func runAdvancedTrustImport(cmd *cobra.Command, _ []string) error {
 
 	var inspection advancedtrust.Inspection
 	if err := withLifecycleMutation(workspace, "advanced trust import", func() error {
+		if err := admitFirstAdvancedTrust(workspace); err != nil {
+			return err
+		}
 		if _, err := advancedtrust.Import(workspace, raw, expected, time.Now().UTC()); err != nil {
 			return err
 		}
@@ -349,9 +353,22 @@ func runAdvancedTrustImport(cmd *cobra.Command, _ []string) error {
 		inspection, inspectErr = advancedtrust.Inspect(workspace)
 		return inspectErr
 	}); err != nil {
-		return err
+		return machineAwareCommandError(cmd, err)
 	}
 	return writeAdvancedTrustResult(cmd, inspection)
+}
+
+// admitFirstAdvancedTrust refuses to hand a standalone home to Homelab while
+// an application still runs in place under its own setup. Every later step of
+// the handover generates and applies, which that application rules out, and the
+// trust alone would already leave the home without its own commands. A home that
+// holds a trust record may always renew it.
+func admitFirstAdvancedTrust(workspace string) error {
+	managed, err := advancedtrust.Present(workspace)
+	if err != nil || managed {
+		return err
+	}
+	return (applicationlifecycle.Store{Workspace: workspace}).RequireNoAdoption()
 }
 
 func runAdvancedTrustInspect(cmd *cobra.Command, _ []string) error {

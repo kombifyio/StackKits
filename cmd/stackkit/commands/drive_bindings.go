@@ -11,9 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/hostdrive"
+	"github.com/kombifyio/stackkits/internal/storagequalify"
 	"github.com/spf13/cobra"
 )
 
@@ -24,26 +26,45 @@ func newDriveBindingsCommand(asJSON *bool) *cobra.Command {
 	var prepareApproved, resumeApproved bool
 	var component, checker string
 	prepare := &cobra.Command{
-		Use: "prepare <app> <class> <drive>", Args: cobra.ExactArgs(3),
-		Short: "Prepare a folder on a mounted drive without moving existing data",
+		Use: "prepare <app> <class> <drive|mount point>", Args: cobra.ExactArgs(3),
+		Short: "Prepare a folder on a mounted drive or NAS share without moving existing data",
 		Long: `Choose photo-originals, photo-objects, files, documents, movies, system or database.
-Movies require a read-only library. System data and databases need a built-in SSD.`,
-		Example: "  stackkit drive bindings prepare immich photo-originals 4E1A-22F7 --owner-approve",
+Movies require a read-only library. System data and databases need a built-in SSD.
+
+Name a share of a NAS by the folder it is mounted at. This server has to keep
+the SMB or NFS mount in /etc/fstab, with nofail and x-systemd.mount-timeout, and
+with a login of its own. The share is unmounted, cut off from this server and
+mounted again before it is used, so no application may use a share of that NAS
+meanwhile. A share that fails a check, and an application or kind of data
+without support for a NAS, is refused.`,
+		Example: `  stackkit drive bindings prepare immich photo-originals 4E1A-22F7 --owner-approve
+
+  # Keep the originals on a NAS
+  stackkit drive bindings prepare immich photo-originals /mnt/nas/photos --owner-approve`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !prepareApproved {
 				return errors.New("drive bindings prepare requires --owner-approve")
 			}
-			drives, err := connectedDrives(cmd.Context())
-			if err != nil {
-				return err
+			request := hostdrive.BindingRequest{App: args[0], Component: component, Class: hostdrive.DataClass(args[1])}
+			prepare := func() (hostdrive.BindingRecord, error) {
+				if filepath.IsAbs(args[2]) && !strings.HasPrefix(args[2], "/dev/") {
+					return prepareNASBinding(cmd, args[2], request)
+				}
+				drives, err := connectedDrives(cmd.Context())
+				if err != nil {
+					return hostdrive.BindingRecord{}, err
+				}
+				drive, err := hostdrive.Find(drives, args[2])
+				if err != nil {
+					return hostdrive.BindingRecord{}, err
+				}
+				if err := requirePlacement(storagequalify.PlacementRequest{
+					App: request.App, Class: storagequalify.DataClass(request.Class), Target: driveTarget(drive)}); err != nil {
+					return hostdrive.BindingRecord{}, err
+				}
+				return prepareDriveBinding(drive, request)
 			}
-			drive, err := hostdrive.Find(drives, args[2])
-			if err != nil {
-				return err
-			}
-			record, err := prepareDriveBinding(drive, hostdrive.BindingRequest{
-				App: args[0], Component: component, Class: hostdrive.DataClass(args[1]),
-			})
+			record, err := prepare()
 			if err != nil {
 				return err
 			}

@@ -69,7 +69,7 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 		if rebind {
 			return errors.New("an attached backup target is replaced by a new import, not by --rebind")
 		}
-		return attachBackupTarget(cmd, material, *copyPolicy, input.OwnerKey)
+		return attachBackupTarget(cmd, material, *copyPolicy, input.OwnerKey, !sealed.enabled)
 	}
 	if rebind {
 		if !nativeV2BackupDigestPattern.MatchString(candidateDigest) {
@@ -82,6 +82,14 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	initial, initialSource, err := inspectBackupTargetSource(cmd.Context())
 	if err != nil {
 		return err
+	}
+	result := map[string]any{"state": "custodied", "nextAction": "stackkit generate"}
+	// A rebind chooses nothing, and whoever seals a delivery tried the store.
+	if !rebind && !sealed.enabled {
+		result["store"], err = qualifyOwnerStore(cmd.Context(), material, boundStoreIs(initial.WorkspaceRoot, material))
+		if err != nil {
+			return err
+		}
 	}
 	return withLifecycleMutation(initial.WorkspaceRoot, "backup target import", func() error {
 		return withArchitectureV2OutputLock(initial.WorkspaceRoot, initial.OutputRoot, func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
@@ -168,7 +176,8 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 					return err
 				}
 			}
-			return writeCommandResult(cmd, cmd.CommandPath(), map[string]string{"state": "custodied", "backupTargetRef": authority.Binding.BackupTargetRef, "custodyAttestationRef": authority.Binding.CustodyAttestationRef, "nextAction": "stackkit generate"})
+			result["backupTargetRef"], result["custodyAttestationRef"] = authority.Binding.BackupTargetRef, authority.Binding.CustodyAttestationRef
+			return writeCommandResult(cmd, cmd.CommandPath(), result)
 		})
 	})
 }

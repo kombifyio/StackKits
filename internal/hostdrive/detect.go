@@ -147,7 +147,9 @@ var virtualDisk = regexp.MustCompile(`^(zram|nbd)\d+$|^mmcblk\d+(boot\d+|rpmb)$`
 
 type mount struct {
 	majMin, source, point, fsType string
-	readOnly                      bool
+	// super are the options of the filesystem itself, as the kernel lists them.
+	super    string
+	readOnly bool
 }
 
 // Detect lists the attached drives that are not the disk this server runs
@@ -379,7 +381,7 @@ func parseMountInfo(content string) []mount {
 			continue
 		}
 		mounts = append(mounts, mount{
-			majMin: fields[2], point: unescape.Replace(fields[4]), source: unescape.Replace(tail[1]), fsType: tail[0],
+			majMin: fields[2], point: unescape.Replace(fields[4]), source: unescape.Replace(tail[1]), fsType: tail[0], super: unescape.Replace(tail[2]),
 			readOnly: slices.Contains(strings.Split(fields[5], ","), "ro") || slices.Contains(strings.Split(tail[2], ","), "ro"),
 		})
 	}

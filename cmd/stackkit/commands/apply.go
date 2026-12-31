@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/applyledger"
@@ -177,11 +178,13 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 		return err
 	}
 	if handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Apply, applyOptions); handled {
+		followed := false
 		if err == nil && !applyDeferFollowUp && convergedLedger != nil && convergedLedger.Overall == applyledger.OverallPendingPostApply &&
 			strings.TrimSpace(lifecycleJoinOperation) == "" {
 			var ledger applyledger.Ledger
 			var report *lifecycleTiersReport
 			ledger, report, err = followConvergedApplyWithAuthority(cmd.Context(), wd, convergedAuthority, convergedLedger)
+			followed = true
 			if pendingResult != nil && ledger.SchemaVersion != "" {
 				pendingResult.Lifecycle = report
 				pendingResult.Outcomes = &ledger
@@ -189,6 +192,9 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 			} else if err == nil {
 				printApplyLedger(ledger)
 			}
+		}
+		if err == nil && !followed && strings.TrimSpace(lifecycleJoinOperation) == "" {
+			settlePhotoImport(cmd.Context(), wd, false, 20*time.Second)
 		}
 		if err == nil && finishCheckpoint != nil {
 			if err := finishCheckpoint(); err != nil {
@@ -254,6 +260,14 @@ func followConvergedApplyWithAuthority(ctx context.Context, workspace string, au
 			return errors.New("post-apply setup does not match the converged Apply ledger")
 		}
 		var outcomes []automaticOwnerSetupOutcome
+		// Before the backup, so it covers the applications as they run.
+		runApplyPostHook("own-applications", "Checking own applications", func() {
+			if err := bringBackOwnApplications(ctx, workspace, *authority); err != nil {
+				outcomes = append(outcomes, globalPostApplyFailure("own-applications", err))
+			} else {
+				outcomes = append(outcomes, globalPostApplySucceeded("own-applications"))
+			}
+		})
 		runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
 			if err := runAutomaticBackupBaselineWithAuthority(ctx, workspace, authority); err != nil {
 				outcomes = append(outcomes, globalPostApplyFailure("backup-baseline", err))
@@ -267,6 +281,8 @@ func followConvergedApplyWithAuthority(ctx context.Context, workspace string, au
 			ownerOutcomes, levels = runAutomaticOwnerSetupWithAuthority(ctx, workspace, automaticOwnerSetupOptions{}, authority)
 			outcomes = append(outcomes, ownerOutcomes...)
 		})
+		// Photos may just have been installed again over kept data.
+		settlePhotoImport(ctx, workspace, false, 20*time.Second)
 		if err := convergeConnector(ctx); err != nil {
 			outcomes = append(outcomes, globalPostApplyFailure("connector", err))
 		} else {
@@ -285,7 +301,7 @@ func followConvergedApplyWithAuthority(ctx context.Context, workspace string, au
 	return ledger, report, err
 }
 
-var postApplyGlobalHookPhases = []string{"backup-baseline", "connector", "network-watch"}
+var postApplyGlobalHookPhases = []string{"own-applications", "backup-baseline", "connector", "network-watch"}
 
 func globalPostApplySucceeded(phase string) automaticOwnerSetupOutcome {
 	return automaticOwnerSetupOutcome{

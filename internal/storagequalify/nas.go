@@ -64,8 +64,11 @@ type NASPolicy struct {
 
 // Bounds that hold when the policy names none.
 const (
-	DefaultNASMaxLatency         = 250 * time.Millisecond
-	DefaultNASMaxOutageDetection = 60 * time.Second
+	DefaultNASMaxLatency = 250 * time.Millisecond
+	// An NFSv4 client first waits for its lease to run out, 90 seconds on most
+	// servers; measured from the power loss it reported the outage after two
+	// minutes. Every later request failed within 30 seconds.
+	DefaultNASMaxOutageDetection = 3 * time.Minute
 	DefaultNASMaxMountTimeout    = 30 * time.Second
 	// MinNASLatencySamples is how many operations a latency figure has to
 	// rest on.
@@ -99,8 +102,8 @@ type NASAccessResult struct {
 type NASRemountResult struct {
 	// Remounted is that the share came back and was readable again.
 	Remounted bool
-	// BootContinuesWithoutNAS is that the boot sequence reached its end with
-	// the NAS unreachable.
+	// BootContinuesWithoutNAS is that no part of the boot needs the mount or
+	// waits for it, and that mounting it without the NAS fails in time.
 	BootContinuesWithoutNAS bool
 }
 

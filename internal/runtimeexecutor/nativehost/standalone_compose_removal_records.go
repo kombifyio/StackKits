@@ -57,6 +57,7 @@ func (r standaloneComposeRemover) persistVolumeCustody(
 	owned []standaloneComposeOwnedVolume,
 	volumes map[string]dockerVolumeInspect,
 	present []standaloneComposePresentContainer,
+	replace bool,
 ) error {
 	target := request.Applied.RuntimeTargets[0]
 	custody := standaloneComposeVolumeCustody{
@@ -106,7 +107,11 @@ func (r standaloneComposeRemover) persistVolumeCustody(
 	if err != nil {
 		return err
 	}
-	result, err := view.WriteAtomic0600NoReplace(rel, record)
+	write := view.WriteAtomic0600NoReplace
+	if replace {
+		write = view.WriteAtomic0600
+	}
+	result, err := write(rel, record)
 	if err != nil {
 		return err
 	}

@@ -378,6 +378,38 @@ func NewOwnApplicationRuntime(workspace string) (*OwnApplicationRuntime, error) 
 	return &OwnApplicationRuntime{ops: ops.(*osStandaloneComposeWorkloadOperations)}, nil
 }
 
+// OwnApplicationAbsent reports that this server runs nothing of an own
+// application: no container of its Compose project exists, neither running nor
+// stopped. Its volumes may still be there.
+func OwnApplicationAbsent(ctx context.Context, workspace, project string) (bool, error) {
+	runtime, err := NewOwnApplicationRuntime(workspace)
+	if err != nil {
+		return false, err
+	}
+	raw, err := runtime.ops.runner.Run(ctx, []string{"ps", "--all", "--filter", "label=com.docker.compose.project=" + project, "--format", "{{.ID}}", "--no-trunc"}, workspace)
+	if err != nil {
+		return false, errors.New("the containers of the own application could not be read")
+	}
+	return strings.TrimSpace(string(raw)) == "", nil
+}
+
+// MissingVolumes names those of the given data volumes this server does not
+// have.
+func (r *OwnApplicationRuntime) MissingVolumes(ctx context.Context, names []string) ([]string, error) {
+	remover := standaloneComposeRemover{ops: r.ops}
+	var missing []string
+	for _, name := range names {
+		present, err := remover.volumeNamePresent(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
+}
+
 // ownLocalImageIDFormat observes the immutable local image ID of a local build.
 const ownLocalImageIDFormat = "{{json .Id}}"
 
@@ -454,23 +486,9 @@ func (r *OwnApplicationRuntime) Apply(ctx context.Context, b ownapplication.Bund
 		return err
 	}
 
-	remover := standaloneComposeRemover{ops: r.ops}
 	owned, _ := standaloneComposeVolumeDeclarations(project.bundle)
-	for _, volume := range owned {
-		name := project.name + "_" + volume.Key
-		present, e := remover.volumeNamePresent(ctx, name)
-		if e != nil {
-			return e
-		}
-		if present {
-			observed, e := remover.inspectVolume(ctx, name)
-			if e != nil {
-				return e
-			}
-			if e = verifyAdmittedLocalVolume(project, volume.Key, observed); e != nil {
-				return e
-			}
-		}
+	if _, err = (standaloneComposeRemover{ops: r.ops}).declaredVolumesPresent(ctx, project, owned); err != nil {
+		return err
 	}
 	return r.ops.applyOwnApplication(ctx, d)
 }
@@ -570,6 +588,11 @@ func (r *OwnApplicationRuntime) Control(ctx context.Context, b ownapplication.Bu
 		// container removal and retries; each create generation has its own key.
 		request := workloadremoval.Request{WorkloadRef: b.Application.WorkloadRef(), AppliedRequestDigest: generation, DataDisposition: disposition, Applied: runtimeexecutor.ExecutionRequest{RuntimeTargets: []runtimeexecutor.RuntimeTarget{{InstanceRef: d.InstanceRef}}}}
 		volumes, err = remover.admitOwnedVolumes(ctx, request, p, owned, present)
+		if errors.Is(err, errVolumeCustodyAbsent) {
+			// No container ever held them on this server: they came with a
+			// restored home, under the exact names and labels of the project.
+			volumes, err = remover.declaredVolumesPresent(ctx, p, owned)
+		}
 		if err != nil {
 			return err
 		}
@@ -734,8 +757,9 @@ func (o *osStandaloneComposeWorkloadOperations) removeFailedOwnStart(ctx context
 }
 
 // ReconcilePendingTeardown is used only for a newly reviewed reconciliation of
-// signed pending custody. It reconstructs its exact scrubbed recipe after an
-// interrupted prepare, before the remover observes and verifies container IDs.
+// signed pending custody, and for an application this server has no container
+// of. It reconstructs its exact scrubbed recipe after an interrupted prepare or
+// a restored home, before the remover observes and verifies container IDs.
 // Normal stop/remove never repairs a mismatched on-disk recipe this way.
 func (r *OwnApplicationRuntime) ReconcilePendingTeardown(ctx context.Context, b ownapplication.Bundle) error {
 	d, err := OwnApplicationDeployment(b)

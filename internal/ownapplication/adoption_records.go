@@ -105,13 +105,17 @@ func (o *AdoptionOriginalContainer) recordCopy(sd AdoptionData) {
 }
 
 type AdoptionCheckpoint struct {
-	APIVersion            string                       `json:"apiVersion"`
-	Name                  string                       `json:"name"`
-	ContainerID           string                       `json:"containerId"`
-	ComposeProject        string                       `json:"composeProject,omitempty"`
-	OriginalContainers    []AdoptionOriginalContainer  `json:"originalContainers,omitempty"`
-	PlanDigest            string                       `json:"planDigest"`
-	OperationID           string                       `json:"operationId"`
+	APIVersion         string                      `json:"apiVersion"`
+	Name               string                      `json:"name"`
+	ContainerID        string                      `json:"containerId"`
+	ComposeProject     string                      `json:"composeProject,omitempty"`
+	OriginalContainers []AdoptionOriginalContainer `json:"originalContainers,omitempty"`
+	PlanDigest         string                      `json:"planDigest"`
+	OperationID        string                      `json:"operationId"`
+	// Generation is the generation of the application this adoption created. It
+	// stays through every later start, stop, restart and update, unlike the
+	// operation, and ends with the removal of that application.
+	Generation            string                       `json:"generation,omitempty"`
 	OriginalRunning       bool                         `json:"originalRunning"`
 	OriginalRestartPolicy string                       `json:"originalRestartPolicy"`
 	DataSource            string                       `json:"dataSource,omitempty"`

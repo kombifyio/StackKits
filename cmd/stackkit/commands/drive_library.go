@@ -95,7 +95,7 @@ func loadLibraryChoices() (map[string]libraryChoice, error) {
 			continue
 		}
 		delete(choices, app)
-		if b.VolumeID != hostdrive.VolumeServer {
+		if b.VolumeID != hostdrive.VolumeServer && !hostdrive.IsNASVolume(b.VolumeID) {
 			choices[app] = libraryChoice{DriveID: b.VolumeID, Root: b.MountPoint, BindingPath: b.Path}
 		}
 	}

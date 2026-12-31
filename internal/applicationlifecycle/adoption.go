@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -700,6 +701,25 @@ func AdoptionIntentDigest(verb, action, adoptionID string, result AdoptionResult
 	return setupDigest(raw), nil
 }
 
+// ReasonBindingPreserved is the reason code of a step an application adopted
+// in place rules out.
+const ReasonBindingPreserved = "application_binding_preserved"
+
+// BindingPreservedError names the application adopted in place that rules a
+// step out. Nothing was changed.
+type BindingPreservedError struct{ WorkloadRef string }
+
+func (e *BindingPreservedError) Error() string {
+	return ReasonBindingPreserved + ": release the adopted " + e.WorkloadRef + " lifecycle before any fresh apply, generate, setup or removal; release retains its container, accounts and data"
+}
+
+func (e *BindingPreservedError) ActionableError() actionableerror.Contract {
+	return actionableerror.New("stackkit_command_failed", ReasonBindingPreserved,
+		"The application "+e.WorkloadRef+" is adopted in place, and this step would replace it. Nothing was changed.",
+		[]string{"Release it with `stackkit application release " + e.WorkloadRef + "`, then retry. Its container, accounts and data stay."}, false)
+}
+
+// RequireNoAdoption refuses while an application is adopted in place.
 func (store Store) RequireNoAdoption() error {
 	for _, profile := range adoptionProfileRegistry {
 		_, bound, err := store.AdoptionBinding(profile.WorkloadRef)
@@ -707,7 +727,7 @@ func (store Store) RequireNoAdoption() error {
 			return err
 		}
 		if bound {
-			return fmt.Errorf("application_binding_preserved: release the adopted %s lifecycle before any fresh apply, generate, setup or removal; release retains its container, accounts and data", profile.WorkloadRef)
+			return &BindingPreservedError{WorkloadRef: profile.WorkloadRef}
 		}
 	}
 	return nil

@@ -71,24 +71,33 @@ func ConsumePhotoAlbumRequest(root string, request PhotoAlbumRequest, now time.T
 	var c albumClaims
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF ||
-		c.Issuer != HomeAgentEnvelopeIssuer || c.Audience != link.Key.Aud || c.Generation != link.Key.BindingGeneration ||
-		c.Owner != link.OwnerSubject || c.Owner != request.OwnerID || c.Tenant != link.TenantID || c.Tenant != request.TenantID ||
-		c.Server != link.ServerID || c.Server != request.ServerID || c.Revision != request.Revision || c.Instance != request.InstanceID ||
-		!homeAgentClaimRef.MatchString(c.Lease) || c.Lease == "owner-direct" || c.Lease == "member-direct" ||
-		!albumApplyHash.MatchString(c.Apply) || c.RequestID != request.RequestID || c.Digest != digest ||
-		c.Issued > now.Unix() || c.Issued < now.Unix()-30 || c.Expires <= now.Unix() || c.Expires > c.Issued+30 {
+	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF || !c.admits(link, request, digest, now) ||
+		c.Lease == "owner-direct" || c.Lease == "member-direct" {
 		return PhotoAlbumRead{}, ErrHomeAgentEnvelopeRefused
 	}
-	read := PhotoAlbumRead{Account: link.Subjects[0].Account, ApplyResultHash: c.Apply, Limit: request.Limit, ExpiresAt: time.Unix(c.Expires, 0),
-		serverID: link.ServerID, tenantID: link.TenantID, linkRef: homeAgentLinkRef(link)}
-	if read.Limit == 0 {
+	read := photoRead(link, c)
+	if read.Limit = request.Limit; read.Limit == 0 {
 		read.Limit = 25
 	}
 	if !read.Current(root, now) || !spendAlbumRead(root, c.RequestID, now) {
 		return PhotoAlbumRead{}, ErrHomeAgentEnvelopeRefused
 	}
 	return read, nil
+}
+
+// admits reports whether the signed claims name the pinned link, exactly this
+// request and the present half minute. The caller decides which lease it takes.
+func (c albumClaims) admits(link HomeAgentLink, request PhotoAlbumRequest, digest string, now time.Time) bool {
+	return c.Issuer == HomeAgentEnvelopeIssuer && c.Audience == link.Key.Aud && c.Generation == link.Key.BindingGeneration &&
+		c.Owner == link.OwnerSubject && c.Owner == request.OwnerID && c.Tenant == link.TenantID && c.Tenant == request.TenantID &&
+		c.Server == link.ServerID && c.Server == request.ServerID && c.Revision == request.Revision && c.Instance == request.InstanceID &&
+		homeAgentClaimRef.MatchString(c.Lease) && albumApplyHash.MatchString(c.Apply) && c.RequestID == request.RequestID && c.Digest == digest &&
+		c.Issued <= now.Unix() && c.Issued >= now.Unix()-30 && c.Expires > now.Unix() && c.Expires <= c.Issued+30
+}
+
+func photoRead(link HomeAgentLink, c albumClaims) PhotoAlbumRead {
+	return PhotoAlbumRead{Account: link.Subjects[0].Account, ApplyResultHash: c.Apply, ExpiresAt: time.Unix(c.Expires, 0),
+		serverID: link.ServerID, tenantID: link.TenantID, linkRef: homeAgentLinkRef(link)}
 }
 
 // Current also checks this machine's enrollment. A restored workspace can
@@ -112,27 +121,20 @@ func (r PhotoAlbumRequest) digest() (string, error) {
 	if r.Limit > 0 {
 		params["limit"] = r.Limit
 	}
-	body, err := json.Marshal(struct {
-		App       string         `json:"a"`
-		Operation string         `json:"o"`
-		Instance  string         `json:"i"`
-		Params    map[string]int `json:"p"`
-	}{"photos", "photos.albums.list", r.InstanceID, params})
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.Sum256(body)
-	return hex.EncodeToString(hash[:]), nil
+	return photosRequestDigest("photos.albums.list", r.InstanceID, params)
 }
 
 const albumReadDir = ".stackkit/custody/home-verifier/album-reads"
 
+func albumReadPath(id string) string {
+	hash := sha256.Sum256([]byte(id))
+	return albumReadDir + "/" + hex.EncodeToString(hash[:])
+}
+
 // Store only a digest of the random request ID. A new receipt with the
 // same ID cannot repeat the read, even across command restarts.
 func spendAlbumRead(root, id string, now time.Time) bool {
-	hash := sha256.Sum256([]byte(id))
-	name := albumReadDir + "/" + hex.EncodeToString(hash[:])
-	if writeHomePrivate(root, name, nil, true) != nil {
+	if writeHomePrivate(root, albumReadPath(id), nil, true) != nil {
 		return false
 	}
 	pruneAlbumReads(root, now.Add(-5*time.Minute))

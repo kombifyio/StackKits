@@ -41,8 +41,8 @@ func newConnectCommand() *cobra.Command {
 		Use:   "connect",
 		Short: "Bind this server to your kombify account (a free account is enough)",
 		Long: "Bind this server, which already runs the public package, to the kombify account that created the pairing " +
-			"in the Homelab setup. The server shows its state in kombify Cloud afterwards; changes beyond that stay with " +
-			"the paid plans. Paste the one-time pairing at the hidden terminal prompt. Automation can use --token-file or " +
+			"in the Homelab setup. The server shows its state in kombify Cloud afterwards, and a home that is already installed " +
+			"can be brought under management there on every plan; some changes kombify operates for you need a paid plan. Paste the one-time pairing at the hidden terminal prompt. Automation can use --token-file or " +
 			connectTokenEnv + ", never a token argument. The control plane origin comes from --server or " +
 			connectServerEnv + " (public default " + defaultConnectOrigin + "). For a self-hosted control plane, copy the exact --server origin from its Homelab own-server setup in kombify Cloud. A server that is already bound reports its binding and changes nothing. Run it as root on Linux.",
 		Example:       "  sudo stackkit connect --server https://homelab.kombify.io\n  sudo stackkit connect --server https://your-homelab.example --token-file /root/kombify-pairing",

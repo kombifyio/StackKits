@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/storagequalify"
 )
 
 // DataClass says what kind of data an application keeps in one place. The
@@ -264,8 +266,20 @@ type BindingRecord struct {
 	Uploads []UploadOutcome `json:"uploads,omitempty"`
 	// Fence is set while the applications that write here are stopped.
 	Fence *Fence `json:"fence,omitempty"`
+	// NAS is how the share of the binding was qualified. A binding on a share
+	// exists only after that passed.
+	NAS *NASEvidence `json:"nas,omitempty"`
 	// The binding and its migration journal have one atomic commit point.
 	Migration *Migration `json:"migration,omitempty"`
+}
+
+// NASEvidence is what was found when a share was chosen for an application.
+type NASEvidence struct {
+	Protocol    string                 `json:"protocol"`
+	Source      string                 `json:"source"`
+	Access      storagequalify.Access  `json:"access"`
+	QualifiedAt time.Time              `json:"qualifiedAt"`
+	Checks      []storagequalify.Check `json:"checks"`
 }
 
 // LoadBindings returns every kept binding by its key.
@@ -417,8 +431,14 @@ func (h BindingHost) Check(binding Binding) BindingCheck {
 			at = &mounts[index] // the last one is what a process sees
 		}
 	}
+	if at == nil && IsNASVolume(binding.VolumeID) {
+		return BindingCheck{Health: BindingLost, Reason: "the share of the NAS is not mounted"}
+	}
 	if at == nil {
 		return BindingCheck{Health: BindingLost, Reason: "the drive is not connected"}
+	}
+	if IsNASVolume(binding.VolumeID) {
+		return h.checkNAS(binding, *at)
 	}
 	device, number, err := h.Device(binding.VolumeID)
 	if err != nil {
@@ -499,6 +519,22 @@ func noteOf(binding Binding) bindingNote {
 // to be mounted and be the chosen one first, so the folder can never be made
 // on the disk of the server. A library that is only read is not touched at all.
 func (h BindingHost) PrepareBinding(workspace string, binding Binding) (BindingRecord, error) {
+	return h.prepareBinding(workspace, binding, nil)
+}
+
+// PrepareNASBinding is PrepareBinding for a share, which has to be qualified.
+func (h BindingHost) PrepareNASBinding(workspace string, binding Binding, share NASShare, q storagequalify.NASQualification) (BindingRecord, error) {
+	if !q.Qualified() || binding.VolumeID != share.VolumeID() {
+		return BindingRecord{}, errors.New("a share holds application data only after it was qualified")
+	}
+	return h.prepareBinding(workspace, binding, &NASEvidence{Protocol: string(share.Protocol), Source: share.Source, Access: q.Access,
+		QualifiedAt: time.Now().UTC().Truncate(time.Second), Checks: q.Checks})
+}
+
+func (h BindingHost) prepareBinding(workspace string, binding Binding, evidence *NASEvidence) (BindingRecord, error) {
+	if IsNASVolume(binding.VolumeID) && evidence == nil {
+		return BindingRecord{}, errors.New("a share holds application data only after it was qualified")
+	}
 	if binding.State == BindingRefused {
 		return BindingRecord{}, &BindingError{Binding: binding, Check: h.Check(binding)}
 	}
@@ -506,6 +542,7 @@ func (h BindingHost) PrepareBinding(workspace string, binding Binding) (BindingR
 		if err := h.prepareFolder(binding); err != nil {
 			return err
 		}
+		record.NAS = evidence
 		if record.BoundAt.IsZero() {
 			record.BoundAt = time.Now().UTC().Truncate(time.Second)
 		}
@@ -578,6 +615,17 @@ func (h BindingHost) RequireMountedPath(workspace, folder string) error {
 		}
 		if err := checkMigrationAccess(bindings, "", folder); err != nil {
 			return err
+		}
+	}
+	for _, record := range bindings {
+		if IsNASVolume(record.VolumeID) && (folder == record.MountPoint || strings.HasPrefix(folder, record.MountPoint+"/")) {
+			// A share is mounted where the owner chose; only its binding knows.
+			if record.Fence != nil {
+				return &BindingError{Binding: record.Binding, Check: BindingCheck{Health: record.Fence.Health, Reason: record.Fence.Reason}}
+			}
+			if check := h.Check(record.Binding); check.Health != BindingHealthy {
+				return &BindingError{Binding: record.Binding, Check: check}
+			}
 		}
 	}
 	rest, below := strings.CutPrefix(folder, mediaMountRoot+"/")
@@ -663,7 +711,11 @@ func FenceBinding(ctx context.Context, workspace string, binding Binding, check 
 	var writers []FencedWriter
 	var findErr error
 	if !binding.ReadOnly && binding.Path != "" && control != nil {
-		writers, findErr = control.Writers(ctx, binding.Path)
+		// Docker does not answer about a container it is starting on a share that
+		// is gone. The fence is written all the same; the next guard asks again.
+		find, cancel := context.WithTimeout(ctx, time.Minute)
+		writers, findErr = control.Writers(find, binding.Path)
+		cancel()
 	}
 	record, err := updateBinding(workspace, binding, func(record *BindingRecord) error {
 		if expected != nil && (record.Fence == nil || !record.Fence.At.Equal(expected.At) || record.Fence.Revision != expected.Revision) {

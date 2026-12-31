@@ -59,6 +59,9 @@ type standaloneComposeDockerCLI interface {
 type standaloneComposeRemover struct {
 	ops    *osStandaloneComposeWorkloadOperations
 	docker standaloneComposeDockerCLI
+	// beforeStop runs once the removal is admitted and before anything stops. Its
+	// error stops the removal with nothing changed.
+	beforeStop func(context.Context, SelectedPaaSWorkloadDeployment) error
 }
 
 // RemoveStandaloneComposeWorkload removes one applied standalone Compose
@@ -69,6 +72,20 @@ func RemoveStandaloneComposeWorkload(
 	workspace string,
 	request workloadremoval.Request,
 ) (workloadremoval.Result, error) {
+	return RemoveStandaloneComposeWorkloadAfter(ctx, workspace, request, nil)
+}
+
+// RemoveStandaloneComposeWorkloadAfter gives the still running application to
+// beforeStop once every check admitted the removal. A refused removal never
+// calls it. Its error leaves the application running. After it the removal
+// counts as begun, whatever stops it then. It also runs when the containers are
+// already gone.
+func RemoveStandaloneComposeWorkloadAfter(
+	ctx context.Context,
+	workspace string,
+	request workloadremoval.Request,
+	beforeStop func(context.Context, SelectedPaaSWorkloadDeployment) error,
+) (workloadremoval.Result, error) {
 	operations, err := NewOSStandaloneComposeWorkloadOperations(workspace)
 	if err != nil {
 		return workloadremoval.Result{}, err
@@ -77,7 +94,7 @@ func RemoveStandaloneComposeWorkload(
 	if !ok {
 		return workloadremoval.Result{}, errors.New("standalone Compose operations have an unexpected implementation")
 	}
-	return (standaloneComposeRemover{ops: ops}).remove(ctx, request)
+	return (standaloneComposeRemover{ops: ops, beforeStop: beforeStop}).remove(ctx, request)
 }
 
 func (r standaloneComposeRemover) dockerCLI() standaloneComposeDockerCLI {
@@ -163,6 +180,15 @@ func (r standaloneComposeRemover) remove(
 	}
 	if err := r.requireFresh(ctx, request); err != nil {
 		return workloadremoval.Result{}, err
+	}
+	if r.beforeStop != nil {
+		if err := r.beforeStop(ctx, deployment); err != nil {
+			return workloadremoval.Result{}, err
+		}
+		progressed = true
+		if err := r.requireFresh(ctx, request); err != nil {
+			return workloadremoval.Result{}, err
+		}
 	}
 	if len(present) != 0 {
 		progressed = true

@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
 	"github.com/kombifyio/stackkits/internal/docker"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -344,6 +345,11 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 		return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("list local Compose projects: %w", err))
 	}
 	projects := docker.StackKitsComposeProjectsToRemove(discovered)
+	if err := endPhotoImportsBeforeRemoval(wd, deleteVolumes); err != nil {
+		return actionableerror.WithDiagnostic("remove_incomplete", err)
+	}
+	// Photos can only forget the import's key while it still runs.
+	settlePhotoImport(ctx, wd, true, 20*time.Second)
 	var failed []string
 	for _, project := range projects {
 		printInfo("Removing Compose project %s", project)
@@ -354,12 +360,22 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 		}
 		printSuccess("  Removed %s", project)
 	}
+	if !deleteVolumes {
+		// This removal does not hold the lifecycle: an import begun meanwhile is
+		// over as well.
+		if err := identity.EndPhotoImports(wd); err != nil {
+			failed = append(failed, "photo import: "+err.Error())
+		}
+	}
 	if err := dockerFallbackCleanup(ctx, deleteVolumes, purge); err != nil {
 		failed = append(failed, err.Error())
 	}
 	failed = append(failed, removeHostCoreSystemdUnits(ctx, wd, true, true)...)
 	if len(failed) > 0 {
 		return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("remove incomplete: %s", strings.Join(failed, "; ")))
+	}
+	if deleteVolumes {
+		forgetPhotoImport(ctx, wd)
 	}
 	if deleteVolumes && !purge {
 		store := applicationlifecycle.Store{Workspace: wd}

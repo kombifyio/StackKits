@@ -283,6 +283,15 @@ func (r *OwnApplicationRuntime) AdmitImageBeside(ctx context.Context, b ownappli
 	return b, nil
 }
 
+// RestoreImages brings back the exact images a signed record names, for a
+// server that lost them. An image that is still here stays as it is.
+func (r *OwnApplicationRuntime) RestoreImages(ctx context.Context, b ownapplication.Bundle) (ownapplication.Bundle, error) {
+	if !b.Application.IsProject() && ownLocalImageID(b.ImageID) && r.ownImagePresent(ctx, b.ImageID) {
+		return b, nil
+	}
+	return r.AdmitImage(ctx, b)
+}
+
 // ownImagePresent reports whether the local engine still holds the image with
 // this exact content-addressed ID.
 func (r *OwnApplicationRuntime) ownImagePresent(ctx context.Context, id string) bool {

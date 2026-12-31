@@ -70,7 +70,7 @@ type offsitePhotoOutcome struct {
 	Reason    string    `json:"reason,omitempty"`
 }
 
-func attachBackupTarget(cmd *cobra.Command, material backupcustody.S3TargetMaterial, policy backupcustody.CopyPolicy, ownerKey bool) error {
+func attachBackupTarget(cmd *cobra.Command, material backupcustody.S3TargetMaterial, policy backupcustody.CopyPolicy, ownerKey, ownerChose bool) error {
 	// Home and the Cloud member of a Modern Homelab each attach their own
 	// store. Home signs with its Owner key; the member signs with its own.
 	ctx := admitModernHomeBackup(commandContext(cmd))
@@ -80,6 +80,14 @@ func attachBackupTarget(cmd *cobra.Command, material backupcustody.S3TargetMater
 	}
 	if hash, err := boundOffsiteTarget(current); err != nil || hash != "" {
 		return errors.Join(errors.New("the StackSpec of this server names its own off-site target; import that one without copyPolicy"), err)
+	}
+	var tried *storeQualification
+	if ownerChose { // whoever seals a delivery tried the store
+		store, err := qualifyOwnerStore(ctx, material, attachedStoreIs(current.WorkspaceRoot, material))
+		if err != nil {
+			return err
+		}
+		tried = &store
 	}
 	return withLifecycleMutation(current.WorkspaceRoot, "backup target import", func() error {
 		if ownerKey {
@@ -94,7 +102,12 @@ func attachBackupTarget(cmd *cobra.Command, material backupcustody.S3TargetMater
 		if err != nil {
 			return err
 		}
-		return writeAttachedTargetSummary(cmd, attached)
+		summary := attachedTargetSummary(attached)
+		if tried != nil {
+			summary["store"] = tried
+			summary["places"] = backupPlaces(ctx, current.WorkspaceRoot, localRepositoryFolder(current.Policy))
+		}
+		return writeCommandResult(cmd, cmd.CommandPath(), summary)
 	})
 }
 
@@ -114,10 +127,14 @@ func requireConfirmedRecovery(workspace string) error {
 }
 
 func writeAttachedTargetSummary(cmd *cobra.Command, attached backupcustody.AttachedS3Target) error {
-	return writeCommandResult(cmd, cmd.CommandPath(), map[string]any{
+	return writeCommandResult(cmd, cmd.CommandPath(), attachedTargetSummary(attached))
+}
+
+func attachedTargetSummary(attached backupcustody.AttachedS3Target) map[string]any {
+	return map[string]any{
 		"state": "custodied", "backupTargetRef": attached.BackupTargetRef, "custodyAttestationRef": attached.CustodyAttestationRef,
 		"copyPolicy": attached.Policy, "ownerKey": attached.OwnerKey, "nextAction": "stackkit backup run",
-	})
+	}
 }
 
 func newBackupTargetCopyCommand() *cobra.Command {

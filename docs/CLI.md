@@ -1473,7 +1473,8 @@ Uses a drive connected to this server, as root on the server itself.
 
 - `stackkit drive list [--json]` shows every drive that is not the disk of this server and whether it can be used. With `--json`, `libraryInstall` names the applications that can start their library on a chosen drive and the ones that are installed already and stay where they are.
 - `stackkit drive use <drive> --owner-approve` keeps a second, encrypted copy of the backup and the photos on it, updated after every backup run. `--erase` first formats a drive on which nothing was found; a drive with anything on it is never formatted. `--for media` mounts it for media applications instead, now and after every restart; Docker waits for it. A media drive that is plugged in again, also after a start without it, is mounted without a command and the applications that read it restart; `drive list` says when it is attached but not open.
-- `stackkit drive sync` updates the copy now and `stackkit drive status [--json]` shows its state.
+- `stackkit drive sync` updates the copy now and `stackkit drive status [--json]` shows its state. It also counts the independent places: the live data, the local backup, the drive and the off-site store, each place counted only if it is not lost together with another. An array of disks is one place. A drive or store whose disk cannot be told adds none and is named with the reason. `drive use` refuses a backup drive on the same disk as the data.
+- `stackkit drive bindings prepare <app> <class> <drive|mount point> --owner-approve` gives one application a folder for one kind of data on a mounted drive or on a share of a NAS, and moves nothing. See [Application data on a NAS](#application-data-on-a-nas).
 - `stackkit drive stop [drive] --owner-approve` ends the use; everything on the drive stays. A media drive is released only after no application reads it any more.
 - `stackkit drive restore <drive> --preview` shows with the recovery key (`--key-file` or standard input) which home the drive brings back: date, applications, sizes, what is missing and what the Wallet has to deliver again. It changes nothing.
 - `stackkit drive restore <drive> --owner-approve` builds that home again in an empty workspace on a new server, with the rules of `backup target restore`; `--copy` picks an older copy, `--nothing-removed-since` keeps devices and people.
@@ -1498,6 +1499,35 @@ accepted writes across retries. After the drive returns, `drive bindings resume
 <key> --check <absolute-checker> --owner-approve` verifies the bytes before
 restarting writers. A mismatch keeps the fence in place until the original
 bytes are restored. Read the resulting `uploads` in `drive bindings list --json`.
+
+#### Application data on a NAS
+
+These pairs are supported. Every other one is refused, and system data and
+databases always stay on an SSD in the server.
+
+| Application | Data | SMB | NFS |
+|---|---|---|---|
+| Immich | `photo-originals` | yes | yes |
+| Nextcloud | `files` | yes | yes |
+| Paperless-ngx | `documents` | yes | yes |
+| Jellyfin, Emby | `movies`, on a share mounted with `ro` | yes | yes |
+
+Before a share is used, this server checks the entry in `/etc/fstab`, the login,
+reading and writing, the speed, a remount and an outage. The outage is real for
+this server only: it stops listening to the NAS for up to three minutes, so stop
+every application that uses a share of that NAS first. A share that fails
+one check is refused with the reason, and nothing is prepared.
+
+- Keep the mount in `/etc/fstab` with `nofail` and `x-systemd.mount-timeout=20s`, so that a restart does not wait for the NAS.
+- For NFS add `soft,timeo=100,retrans=2` and give the export to the address of this server only; an export for a whole network is refused. The NAS has to answer `showmount -e`.
+- For SMB add `soft,echo_interval=10` and a `credentials=` file that only root can read.
+- A NAS that is switched off is noticed after about half a minute over SMB and two minutes over NFS 4. Until then an application waits.
+- The empty folder below the share is locked, so nothing lands on the disk of the server while the NAS is away.
+
+Immich starts its library in the prepared folder when it is installed for the
+first time. A library that exists stays where it is, and the folders of the
+other applications are prepared only. The checks write as root. Whether the user
+of the application may write is seen when it starts.
 
 ### `stackkit backup`
 
@@ -1639,7 +1669,7 @@ Common commands:
 - `stackkit backup status [--json]` checks the exact local repository and reports the age of owner-signed snapshot and staged-restore receipts for its current source policy. It also lists the recorded recovery points, newest first, with their snapshot-anchor IDs, dates and current/historical plan observation. A backup run asks the repository for each older backup it no longer lists and remembers those that are certainly gone; they are left out and their signed records stay. Only an answer without any entry counts as gone, and a backup that a later listing shows again is no longer remembered as gone. Every other point the repository does not show stays in the list as `not checked`, a protected one always. JSON and `stackkit_backup_status` expose the points as `data.history.recoveryPoints`, with `unchecked: true` where it applies. Choose an earlier ID with `stackkit backup restore <snapshot-anchor-id> --owner-approve`; the existing restore verifies its content before staging. Missing or unauthenticated history remains unverified; a future receipt timestamp reports clock skew. A listed point or receipt age does not prove retained content, application recovery, or an RPO/RTO objective.
   Every backup and drive command except `restore activate`, `restore recover` and the application transfers falls back to the last signed Apply when the current StackSpec or generation does not verify. While a privileged route still waits for the owner's decision, a later Apply did not finish (`backup_apply_unfinished`), or the backup leaves out an own application whose last change did not finish (`backup_own_application_unsettled`), the JSON of `backup status` adds `data.appliedPlanHash` and `data.warning`, that of `backup run` adds `data.warning`; reading or backing up approves no route.
 - `stackkit backup run [--operation-id ID] [--json]` quiesces the governed Core and selected application writers, then creates a crash-consistent snapshot. CUE retention is applied to ordinary snapshots; protected upgrade and restore-safety anchors are retained. Reusing an operation ID returns its recorded snapshot receipt, without claiming expired bytes remain available. A change that was interrupted and that nobody runs any more is settled first, also by the nightly run, and the live data stay and are in the snapshot. An Advanced change set, repair or rollback, and an upgrade that stopped before its Apply, are taken back: services and settings return to the checkpoint. An upgrade whose Apply had begun is finished with its exact signed target, as with `stackkit upgrade --recover <operation> --forward`; when that release does not pass its checks, the homelab stays as it is until the Owner decides, and no data go back. Either way can stop applications, so a backup tries it once per change and only within seven days of its last step; every later run refuses and names `stackkit upgrade --recover <operation>`. A refusal before the try, for example while Docker does not answer or a service is kept stopped, does not use it up. An upgrade whose return to the earlier data had begun is not touched and still refuses the snapshot. `data.changeReturn` of the run and of `backup schedule status --json` names the operation, `startedAt`, then `takenBackAt` or, for a finished upgrade, `finishedAt` and `finishedRelease` (none of them when it did not work; the status shows that only until the change is settled) and `keptInputs`, the folder with the StackSpec and Inventory the return replaced. The timer's service may run for nine hours in all, so that this is not cut off; the backup itself still ends after 14 minutes.
-- `stackkit backup target import --owner-approve --candidate-digest sha256:<digest>` reads the S3 target JSON on stdin (endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, passphrase) into encrypted local custody and issues the node's own backup-target binding. The order is `init`, `trust`, `generate`, `import`, `generate`, `plan`, `apply`.
+- `stackkit backup target import --owner-approve --candidate-digest sha256:<digest>` reads the S3 target JSON on stdin (endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, passphrase) into encrypted local custody and issues the node's own backup-target binding. The store is tried first: it needs TLS and a `prefix` of its own, and one small object is written, read back and deleted there. A store that fails is not imported, and `data.store` lists the checks. A store this server copies to already keeps the whole bucket. A sealed delivery and `--rebind` are not tried here. The order is `init`, `trust`, `generate`, `import`, `generate`, `plan`, `apply`.
 - `stackkit backup target recipient --challenge <value> --owner-approve` creates this node's separate encryption recipient key once and prints a statement, signed by the local Owner key, that binds the public key to this Site and node and echoes the challenge. The private key never leaves local custody. A delivering authority such as Homelab seals the target JSON to that key (`pkg/hostdelivery`, HPKE with the exact tenant, server, binding generation, operation, recipient and expiry bound in), so only ciphertext and an opaque reference cross the control plane.
 - `stackkit backup target import --sealed --tenant-ref <tenant> --owner-approve --candidate-digest sha256:<digest>` reads that sealed envelope on stdin instead. The node opens it, records the delivery as consumed before using it, and imports it exactly like plain JSON. With `--rebind` it renews an expired node-issued binding over identical custody from a delivery sealed for the `backup-target-rebind` operation. A delivery for another node, tenant, generation or operation, an expired one, and a replay are all denied.
 - With a `copyPolicy` in the target JSON (`{"retention":{"keepDaily":7,"keepWeekly":4,"keepMonthly":0,"keepYearly":0},"photos":false}`) `backup target import` attaches the store to the running server instead of binding it to the Plan. It needs no StackSpec capability, no `generate` and no `apply`, and works on Basement Kit and Cloud Kit. A later import replaces the store or its policy. An empty `passphrase` encrypts the copies with the server's own key; from then on the server refuses a passphrase of a provider. With `"ownerKey": true` and an empty `passphrase` the server makes a new key for this one store and keeps it, sealed to the owner's recovery key, next to the copies; this needs a confirmed recovery key and a store without copies, and afterwards a provider's passphrase is accepted for another store only. A store this server's key does not open is refused with `backup_offsite_store_other_key` and left unchanged; attach a new, empty one then. Every copy also holds the settings and keys of the server, encrypted with the same key, so whoever holds that key can open them.
@@ -1850,8 +1880,9 @@ The command fetches `/install.sh` over HTTPS (loopback HTTP is allowed, redirect
 are refused), installs and enrolls kombify Guard, and reports the binding.
 Only the origin, pairing and service switch reach the installer; other caller
 `KOMBI_*` and `HOMELAB_*` variables are removed. An already bound server reports
-its binding and changes nothing. A free account can connect and show state;
-operated changes need the appropriate paid plan.
+its binding and changes nothing. A free account can connect, show state and
+bring a home that is already installed under management; some of the changes
+kombify operates for you need a paid plan.
 
 
 ### `stackkit vpn`

@@ -266,6 +266,7 @@ type convergedGlobalHook struct {
 
 func retryConvergedGlobalHooks(ctx context.Context, workspace string, authority nativeV2AppliedAuthority, ledger applyledger.Ledger, record applicationlifecycle.BootstrapRecord) []automaticOwnerSetupOutcome {
 	return retryConvergedGlobalHooksWithRunners(ledger, record, []convergedGlobalHook{
+		{phase: "own-applications", run: func() error { return bringBackOwnApplications(ctx, workspace, authority) }},
 		{phase: "backup-baseline", run: func() error { return runAutomaticBackupBaselineWithAuthority(ctx, workspace, &authority) }},
 		{phase: "connector", run: func() error { return convergeConnector(ctx) }},
 		{phase: "network-watch", run: func() error { return runAutomaticNetworkWatch(ctx, workspace) }},

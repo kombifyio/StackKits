@@ -30,6 +30,8 @@ type execution struct {
 	exists         bool
 	bundle         contract.Bundle
 	routingChanged bool
+	// absent marks a change of an application this server has no container of.
+	absent bool
 
 	admittedIdentity    *ImageAdmission
 	identityTrustDigest string
@@ -223,12 +225,13 @@ func (x *execution) admitPlacement() error {
 // Start and restart run the exact signed bundle again: its admitted local
 // image, network grant and, for a firewalled application, freshly observed
 // host rules through the firewall watcher. They never change intent beyond
-// the power state and never settle an uncertain operation.
+// the power state and never settle an uncertain change; only a start or restart
+// that did not finish is made again.
 func (x *execution) admitPowerChange() error {
 	if x.req.Action != "start" && x.req.Action != "restart" {
 		return nil
 	}
-	if x.current.Operation.Status != "succeeded" || x.current.TransitionFrom != nil {
+	if (x.current.Operation.Status != "succeeded" || x.current.TransitionFrom != nil) && !interruptedStart(x.current) {
 		return errors.New("an own application operation is pending; inspect status and reconcile it with a reviewed update, rollback, stop or remove")
 	}
 	if x.req.Action == "start" && x.current.State != "stopped" {

@@ -67,9 +67,15 @@ func (r standaloneComposeRemover) admitOwnedVolumes(
 		return nil, err
 	}
 	if err == nil {
+		replaced := false
 		for _, container := range present {
 			if container.Service == project.bundle.EntryComponent && container.ID != existing.EntryContainerID {
-				return nil, errors.New("entry container differs from the original removal custody")
+				if replaced, err = r.ownContainerReplaced(ctx, project, existing.EntryContainerID); err != nil {
+					return nil, err
+				}
+				if !replaced {
+					return nil, errors.New("entry container differs from the original removal custody")
+				}
 			}
 		}
 		if err := volumeCustodyMatchesDeclared(existing, owned); err != nil {
@@ -87,6 +93,14 @@ func (r standaloneComposeRemover) admitOwnedVolumes(
 			if err := mountedMatchesCustody(mounted, existing); err != nil {
 				return nil, err
 			}
+			if replaced {
+				if err := mountedMatchesDeclared(mounted, owned); err != nil {
+					return nil, err
+				}
+				if err := r.persistVolumeCustody(request, project, owned, mounted, present, true); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return live, nil
 	}
@@ -100,10 +114,46 @@ func (r standaloneComposeRemover) admitOwnedVolumes(
 	if err := mountedMatchesDeclared(mounted, owned); err != nil {
 		return nil, err
 	}
-	if err := r.persistVolumeCustody(request, project, owned, mounted, present); err != nil {
+	if err := r.persistVolumeCustody(request, project, owned, mounted, present, false); err != nil {
 		return nil, err
 	}
 	return mounted, nil
+}
+
+// declaredVolumesPresent observes those declared volumes of the project this
+// server has, and refuses one that is not the project's own.
+func (r standaloneComposeRemover) declaredVolumesPresent(ctx context.Context, project standaloneComposeProject, owned []standaloneComposeOwnedVolume) (map[string]dockerVolumeInspect, error) {
+	found := map[string]dockerVolumeInspect{}
+	for _, volume := range owned {
+		name := project.name + "_" + volume.Key
+		present, err := r.volumeNamePresent(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if !present {
+			continue
+		}
+		observed, err := r.inspectVolume(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if err = verifyAdmittedLocalVolume(project, volume.Key, observed); err != nil {
+			return nil, err
+		}
+		found[volume.Key] = observed
+	}
+	return found, nil
+}
+
+// ownContainerReplaced reports that the container a custody record names is
+// gone because its own application runs in a later one. An update that changes
+// the network removes the container and starts another over the same volumes,
+// within one generation of the application, so the record follows it.
+func (r standaloneComposeRemover) ownContainerReplaced(ctx context.Context, project standaloneComposeProject, recorded string) (bool, error) {
+	if !project.bundle.OwnApplication {
+		return false, nil
+	}
+	return r.containerIDAbsent(ctx, recorded)
 }
 
 func (r standaloneComposeRemover) volumesFromContainerMounts(

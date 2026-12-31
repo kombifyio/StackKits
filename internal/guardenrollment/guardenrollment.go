@@ -39,6 +39,25 @@ func ReadConnector() (Enrollment, error) {
 	return readSplitOrEnrollment()
 }
 
+// ErrOtherRecord means the Guard verified another record than the one here.
+var ErrOtherRecord = errors.New("guardenrollment: this server's record is not the one the Homelab Guard verified")
+
+// ReadConnectorRecord is ReadConnector for a run of the split executor: the
+// record read here has to be exactly the one it verified, named by its digest.
+func ReadConnectorRecord(digest string) (Enrollment, error) {
+	switch os.Getenv("HOMELAB_GUARD_EXECUTOR") {
+	case "":
+		if digest != "" {
+			return Enrollment{}, ErrOtherRecord
+		}
+		return Read()
+	case "1":
+		return readExecutorRecord(digest)
+	default:
+		return Enrollment{}, ErrAbsent
+	}
+}
+
 // ReadAgentLink selects the node's local authority for AGENT_LINK_INSTALL,
 // never a path or identity from the request. Under the split executor
 // (HOMELAB_GUARD_EXECUTOR=1), it reads only the root-owned pinned identity and

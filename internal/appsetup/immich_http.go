@@ -61,7 +61,13 @@ func sendImmichRequest(client *http.Client, req *http.Request, path string, out 
 		return readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &ImmichHTTPError{Status: resp.StatusCode, Method: method, Path: path}
+		// Immich's error filter sends its request number and a message. An answer
+		// without them may come from anything in between.
+		var stated struct {
+			Message string `json:"message"`
+		}
+		own := resp.Header.Get("X-Correlation-ID") != "" && json.Unmarshal(data, &stated) == nil && stated.Message != ""
+		return &ImmichHTTPError{Status: resp.StatusCode, Method: method, Path: path, own: own}
 	}
 	if out == nil || len(bytes.TrimSpace(data)) == 0 {
 		return nil
@@ -77,6 +83,18 @@ func sendImmichRequest(client *http.Client, req *http.Request, path string, out 
 type ImmichHTTPError struct {
 	Status       int
 	Method, Path string
+	// own is set for an answer in the form of Immich itself.
+	own bool
+}
+
+// refusedBefore reports that Immich itself refused the request before it did
+// anything.
+func (err *ImmichHTTPError) refusedBefore() bool {
+	switch err.Status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return err.own
+	}
+	return false
 }
 
 func (err *ImmichHTTPError) Error() string {

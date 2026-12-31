@@ -183,7 +183,12 @@ func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionD
 		result.Data.Digest = after
 	}
 
+	custody, err := Load(workspace)
+	if err != nil {
+		return fail(errors.New("read own-application custody: " + err.Error()))
+	}
 	checkpoint.Phase = "creating-application"
+	checkpoint.Generation = createdGeneration(custody.Applications[app.Name].Generation, req.OperationID)
 	if err := saveCheckpoint(workspace, checkpoint); err != nil {
 		return fail(err)
 	}
