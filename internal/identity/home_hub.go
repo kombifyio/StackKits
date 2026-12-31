@@ -15,6 +15,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/clientsetup"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 )
 
@@ -54,6 +55,7 @@ type homeHubConfig struct {
 	RedirectURI    string `json:"redirectUri"`
 	HubOrigin      string `json:"hubOrigin"`
 	HomeEnrollment string `json:"homeEnrollmentUrl,omitempty"`
+	HomeDNS        string `json:"homeDns,omitempty"`
 	// HomePresence is what a browser opens at home, with its device ID, to
 	// finish an enrollment that waits. It is absent on a home without a LAN.
 	HomePresence     string `json:"homePresenceUrl,omitempty"`
@@ -255,6 +257,7 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 	}
 	if bootstrap, bootstrapErr := LoadHomeEnrollmentBootstrap(root); bootstrapErr == nil {
 		config.HomeEnrollment = bootstrap.HubEnrollmentURL
+		config.HomeDNS = localevidence.ForwardingLANDNSAddress(root)
 	}
 	config.HomePresence = homePresenceURL(root)
 	if policy, policyErr := LoadHomeEnrollmentPolicy(root); policyErr == nil {

@@ -287,7 +287,9 @@ services:
       - traefik.http.services.tinyauth.loadbalancer.server.port=3000
       # TinyAuth runs on the LAN listener only, after the Access Gate; its
       # parent-domain cookie is never a remote credential.
-      - traefik.http.middlewares.stackkit-forward-auth.forwardauth.address=http://tinyauth:3000/api/auth/traefik
+      # The gate admits its own device session here and asks TinyAuth for
+      # everybody else, so a connected device needs no Pocket ID.
+      - traefik.http.middlewares.stackkit-forward-auth.forwardauth.address=http://stackkit-server:8083/v1/gate/home/tinyauth
       - traefik.http.middlewares.stackkit-forward-auth.forwardauth.trustForwardHeader=false
       - traefik.http.middlewares.stackkit-forward-auth.forwardauth.authResponseHeaders=remote-user,remote-sub,remote-name,remote-email,remote-groups
     networks: [basement-core]

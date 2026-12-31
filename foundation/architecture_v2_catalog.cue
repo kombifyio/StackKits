@@ -7458,7 +7458,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:a3104c4dba53afa884b93e2faad047963dbd821d8f37ecef2aa3d5ecd0c6452c"
+				contractHash:    "sha256:7f2a17f9ea0d929186f7439972b12ffb26b4b0aee9688855ced09ab5aaeebcee"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7471,7 +7471,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:341ce47847786990b31a9ccbb553cf365864aefe6788a6dda1f8dd10d468bf0d"
+				contractHash:    "sha256:335e92622db08601d74ea826258b42670832cc49289aeb684228aa3d6808eb5d"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7484,7 +7484,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:f9eaf03d43e77584a649fb37218f07b45948b19e2eada73ccbf75423397388a1"
+				contractHash:    "sha256:9f2e4d6c68b5ac442aa008c3964bc8e1e4eb2ccc00df4cbde2f5a539ce01d887"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs

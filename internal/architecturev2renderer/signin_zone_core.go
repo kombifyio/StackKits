@@ -185,7 +185,7 @@ func tinyAuthZoneService(zone TinyAuthZone, image string) (string, error) {
       - traefik.http.routers.` + name + `.tls.certresolver=` + basementCoreRouteCertResolver + `
       - traefik.http.routers.` + name + `.service=` + name + `
       - traefik.http.services.` + name + `.loadbalancer.server.port=3000
-      - traefik.http.middlewares.` + middleware + `.forwardauth.address=http://` + name + `:3000/api/auth/traefik
+      - traefik.http.middlewares.` + middleware + `.forwardauth.address=http://stackkit-server:8083/v1/gate/home/` + name + `
       - traefik.http.middlewares.` + middleware + `.forwardauth.trustForwardHeader=false
       - traefik.http.middlewares.` + middleware + `.forwardauth.authResponseHeaders=remote-user,remote-sub,remote-name,remote-email,remote-groups
     networks: [basement-core]

@@ -365,6 +365,8 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	if !remote && route.SignInExcepted(path) && !refusedForwardingHeader(request.Header) {
 		return Decision{Allow: true, Status: http.StatusOK, Reason: ReasonSignInExcepted, Headers: headers}
 	}
+	marker, _ := singleCookie(request.Header, DeviceLaunchCookie)
+	launches := marker == "1" && route.IngressAuth == IngressForwardAuth
 	switch authentication {
 	case AuthenticationNone:
 		if privilege != PrivilegeUser {
@@ -388,11 +390,18 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	case AuthenticationAgent:
 		return g.agent(ctx, route, path, method, target, remote, request.Header, headers)
 	case AuthenticationHuman:
-		if !remote && !route.LANGateSession {
-			// On the LAN listener TinyAuth, the next forward-auth in the
-			// chain, checks the session and the route's groups. A native
-			// endpoint authenticates itself. A host no TinyAuth zone covers
-			// (LANGateSession) takes the gate's own session below instead.
+		if !remote && !route.LANGateSession && !launches {
+			// On the LAN listener the next forward-auth in the chain checks the
+			// session and the route's groups: the gate's own device session
+			// (PathHomeSignIn), else TinyAuth's. A native endpoint
+			// authenticates itself. A host no TinyAuth zone covers
+			// (LANGateSession) and a connected device's app
+			// (DeviceLaunchCookie) take the gate's own session below instead.
+			if request.HTTP != nil {
+				if admitted, ok := g.homeSession(ctx, route, host, path, method, request, headers); ok {
+					return admitted
+				}
+			}
 			if route.IngressAuth == IngressForwardAuth || route.IngressAuth == IngressNative {
 				return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 			}
@@ -448,15 +457,16 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header and skips TinyAuth even if DPoP authenticated the request, so
 		// group membership must be enforced fail-closed here whenever that
 		// header is present.
-		// A LANGateSession host has no TinyAuth next in the chain, so the gate
-		// enforces the groups itself.
+		// A LANGateSession host has no TinyAuth next in the chain, and a
+		// connected device's app cannot use its answer, so the gate enforces the
+		// groups itself.
 		// The vault's own administration is narrower than the route TinyAuth
 		// checks, so the gate checks its groups as well.
 		vaultAdministration := route.Privilege == PrivilegeVault && accessgatetable.IsVaultAdminPath(path)
 		if vaultAdministration {
 			route.Groups = accessgatetable.AdministratorGroups()
 		}
-		decision := g.admit(route, path, principal, headers, !hasAppOIDCHeader && !vaultAdministration && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
+		decision := g.admit(route, path, principal, headers, !hasAppOIDCHeader && !vaultAdministration && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession && !launches)
 		if decision.Allow && route.ApplicationSignIn != "" && g.appSignIns != nil {
 			// The person proved who they are; the application's own password is
 			// the gate's to present and replaces whatever the page sent.

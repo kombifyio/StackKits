@@ -55,10 +55,13 @@ const (
 // resolves to the node site address. It is empty without an identity runtime
 // address.
 type HomeEnrollmentBootstrap struct {
-	EnrollmentURL    string `json:"enrollmentUrl"`
-	HubEnrollmentURL string `json:"hubEnrollmentUrl,omitempty"`
-	TLSServerName    string `json:"tlsServerName"`
-	CARootSHA256     string `json:"caRootSha256"`
+	EnrollmentURL string `json:"enrollmentUrl"`
+	// ApplicationAddress is the LAN dial address for HTTPS on port 443.
+	// Keep the service hostname for SNI, certificate checks and HTTP.
+	ApplicationAddress string `json:"applicationAddress,omitempty"`
+	HubEnrollmentURL   string `json:"hubEnrollmentUrl,omitempty"`
+	TLSServerName      string `json:"tlsServerName"`
+	CARootSHA256       string `json:"caRootSha256"`
 	// CARootPEM is the step-ca root certificate itself (public): a native client
 	// pins it for EnrollmentURL, whose host the listener certificate names.
 	CARootPEM string `json:"caRootPem"`
@@ -93,7 +96,7 @@ func LoadHomeEnrollmentBootstrap(root string) (HomeEnrollmentBootstrap, error) {
 // unexpired at now and still names the current values.
 func loadHomeEnrollmentBootstrapAt(root string, now time.Time) (HomeEnrollmentBootstrap, error) {
 	authority, err := homeAuthority(root)
-	if err != nil || !ObservedLANAddress(authority.LANSiteAddress) {
+	if err != nil || net.ParseIP(authority.LANSiteAddress) == nil || !ObservedLANAddress(authority.LANSiteAddress) {
 		return HomeEnrollmentBootstrap{}, errors.New("identity: no LAN site address is bound for device enrollment")
 	}
 	address := authority.LANSiteAddress
@@ -102,8 +105,9 @@ func loadHomeEnrollmentBootstrapAt(root string, now time.Time) (HomeEnrollmentBo
 		return HomeEnrollmentBootstrap{}, err
 	}
 	bootstrap := HomeEnrollmentBootstrap{
-		EnrollmentURL: "https://" + net.JoinHostPort(address, strconv.Itoa(HomeEnrollmentPort)) + HomeEnrollmentPath,
-		TLSServerName: HomeEnrollmentServerName, CARootSHA256: fingerprint,
+		ApplicationAddress: address,
+		EnrollmentURL:      "https://" + net.JoinHostPort(address, strconv.Itoa(HomeEnrollmentPort)) + HomeEnrollmentPath,
+		TLSServerName:      HomeEnrollmentServerName, CARootSHA256: fingerprint,
 	}
 	// A homelab with a public name serves the listener under its LAN name,
 	// which public DNS resolves to the node's private address and which
@@ -133,7 +137,8 @@ func loadHomeEnrollmentBootstrapAt(root string, now time.Time) (HomeEnrollmentBo
 func homeEnrollmentStatement(b HomeEnrollmentBootstrap, siteRef string, issued, expires time.Time) localevidence.HomeEnrollmentTrustStatement {
 	return localevidence.HomeEnrollmentTrustStatement{
 		Schema: localevidence.HomeEnrollmentTrustSchema, HomeSiteRef: siteRef, EnrollmentURL: b.EnrollmentURL,
-		HubEnrollmentURL: b.HubEnrollmentURL, TLSServerName: b.TLSServerName, CARootSHA256: b.CARootSHA256, CARootPEM: b.CARootPEM,
+		ApplicationAddress: b.ApplicationAddress,
+		HubEnrollmentURL:   b.HubEnrollmentURL, TLSServerName: b.TLSServerName, CARootSHA256: b.CARootSHA256, CARootPEM: b.CARootPEM,
 		IssuedAt: issued, ExpiresAt: expires,
 	}
 }

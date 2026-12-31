@@ -446,6 +446,20 @@ func VerifyBasementLANDNSPolicy(workspace string, expected LANDNSOptions) error 
 	return nil
 }
 
+// ForwardingLANDNSAddress is safe to recommend to the entire household
+// only if the signed resolver configuration also forwards outside names.
+func ForwardingLANDNSAddress(workspaceRoot string) string {
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return ""
+	}
+	address, err := parseLANDNSRecords(custody.Domain, raw)
+	if err != nil || len(lanDNSOptions(raw).Upstream) == 0 {
+		return ""
+	}
+	return address.String()
+}
+
 // BasementLANDNSResolverAddress returns the exact address written into the
 // owner-signed Unbound custody. Access summaries use this value so the owner
 // does not have to discover or guess which node address to configure in DHCP.

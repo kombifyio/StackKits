@@ -212,6 +212,12 @@ var (
 	}
 )
 
+// HomeSignInService reports the name of a TinyAuth instance of the core: the
+// homelab's first one or a zone's own.
+func HomeSignInService(name string) bool {
+	return name == "tinyauth" || signInServiceFormat.MatchString(name)
+}
+
 // ErrInvalidTable rejects a route table the gate cannot enforce exactly.
 var ErrInvalidTable = errors.New("accessgate: invalid route table")
 

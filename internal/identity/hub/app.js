@@ -814,6 +814,7 @@ const messages = {
     fromAway: "From outside:",
     notAtHome: "This device did not reach your home network. Join your Wi-Fi at home and tap the button again.",
     reachTitle: "Ways to your services",
+    homeDns: "To open apps in a browser without internet, set the DNS server for your home network (DHCP) to {ip} in your router. Then reconnect to Wi-Fi.",
     reachHome: "Home network",
     reachAway: "Internet",
     reachLast: "last request",
@@ -949,6 +950,7 @@ const messages = {
     fromAway: "Von unterwegs:",
     notAtHome: "Dieses Gerät hat dein Heimnetz nicht erreicht. Geh zuhause ins WLAN und tippe noch einmal auf den Knopf.",
     reachTitle: "Wege zu deinen Diensten",
+    homeDns: "Damit Apps im Browser ohne Internet öffnen, stelle im Router für das Heimnetz (DHCP) {ip} als DNS-Server ein. Verbinde dich danach erneut mit dem WLAN.",
     reachHome: "Heimnetz",
     reachAway: "Internet",
     reachLast: "letzte Anfrage",
@@ -1084,6 +1086,7 @@ const messages = {
     fromAway: "De l’extérieur :",
     notAtHome: "Cet appareil n’a pas atteint votre réseau domestique. Rejoignez votre Wi-Fi à la maison et touchez à nouveau le bouton.",
     reachTitle: "Accès à vos services",
+    homeDns: "Pour ouvrir les applications dans un navigateur sans Internet, indiquez {ip} comme serveur DNS du réseau local (DHCP) dans le routeur. Reconnectez-vous ensuite au Wi-Fi.",
     reachHome: "Réseau de la maison",
     reachAway: "Internet",
     reachLast: "dernière requête",
@@ -1219,6 +1222,7 @@ const messages = {
     fromAway: "Desde fuera:",
     notAtHome: "Este dispositivo no llegó a la red de tu casa. Únete a tu wifi en casa y toca el botón otra vez.",
     reachTitle: "Accesos a tus servicios",
+    homeDns: "Para abrir las apps en el navegador sin Internet, configura {ip} como servidor DNS de la red local (DHCP) en el router. Luego vuelve a conectarte a la red wifi.",
     reachHome: "Red de casa",
     reachAway: "Internet",
     reachLast: "última solicitud",
@@ -1354,6 +1358,7 @@ const messages = {
     fromAway: "من الخارج:",
     notAtHome: "لم يصل هذا الجهاز إلى شبكة منزلك. اتصل بشبكة Wi-Fi في المنزل واضغط الزر مرة أخرى.",
     reachTitle: "طرق الوصول إلى خدماتك",
+    homeDns: "لفتح التطبيقات في المتصفح دون إنترنت، اضبط خادم DNS للشبكة المنزلية (DHCP) في جهاز التوجيه على {ip}. ثم أعد الاتصال بشبكة Wi-Fi.",
     reachHome: "شبكة المنزل",
     reachAway: "الإنترنت",
     reachLast: "آخر طلب",
@@ -1489,6 +1494,7 @@ const messages = {
     fromAway: "बाहर से:",
     notAtHome: "यह डिवाइस आपके घर के नेटवर्क तक नहीं पहुँचा। घर के Wi-Fi से जुड़ें और बटन फिर दबाएँ।",
     reachTitle: "आपकी सेवाओं तक के रास्ते",
+    homeDns: "इंटरनेट के बिना ब्राउज़र में ऐप खोलने के लिए राउटर में अपने होम नेटवर्क (DHCP) का DNS सर्वर {ip} पर सेट करें। फिर वाई-फ़ाई से दोबारा जुड़ें।",
     reachHome: "घर का नेटवर्क",
     reachAway: "इंटरनेट",
     reachLast: "पिछला अनुरोध",
@@ -1624,6 +1630,7 @@ const messages = {
     fromAway: "在外面：",
     notAtHome: "此设备没有连到你的家庭网络。请在家连上 Wi-Fi，然后再点按按钮。",
     reachTitle: "访问服务的途径",
+    homeDns: "如需在断网时用浏览器打开应用，请在路由器中将家庭网络（DHCP）的 DNS 服务器设为 {ip}，然后重新连接 Wi-Fi。",
     reachHome: "家庭网络",
     reachAway: "互联网",
     reachLast: "上次请求",
@@ -1732,7 +1739,7 @@ const copy = messages[language] || messages.en;
 const reachSection = document.createElement('div');
 reachSection.id = 'reach';
 reachSection.hidden = true;
-reachSection.innerHTML = '<h3 id="reach-title"></h3><ul id="reach-list"></ul><p id="reach-vpn"></p>';
+reachSection.innerHTML = '<h3 id="reach-title"></h3><ul id="reach-list"></ul><p id="reach-vpn"></p><p id="reach-dns"></p>';
 $('#open-services').after(reachSection);
 document.documentElement.lang = messages[language] ? language : 'en';
 if (language === 'ar') document.documentElement.dir = 'rtl';
@@ -2040,6 +2047,8 @@ function showReach(reach) {
   const cloudHome = config?.firstDevice === true;
   $('#reach').hidden = services.length === 0;
   const time = value => new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  $('#reach-dns').textContent = services.length && !cloudHome && config?.homeDns
+    ? copy.homeDns.replace('{ip}', '\u2066' + config.homeDns + '\u2069') : '';
   $('#reach-vpn').textContent = !services.length || cloudHome ? '' :
     { on: copy.reachVpnOn, off: copy.reachVpnOff }[reach.vpn] || copy.reachVpnUnknown;
   $('#reach-list').replaceChildren(...services.map(service => {
@@ -2097,7 +2106,11 @@ async function renderServices(device, signal, hasApps) {
   }
   signal.addEventListener('abort', () => { active?.abort(); clearTimeout(expiration); }, { once: true });
   window.addEventListener('offline', () => {
-    if (!section.hidden || !reachSection.hidden || !homeApps.hidden || active) reset(copy.offline, true);
+    // Losing the uplink need not disconnect the LAN. Recheck with the Authority.
+    if (!active && (!section.hidden || !reachSection.hidden || !homeApps.hidden)) {
+      reset(copy.checking, false);
+      void refresh();
+    }
   }, { signal });
 
   function button(label, action) {
@@ -2163,7 +2176,6 @@ async function renderServices(device, signal, hasApps) {
   // different grant now supplies the same host. A failed read allows retry.
   async function refresh(selected, launch = false) {
     if (active || signal.aborted) return;
-    if (!navigator.onLine) return reset(copy.offline, true);
     const request = active = new AbortController();
     const timeout = setTimeout(() => {
       if (request === active) reset(copy.recheckAccess, true);
@@ -2367,7 +2379,6 @@ async function start() {
   await render();
 }
 start().catch(async error => {
-  if (!navigator.onLine) return status(copy.offline);
   // A failed sign-in or launch leaves the person in front of the next step.
   if (config) await render().catch(() => {});
   fail(error);

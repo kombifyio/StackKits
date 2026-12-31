@@ -45,6 +45,12 @@ const (
 	// redirected to the Hub. The gate mints it before the user chooses between
 	// homelab passkey and kombify sign-in at the Hub and clears it on exchange.
 	LaunchStateCookie = "__Host-stackkit-launch"
+	// DeviceLaunchCookie with the value "1" says that the browser belongs to a
+	// connected device's app, which answers the Hub launch itself. At home the
+	// gate then leads a page load without a session to the Hub instead of to
+	// TinyAuth, whose sign-in needs Pocket ID. The app sets it for the host; it
+	// chooses the way to sign in and grants nothing.
+	DeviceLaunchCookie = "__Host-stackkit-device-launch"
 
 	launchStateLifetime       = 5 * time.Minute
 	kombifySessionMaxLifetime = time.Hour
@@ -419,6 +425,48 @@ func (g *Gate) browserSession(ctx context.Context, host string, request Request)
 	}
 	principal, err := g.browsers.VerifyBrowserSession(ctx, host, request.HTTP)
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
+}
+
+// HomeSession admits a request on the LAN listener by the gate's own device
+// session on a host whose browser sign-in is TinyAuth's. The session and the
+// household groups are checked here, so the answer needs neither TinyAuth nor
+// Pocket ID. False means that TinyAuth decides, not that nobody may enter.
+func (g *Gate) HomeSession(ctx context.Context, request Request) (Decision, bool) {
+	host, hostOK := canonicalHost(request.Host)
+	path, pathOK := canonicalPath(request.URI)
+	method := strings.ToUpper(strings.TrimSpace(request.Method))
+	if !hostOK || !pathOK || !g.table.LANListener || request.HTTP == nil {
+		return Decision{}, false
+	}
+	route, found := g.table.Lookup(host, path)
+	if !found {
+		return Decision{}, false
+	}
+	return g.homeSession(ctx, route, host, path, method, request, http.Header{HeaderListener: {ListenerLAN}})
+}
+
+func (g *Gate) homeSession(ctx context.Context, route Route, host, path, method string, request Request, headers http.Header) (Decision, bool) {
+	if route.IngressAuth != IngressForwardAuth || !route.BrowserSessionAllowed(path) ||
+		len(route.AllowedMethods) != 0 && !slices.Contains(route.AllowedMethods, method) {
+		return Decision{}, false
+	}
+	// The verifier reads the listener class from the gate path.
+	call := request.HTTP.Clone(ctx)
+	call.URL = &url.URL{Path: PathLAN}
+	request.Method, request.HTTP = method, call
+	principal, ok := g.browserSession(ctx, host, request)
+	if !ok || route.AdministrationPage(path) && !ownPageRequest(request.Header, method, "https://"+route.Host) {
+		return Decision{}, false
+	}
+	if route.Privilege == PrivilegeVault && accessgatetable.IsVaultAdminPath(path) {
+		route.Groups = accessgatetable.AdministratorGroups()
+	}
+	// Nothing after this checks the groups, so a route without any is TinyAuth's.
+	if len(route.Groups) == 0 {
+		return Decision{}, false
+	}
+	decision := g.admit(route, path, principal, headers, false)
+	return decision, decision.Allow
 }
 
 // ownPageRequest reports a request a browser sends for the application's own

@@ -145,6 +145,7 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 	firstPages{
 		table: table, gate: baseGate, lanCredential: serverCustodyDir + "/" + localevidence.StackKitServerHubLANCredentialFile,
 	}.register(mux)
+	newHomeSignIn(baseGate).register(mux)
 	sessions := applicationSessions{gate: baseGate, table: table, accounts: applicationSignInDir}
 	mux.HandleFunc(accessgate.ApplicationSessionPath, sessions.serveSession)
 	mux.HandleFunc(accessgatetable.ApplicationServiceWorkerPath, sessions.serveWorker)

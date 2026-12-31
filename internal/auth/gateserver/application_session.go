@@ -137,6 +137,12 @@ func (s applicationSessions) person(r *http.Request, route accessgate.Route, tar
 		// At home a kombify session has its own router before TinyAuth's.
 		kombify = route.KombifySessionAllowed(route.Path) && slices.ContainsFunc(r.Cookies(), func(cookie *http.Cookie) bool { return cookie.Name == accessgate.KombifySessionCookie })
 		if !kombify {
+			session := r.Clone(r.Context())
+			session.Header = header
+			if decision, ok := s.gate.HomeSession(r.Context(), accessgate.Request{Method: http.MethodGet, Host: route.Host, URI: "/", Header: header, HTTP: session}); ok {
+				subject := decision.Headers.Get(accessgate.HeaderSubject)
+				return applicationPerson{subject: subject, proof: accessgate.ApplicationSignInProof(subject, header)}
+			}
 			return s.homeSignIn(r, route, target)
 		}
 	}

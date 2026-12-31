@@ -15,6 +15,9 @@ const (
 	PathLAN        = "/v1/gate/lan"
 	PathLANSession = "/v1/gate/lan-session"
 	PathRemote     = "/v1/gate/remote"
+	// PathHomeSignIn, followed by the name of the zone's TinyAuth, is what a LAN
+	// router asks after PathLAN on a host with a TinyAuth zone (gateserver).
+	PathHomeSignIn = "/v1/gate/home/"
 )
 
 // ServeHTTP answers one forward-auth call. The router sends the original
@@ -110,6 +113,23 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(decision.Status)
 	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// ServeHomeSession answers a forward-auth call at PathHomeSignIn for a request
+// HomeSession admits, and reports whether it did.
+func (g *Gate) ServeHomeSession(w http.ResponseWriter, r *http.Request) bool {
+	decision, ok := g.HomeSession(r.Context(), Request{
+		Method: singleHeader(r.Header, "X-Forwarded-Method"), Host: singleHeader(r.Header, "X-Forwarded-Host"),
+		URI: singleHeader(r.Header, "X-Forwarded-Uri"), Header: r.Header, HTTP: r,
+	})
+	if !ok {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	// The router takes only TinyAuth's header names from this answer.
+	w.Header().Set("Remote-Sub", decision.Headers.Get(HeaderSubject))
+	w.WriteHeader(http.StatusOK)
+	return true
 }
 
 // requestedRoute is the table's route of the forwarded request.

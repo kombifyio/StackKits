@@ -29,15 +29,18 @@ const (
 // HomeEnrollmentTrustStatement is what the Owner key signs: the LAN listener
 // URL and the step-ca root a native client pins for it, bound to this Home.
 type HomeEnrollmentTrustStatement struct {
-	Schema           string    `json:"schema"`
-	HomeSiteRef      string    `json:"homeSiteRef"`
-	EnrollmentURL    string    `json:"enrollmentUrl"`
-	HubEnrollmentURL string    `json:"hubEnrollmentUrl,omitempty"`
-	TLSServerName    string    `json:"tlsServerName"`
-	CARootSHA256     string    `json:"caRootSha256"`
-	CARootPEM        string    `json:"caRootPem"`
-	IssuedAt         time.Time `json:"issuedAt"`
-	ExpiresAt        time.Time `json:"expiresAt"`
+	Schema        string `json:"schema"`
+	HomeSiteRef   string `json:"homeSiteRef"`
+	EnrollmentURL string `json:"enrollmentUrl"`
+	// ApplicationAddress is the LAN dial address for HTTPS on port 443.
+	// Keep the service hostname for SNI, certificate checks and HTTP.
+	ApplicationAddress string    `json:"applicationAddress,omitempty"`
+	HubEnrollmentURL   string    `json:"hubEnrollmentUrl,omitempty"`
+	TLSServerName      string    `json:"tlsServerName"`
+	CARootSHA256       string    `json:"caRootSha256"`
+	CARootPEM          string    `json:"caRootPem"`
+	IssuedAt           time.Time `json:"issuedAt"`
+	ExpiresAt          time.Time `json:"expiresAt"`
 }
 
 // HomeEnrollmentTrust is the signed statement as it travels in the bootstrap.
