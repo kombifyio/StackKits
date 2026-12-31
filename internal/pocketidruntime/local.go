@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/pocketid"
 	"gopkg.in/yaml.v3"
@@ -243,7 +244,7 @@ func checkLocalVolume(ctx context.Context, items []container, excludedID, projec
 const pocketIDUser = "65532:65532"
 
 // OwnershipHelperImage is the same pinned Alpine as the Core's stackkit-server.
-const OwnershipHelperImage = "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+const OwnershipHelperImage = coreimages.ServerBase
 
 // ensureOwnershipHelper makes the pinned helper local before its bounded run.
 // On a fresh host it runs before the first Compose `up`, so nothing has pulled

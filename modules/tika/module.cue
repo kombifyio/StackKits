@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "tika"
 		type:     "application"
 		image:    "docker.io/apache/tika"
-		tag:      "4.0.0-1@sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"
+		tag:      "4.3.0-1@sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864"
 		required: false
 		status:   "implemented"
 

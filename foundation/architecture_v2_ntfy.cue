@@ -2,7 +2,7 @@
 // request and initializes no SQL, native-user, Web Push or attachment store.
 package foundation
 
-_architectureV2NtfyLiveImage: {ref: "docker.io/binwiederhier/ntfy:v2.30.0", digest: "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0"}
+_architectureV2NtfyLiveImage: {ref: "docker.io/binwiederhier/ntfy:v2.41.0", digest: "sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90"}
 _architectureV2NtfyLiveStack: _architectureV2WorkloadTerramateStack & {_slug: "ntfy-live", _placement: {scope: "node-local", cardinality: "one-per-node"}}
 _architectureV2NtfyLiveProviders: [{
 	metadata: {id: "stackkits-ntfy-live", version: "1.0.0"}
@@ -54,7 +54,7 @@ _architectureV2NtfyLiveModules: [{
 		health: {kind: "http", path: "/v1/health", port: 80}, resources: {memoryLimit: "256m", memoryReservation: "64m"}
 	}]}
 	renderUnits: [{
-		id: "ntfy-live", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/ntfy-live/bundle/v2.json", version: "2.0.0", contractHash: "sha256:a933cdf3907502a892292ed71577d62032d970a695ae5b5fd713eb9a599ceec2"
+		id: "ntfy-live", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/ntfy-live/bundle/v2.json", version: "2.0.0", contractHash: "sha256:b2ec146cdff73f8e55ba9f2241751d7efd30fd6e250ce389bde1c8619301b6ac"
 		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: [], outputs: ["workloads/ntfy-live/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
 		serviceEndpoints: [{serviceRef: "automation-notifications", upstreamProtocol: "http", targetPort: 80, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "ntfy-live-http"}]
 	}, _architectureV2NtfyLiveStack.unit]

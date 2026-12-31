@@ -67,7 +67,6 @@
         "FORGEJO__service__REQUIRE_SIGNIN_VIEW": "true"
       },
       "upstream": {
-        "github": "forgejo/forgejo",
         "registryImage": "codeberg.org/forgejo/forgejo"
       }
     }

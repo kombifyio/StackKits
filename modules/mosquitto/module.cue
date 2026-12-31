@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "mosquitto"
 		type:     "application"
 		image:    "docker.io/library/eclipse-mosquitto"
-		tag:      "2.1.2-alpine@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"
+		tag:      "2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
 		required: false
 		status:   "implemented"
 

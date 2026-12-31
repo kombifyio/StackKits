@@ -903,6 +903,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.68 (2026-12-31)
+
+### Added
+
+* **guard:** a new server asks kombify itself to be paired, switched off
+* **logos:** draw every application's logo from kombify or the app itself and drop Logo Link
+* **catalog:** homes install the newest application versions, raised every six hours
+
+### Fixed
+
+* **release:** reconcile pending StackKits upgrade retention on unchanged feeds
+* **catalog:** the version raise survives an empty build cache
+
 ## 0.72.67 (2026-12-30)
 
 ### Added

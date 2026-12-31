@@ -68,7 +68,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "dozzle"
 		type:     "logging"
 		image:    "amir20/dozzle"
-		tag:      "latest"
+		tag:      "latest@sha256:2bfe2e4a8616969a5a6e640a9c56919b11ac10257537d05ce4d250fede45a4b9"
 		upstream: {
 			github: {repo: "amir20/dozzle"}
 		}

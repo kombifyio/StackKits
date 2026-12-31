@@ -32,12 +32,12 @@ type appConfigVariable struct {
 	Value string `json:"value"`
 }
 
-// pocketID300ApplicationConfigKeys is the full replacement document exposed
-// by the pinned v3.0.0 admin API (GET/PUT /api/admin/application-configuration).
-// It is the complete AppConfigModel field set of that release, in source order.
+// applicationConfigKeys is the full replacement document of the admin API
+// (GET/PUT /api/admin/application-configuration): the complete AppConfigModel
+// field set, in source order, which v3.0.0 and v3.5.0 share.
 // Requiring every key prevents a partial or masked read from resetting
 // unrelated identity settings on PUT.
-var pocketID300ApplicationConfigKeys = []string{
+var applicationConfigKeys = []string{
 	"appName", "sessionDuration", "homePageUrl", "emailsVerified", "appearance",
 	"allowOwnAccountEdit", "allowUserSignups", "signupDefaultUserGroupIDs", "signupDefaultCustomClaims",
 	"requireUserEmail", "smtpEnabled", "smtpHost", "smtpPort", "smtpFrom", "smtpUser", "smtpPassword",
@@ -52,9 +52,14 @@ var pocketID300ApplicationConfigKeys = []string{
 	"deviceLoginEnabled", "cimdUrlAllowlist", "autoCreateClientSecret", "enabledFeatures",
 }
 
+// applicationConfigReadOnlyKey names the asset files the container environment
+// sets. Pocket ID v3.5.0 adds it to the read only; it is no setting, and a PUT
+// neither takes nor returns it.
+const applicationConfigReadOnlyKey = "assetEnvFiles"
+
 // ConfigureEmailVerificationSMTP preserves PocketID's complete current
 // application configuration while replacing the bounded SMTP and email
-// verification values. PocketID v3.0.0 exposes a full-replacement API, so a
+// verification values. PocketID exposes a full-replacement API, so a
 // partial request would reset unrelated identity policy to defaults.
 func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPConfiguration) error {
 	host := strings.TrimSpace(smtp.Host)
@@ -216,15 +221,18 @@ func (c *Client) readApplicationConfiguration(ctx context.Context) (map[string]s
 		if variable.Key == "" {
 			return nil, errors.New("read PocketID application configuration: empty key")
 		}
+		if variable.Key == applicationConfigReadOnlyKey {
+			continue
+		}
 		if _, duplicate := configuration[variable.Key]; duplicate {
 			return nil, errors.New("read PocketID application configuration: duplicate key")
 		}
 		configuration[variable.Key] = variable.Value
 	}
-	if len(configuration) != len(pocketID300ApplicationConfigKeys) {
+	if len(configuration) != len(applicationConfigKeys) {
 		return nil, errors.New("read PocketID application configuration: pinned field set differs")
 	}
-	for _, required := range pocketID300ApplicationConfigKeys {
+	for _, required := range applicationConfigKeys {
 		if _, ok := configuration[required]; !ok {
 			return nil, errors.New("read PocketID application configuration: pinned field set is incomplete")
 		}

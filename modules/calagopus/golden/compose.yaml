@@ -1,7 +1,7 @@
 name: stackkit-game-main
 services:
     panel:
-        image: ghcr.io/calagopus/panel:1.2.4@sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a
+        image: ghcr.io/calagopus/panel:1.2.11@sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1
         restart: unless-stopped
         logging:
             driver: json-file
@@ -99,7 +99,7 @@ services:
               gid: "0"
               mode: 256
     panel-bootstrap:
-        image: ghcr.io/calagopus/panel:1.2.4@sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a
+        image: ghcr.io/calagopus/panel:1.2.11@sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1
         command:
             - /stackkit/bootstrap-owner.sh
         entrypoint:
@@ -156,7 +156,7 @@ services:
               gid: "0"
               mode: 256
     panel-cache:
-        image: docker.io/valkey/valkey:9-alpine@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b
+        image: docker.io/valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
         restart: unless-stopped
         logging:
             driver: json-file
@@ -189,7 +189,7 @@ services:
             retries: 12
             start_period: 10s
     panel-database:
-        image: docker.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         restart: unless-stopped
         logging:
             driver: json-file
@@ -227,7 +227,7 @@ services:
             retries: 12
             start_period: 10s
     panel-keys:
-        image: docker.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        image: docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         command:
             - /stackkit/keys.sh
         entrypoint:
@@ -278,7 +278,7 @@ services:
               gid: "0"
               mode: 256
     wings:
-        image: ghcr.io/calagopus/wings:1.2.4@sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a
+        image: ghcr.io/calagopus/wings:1.2.11@sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d
         restart: unless-stopped
         logging:
             driver: json-file
@@ -327,7 +327,7 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
     wings-bootstrap:
-        image: ghcr.io/calagopus/wings:1.2.4@sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a
+        image: ghcr.io/calagopus/wings:1.2.11@sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d
         command:
             - /stackkit/node.sh
         entrypoint:

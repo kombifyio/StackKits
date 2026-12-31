@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "zigbee2mqtt"
 		type:     "application"
 		image:    "ghcr.io/koenkk/zigbee2mqtt"
-		tag:      "2.14.1@sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
+		tag:      "2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
 		required: false
 		status:   "implemented"
 		needs: ["mosquitto"]

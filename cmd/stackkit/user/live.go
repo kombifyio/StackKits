@@ -27,9 +27,12 @@ func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localow
 		}
 		if request.PasskeyReset != nil {
 			reset := *request.PasskeyReset
-			reset.EndDevices = func(_ context.Context, subject string) error {
-				_, endErr := identity.EndHomeAccountDevices(h.workspace, subject, time.Now())
-				return endErr
+			reset.EndDevices = func(endCtx context.Context, subject string) error {
+				if _, endErr := identity.EndHomeAccountDevices(h.workspace, subject, time.Now()); endErr != nil {
+					return endErr
+				}
+				// Before the new link exists: ending sign-ins later would end it.
+				return identity.EndLostHomeSignIns(endCtx, h.workspace)
 			}
 			request.PasskeyReset = &reset
 		}
@@ -155,6 +158,10 @@ func (h liveHousehold) IssueOwnerActivation(ctx context.Context) (localowner.Own
 		service, err := localowner.NewService(h.workspace)
 		if err != nil {
 			return err
+		}
+		// Ending the sign-ins of removed devices later would end the new link.
+		if endErr := identity.EndLostHomeSignIns(ctx, h.workspace); endErr != nil {
+			slog.Warn("the sign-ins of removed devices were not ended before the new Owner link; it may end early", "error", endErr)
 		}
 		activation, err = service.IssueOwnerActivation(ctx)
 		return err

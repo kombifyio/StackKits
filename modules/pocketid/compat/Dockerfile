@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # This file uses multi-stage builds to build the application from source, including the front-end
-# It follows upstream Pocket ID v3.0.0, whose runtime stage is distroless and rootless, and pins every
+# It follows upstream Pocket ID v3.5.0, whose runtime stage is distroless and rootless, and pins every
 # base image by digest through the build arguments the native release adapter passes for its platform
 
 # Tags passed to "go build"
@@ -55,8 +55,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   CGO_ENABLED=0 \
   GOOS=linux \
   go build \
-    -tags "${BUILD_TAGS}" \
-    -ldflags="-X github.com/pocket-id/pocket-id/backend/internal/version.Current=${VERSION} -buildid=${VERSION}" \
+    -tags "nomsgpack,${BUILD_TAGS}" \
+    -ldflags="-w -s -X github.com/pocket-id/pocket-id/backend/internal/version.Current=${VERSION} -buildid=${VERSION}" \
     -trimpath \
     -o /build/pocket-id \
     .
@@ -65,12 +65,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM ${RUNTIME_IMAGE}
 ARG SOURCE_SHA
 LABEL org.opencontainers.image.title="PocketID membership CAS compatibility derivative" \
-      org.opencontainers.image.version="3.0.0-kombify-cas.1" \
+      org.opencontainers.image.version="3.5.0-kombify-cas.1" \
       org.opencontainers.image.source="https://github.com/kombifyio/stackKits" \
       org.opencontainers.image.revision="${SOURCE_SHA}" \
       org.opencontainers.image.licenses="BSD-2-Clause" \
-      io.kombify.pocketid.upstream="f7e174fd528762cca9b3c0d0ff0014a170467d1d" \
-      io.kombify.pocketid.patch="c1690f2aa946ba2e96c8024b6e4dd50a9abcf6d31bf141226fbc230eba172b78"
+      io.kombify.pocketid.upstream="0721bf9a2b3787dad819a307f466d6dd4bc1b00f" \
+      io.kombify.pocketid.patch="0d35974aad8b71c9f6e99f8218a453b008da440273e36742ad0cc4445f9a0e17"
 WORKDIR /app
 
 COPY --from=backend-builder /build/pocket-id /app/pocket-id

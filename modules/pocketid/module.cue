@@ -82,9 +82,9 @@ Contract: foundation.#ModuleContract & {
 		name:  "pocketid"
 		type:  "auth"
 		image: "ghcr.io/pocket-id/pocket-id"
-		// Pocket ID v3.0.0 (released 2026-12-10). The tag carries the `v`
-		// prefix from v3 on: the registry serves `v3.0.0` and `v3`, and
-		// `3.0.0` does not exist. The digest is the exact multi-arch OCI
+		// Pocket ID v3.5.0 (released 2026-12-27). The tag carries the `v`
+		// prefix from v3 on: the registry serves `v3.5.0` and `v3`, and
+		// `3.5.0` does not exist. The digest is the exact multi-arch OCI
 		// image index (linux/amd64, linux/arm64, linux/arm/v7 plus the
 		// attestation manifests) read from GHCR itself, so amd64 and arm64
 		// hosts resolve the same admitted index.
@@ -103,7 +103,7 @@ Contract: foundation.#ModuleContract & {
 		//     encrypts the stored SMTP and LDAP passwords, and rotating it
 		//     makes that data unreadable. There is no way back to v2 except a
 		//     restore from backup.
-		tag: "3.1.0@sha256:89d9e93bd17d938421e803efa8b36053586718e261dcb4417be010abb823d958"
+		tag: "v3.5.0@sha256:020da8d8b8c851c068fde0aa57940dd4cf85570d0970288fe6b838870b54b72b"
 		upstream: {
 			github: {repo: "pocket-id/pocket-id"}
 		}

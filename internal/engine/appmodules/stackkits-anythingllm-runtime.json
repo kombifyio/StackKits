@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-anythingllm-runtime",
   "workloadRef": "ai",
   "alternativeRef": "anythingllm",
-  "release": "1.16.2",
+  "release": "1.21.0",
   "entryComponent": "anythingllm",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -125,8 +125,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/mintplexlabs/anythingllm:1.16.2",
-        "digest": "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"
+        "ref": "docker.io/mintplexlabs/anythingllm:1.21.0",
+        "digest": "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"
       },
       "entrypoint": [
         "/bin/bash",
@@ -296,8 +296,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/ollama/ollama:0.34.0",
-        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+        "ref": "docker.io/ollama/ollama:0.40.26",
+        "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
       },
       "dependsOn": [],
       "environment": {
@@ -342,8 +342,8 @@
           "amd": {
             "access": "rocm-device-nodes",
             "image": {
-              "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-              "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+              "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+              "digest": "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
             }
           }
         }

@@ -39,7 +39,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "n8n"
 			type:     "application"
 			image:    "ghcr.io/n8n-io/n8n"
-			tag:      "3.7.5@sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"
+			tag:      "3.7.8@sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"
 			required: false
 			status:   "implemented"
 
@@ -117,7 +117,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "n8n-postgres"
 			type:     "database"
 			image:    "docker.io/library/postgres"
-			tag:      "18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+			tag:      "18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
 			required: false
 			status:   "implemented"
 

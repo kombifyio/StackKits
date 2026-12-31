@@ -63,7 +63,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "whoami"
 		type:  "test"
 		image: "traefik/whoami"
-		tag:   "latest"
+		tag:   "latest@sha256:c4717a8d1f0134a7444e24f881160e033991f23027c6c5a9a3f8fd22e70d1d44"
 		upstream: {
 			github: {repo: "traefik/whoami"}
 		}

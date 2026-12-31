@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-roundcube-runtime",
   "workloadRef": "mail",
   "alternativeRef": "roundcube",
-  "release": "1.6.19-apache",
+  "release": "1.7.7-apache",
   "entryComponent": "roundcube",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -168,8 +168,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/roundcube/roundcubemail:1.6.19-apache",
-        "digest": "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"
+        "ref": "docker.io/roundcube/roundcubemail:1.7.7-apache",
+        "digest": "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"
       },
       "command": [
         "apache2-foreground"

@@ -5,7 +5,7 @@
 // custody, and a private HTTPS route behind forward-auth only.
 package foundation
 
-_architectureV2OpenCodeImage: {ref: "ghcr.io/anomalyco/opencode:2.6.7", digest: "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"}
+_architectureV2OpenCodeImage: {ref: "ghcr.io/anomalyco/opencode:2.7.0", digest: "sha256:eec89022e4457f0d8039f279ac30a12724c705a78f5d24ed57cbca2db0d7739c"}
 _architectureV2OpenCodeStack: _architectureV2WorkloadTerramateStack & {_slug: "opencode", _placement: {scope: "node-local", cardinality: "one-per-node"}}
 
 _architectureV2OpenCodeInfrastructure: #WorkloadInfrastructureV1 & {
@@ -121,7 +121,7 @@ _architectureV2OpenCodeModules: [{
 	renderUnits: [{
 		id: "opencode", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/opencode/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:5cf4adacb7dde992ae3876758a56bb2e026fca9212b071bbf5adef419337cd07"
+		contractHash: "sha256:6bbdaac19d21c58e16efa40f7ac1f93d2fb9efff29e128d704b8282cdb2c45ee"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: []

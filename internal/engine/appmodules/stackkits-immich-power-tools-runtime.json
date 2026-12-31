@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-immich-power-tools-runtime",
   "workloadRef": "photos-tools",
   "alternativeRef": "immich-power-tools",
-  "release": "0.24.0",
+  "release": "0.26.0",
   "entryComponent": "immich-power-tools",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -95,8 +95,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.24.0",
-        "digest": "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"
+        "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.26.0",
+        "digest": "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"
       },
       "dependsOn": [],
       "environment": {

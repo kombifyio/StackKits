@@ -450,8 +450,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/ollama/ollama:0.34.0",
-        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+        "ref": "docker.io/ollama/ollama:0.40.26",
+        "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
       },
       "settingVariants": [
         {
@@ -513,8 +513,8 @@
           "amd": {
             "access": "rocm-device-nodes",
             "image": {
-              "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-              "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+              "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+              "digest": "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
             }
           }
         }
@@ -527,8 +527,8 @@
       "healthFailure": "degraded",
       "enabledBySetting": "kombify-connector",
       "image": {
-        "ref": "docker.io/cloudflare/cloudflared:2026.9.3",
-        "digest": "sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c"
+        "ref": "docker.io/cloudflare/cloudflared:2026.12.2",
+        "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4"
       },
       "command": [
         "tunnel",
@@ -585,8 +585,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "model-pack-general",
       "image": {
-        "ref": "docker.io/ollama/ollama:0.34.0",
-        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+        "ref": "docker.io/ollama/ollama:0.40.26",
+        "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
       },
       "command": [
         "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",
@@ -649,8 +649,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "model-pack-coding",
       "image": {
-        "ref": "docker.io/ollama/ollama:0.34.0",
-        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+        "ref": "docker.io/ollama/ollama:0.40.26",
+        "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
       },
       "command": [
         "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",
@@ -722,8 +722,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "model-pack-vision",
       "image": {
-        "ref": "docker.io/ollama/ollama:0.34.0",
-        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+        "ref": "docker.io/ollama/ollama:0.40.26",
+        "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
       },
       "command": [
         "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",

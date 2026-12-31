@@ -80,7 +80,7 @@ Contract: foundation.#ModuleContract & {
 		// Runtime base only. The executable is the stackkit-content-bridge of
 		// the release that applied it, staged by Apply (ADR-0044 pattern).
 		image:    "docker.io/library/alpine"
-		tag:      "3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+		tag:      "3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
 		required: false
 		// The module contract is complete; Apply does not render it yet.
 		status: "planned"

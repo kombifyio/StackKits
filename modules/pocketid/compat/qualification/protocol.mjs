@@ -54,9 +54,9 @@ try {
  const appEnv={...process.env,STATIC_API_KEY:apiKey,ENCRYPTION_KEY:encryptionKey,DB_CONNECTION_STRING:`postgres://pocketid:${dbPassword}@db:5432/pocketid?sslmode=disable`,APP_URL:`http://localhost:${port}`};
  cmd(['run','--name',names.app,'--network',names.network,'--cpus','2','--memory','384m','--publish',`127.0.0.1:${port}:1411`,'--env','STATIC_API_KEY','--env','ENCRYPTION_KEY','--env','DB_CONNECTION_STRING','--env','APP_URL','--env','ANALYTICS_DISABLED=true','--env','VERSION_CHECK_DISABLED=true','--env','GOMAXPROCS=2','--env','GOMEMLIMIT=256MiB','--detach',image.imageId],{env:appEnv});resources.push('app');
  const capability=await ready();assert.equal(capability.body.contract,'pocketid-membership-cas-v1');
- // v3 keeps its schema in goose tables; the derivative migration must be the newest applied one
- const migrations=await admin.query('SELECT version_id,is_applied FROM goose_db_version ORDER BY id DESC LIMIT 1');
- assert.equal(Number(migrations.rows[0].version_id),20261210090000);assert.equal(migrations.rows[0].is_applied,true);
+ // v3 keeps its schema in goose tables; the derivative migration and upstream's newest one must both be applied
+ const migrations=await admin.query('SELECT version_id,is_applied FROM goose_db_version WHERE version_id IN (20261210090000,20261226120000) ORDER BY version_id');
+ assert.deepEqual(migrations.rows.map(row=>[Number(row.version_id),row.is_applied]),[[20261210090000,true],[20261226120000,true]]);
  const posture=await admin.query("SELECT rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname='pocketid'");
  const version=await admin.query('SHOW server_version');
  writeFileSync(`${out}/runtime-custody.json`,JSON.stringify({names,origin:base,imageId:image.imageId,postgres:preflight.bases['postgres:18'].manifest,migrations:migrations.rows,role:posture.rows,serverVersion:version.rows,localIsolated:true},null,2));

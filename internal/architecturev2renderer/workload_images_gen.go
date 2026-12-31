@@ -4,121 +4,127 @@
 package architecturev2renderer
 
 const (
-	basementCAImageRef             = "smallstep/step-ca:0.30.2"
-	basementCAImageDigest          = "sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
-	basementCARelease              = "0.30.2"
-	basementDNSImageRef            = "docker.io/klutchell/unbound:1.26.1"
-	basementDNSImageDigest         = "sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"
-	basementDNSRelease             = "1.26.1"
-	homeAssistantImageRef          = "ghcr.io/home-assistant/home-assistant:2026.12.3"
-	homeAssistantImageDigest       = "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
-	homeAssistantRelease           = "2026.12.3"
-	privateAIImageRef              = "ghcr.io/open-webui/open-webui:v0.14.3"
-	privateAIImageDigest           = "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
-	privateAIRelease               = "v0.14.3"
-	enteGatewayImageRef            = "docker.io/library/nginx:alpine"
-	enteGatewayImageDigest         = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-	enteGatewayRelease             = "alpine"
-	enteWebImageRef                = "ghcr.io/ente/web:1a623f325ad9b6ba68e23c1298eb6cf4486f27c8"
-	enteWebImageDigest             = "sha256:200a1d33e369459662177ec601f8b267e088f4966f7124562aa81cd0528cea52"
-	enteWebRelease                 = "1a623f325ad9b6ba68e23c1298eb6cf4486f27c8"
-	enteMuseumImageRef             = "ghcr.io/ente/server:163f45c26f130090abed03649530f53d2d976565"
-	enteMuseumImageDigest          = "sha256:3511ff25db3bf950abeb3983928eeadeed7f53b690ee94704c14be72fa719b1d"
-	enteMuseumRelease              = "163f45c26f130090abed03649530f53d2d976565"
-	enteMuseumCommandJSON          = "[\"export ENTE_DB_PASSWORD=\\\"$(cat \\\"$STACKKIT_DB_PASSWORD_FILE\\\")\\\"; export ENTE_KEY_ENCRYPTION=\\\"$(cat \\\"$STACKKIT_ENCRYPTION_KEY_FILE\\\")\\\"; export ENTE_KEY_HASH=\\\"$(cat \\\"$STACKKIT_HASH_KEY_FILE\\\")\\\"; export ENTE_JWT_SECRET=\\\"$(cat \\\"$STACKKIT_JWT_SECRET_FILE\\\")\\\"; export ENTE_S3_B2_EU_CEN_KEY=\\\"$(cat \\\"$STACKKIT_S3_ACCESS_KEY_FILE\\\")\\\"; export ENTE_S3_B2_EU_CEN_SECRET=\\\"$(cat \\\"$STACKKIT_S3_SECRET_KEY_FILE\\\")\\\"; exec ./museum\"]"
-	entePostgresImageRef           = "docker.io/library/postgres:17.6-alpine"
-	entePostgresImageDigest        = "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
-	entePostgresRelease            = "17.6-alpine"
-	enteS3ImageRef                 = "docker.io/versity/versitygw:v1.0.15"
-	enteS3ImageDigest              = "sha256:19149f23f9ccf8fd37ed65ef9d2279b6e558e5e4cc78049531c3f1848b740d46"
-	enteS3Release                  = "v1.0.15"
-	enteS3CommandJSON              = "[\"mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\\\"$(cat \\\"$STACKKIT_S3_ACCESS_KEY_FILE\\\")\\\"; export ROOT_SECRET_KEY=\\\"$(cat \\\"$STACKKIT_S3_SECRET_KEY_FILE\\\")\\\"; exec /app/versitygw --port :7070 --region eu-central-1 posix /data/s3\"]"
-	zigbee2mqttImageRef            = "ghcr.io/koenkk/zigbee2mqtt:2.14.1"
-	zigbee2mqttImageDigest         = "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
-	zigbee2mqttRelease             = "2.14.1"
-	comfyuiImageRef                = "ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime"
-	comfyuiImageDigest             = "sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8"
-	comfyuiRelease                 = "comfy0.35.0-torch2.13.0-cuda13.0-runtime"
-	comfyuiCommandJSON             = "[\"python\",\"main.py\",\"--listen\",\"0.0.0.0\",\"--port\",\"8188\",\"--disable-all-custom-nodes\",\"--disable-api-nodes\"]"
-	paperclipImageRef              = "ghcr.io/paperclipai/paperclip:2026.916.1"
-	paperclipImageDigest           = "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c"
-	paperclipRelease               = "2026.916.1"
-	paperclipEntrypointJSON        = "[\"/bin/sh\",\"-ec\",\"export DATABASE_URL=\\\"$(node -e 'const u = new URL(\\\"postgres://paperclip@paperclip-postgres:5432/paperclip\\\"); u.password = require(\\\"fs\\\").readFileSync(process.env.STACKKIT_PAPERCLIP_DB_PASSWORD_FILE, \\\"utf8\\\"); process.stdout.write(u.href);')\\\"; export BETTER_AUTH_SECRET=\\\"$(cat \\\"$STACKKIT_SESSION_SECRET_FILE\\\")\\\"; unset STACKKIT_PAPERCLIP_DB_PASSWORD_FILE STACKKIT_SESSION_SECRET_FILE; exec /usr/bin/tini -- docker-entrypoint.sh node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js\"]"
-	paperclipPostgresImageRef      = "docker.io/library/postgres:17-alpine"
-	paperclipPostgresImageDigest   = "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
-	paperclipPostgresRelease       = "17-alpine"
-	speechkitImageRef              = "ghcr.io/kombifyio/speechkit-server:v0.0.0-placeholder"
-	speechkitImageDigest           = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-	speechkitRelease               = "v0.0.0-placeholder"
-	speechkitTTSImageRef           = "ghcr.io/remsky/kokoro-fastapi-cpu:v0.9.0"
-	speechkitTTSImageDigest        = "sha256:ee3111d6a2c903ed62f3b4fa19543c6901205ed39fce3c177e895b34a8386b9c"
-	speechkitTTSRelease            = "v0.9.0"
-	woodpeckerImageRef             = "docker.io/woodpeckerci/woodpecker-server:v3.21.0"
-	woodpeckerImageDigest          = "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
-	woodpeckerRelease              = "v3.21.0"
-	woodpeckerAgentImageRef        = "docker.io/woodpeckerci/woodpecker-agent:v3.21.0-alpine"
-	woodpeckerAgentImageDigest     = "sha256:9beb35360f55122b4a4042f9e2c00894165237d827447f4ad44f1b7c95434aec"
-	woodpeckerAgentRelease         = "v3.21.0-alpine"
-	redroidImageRef                = "docker.io/redroid/redroid:16.0.0-250627"
-	redroidImageDigest             = "sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f"
-	redroidRelease                 = "16.0.0-250627"
-	redroidCommandJSON             = "[\"androidboot.redroid_gpu_mode=guest\",\"androidboot.use_memfd=true\"]"
-	ollamaImageRef                 = "docker.io/ollama/ollama:0.34.0"
-	ollamaImageDigest              = "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
-	ollamaRelease                  = "0.34.0"
-	anythingLLMImageRef            = "docker.io/mintplexlabs/anythingllm:1.16.2"
-	anythingLLMImageDigest         = "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"
-	anythingLLMRelease             = "1.16.2"
-	anythingLLMEntrypointJSON      = "[\"/bin/bash\",\"-ec\",\"touch /app/server/storage/.env \\u0026\\u0026 ln -sfn /app/server/storage/.env /app/server/.env \\u0026\\u0026 exec /usr/local/bin/docker-entrypoint.sh\"]"
-	kombifyAIConnectorImageRef     = "docker.io/cloudflare/cloudflared:2026.9.3"
-	kombifyAIConnectorImageDigest  = "sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c"
-	kombifyAIConnectorRelease      = "2026.9.3"
-	kombifyAIConnectorCommandJSON  = "[\"tunnel\",\"--no-autoupdate\",\"--metrics\",\"127.0.0.1:20241\",\"run\",\"--token-file\",\"/run/secrets/kombify-ai-connector-token\"]"
-	ollamaModelPullImageRef        = "docker.io/ollama/ollama:0.34.0"
-	ollamaModelPullImageDigest     = "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
-	ollamaModelPullRelease         = "0.34.0"
-	ollamaModelPullCommandJSON     = "[\"set -u; model=\\\"$1\\\"; i=0; until ollama list \\u003e/dev/null 2\\u003e\\u00261; do i=$((i+1)); if [ \\\"$i\\\" -ge 120 ]; then echo \\\"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\\\" \\u003e\\u00262; exit 1; fi; sleep 1; done; if ollama show \\\"$model\\\" \\u003e/dev/null 2\\u003e\\u00261; then echo \\\"$model is already present\\\"; else ollama pull \\\"$model\\\" || { echo \\\"Pulling $model into Ollama failed\\\" \\u003e\\u00262; exit 1; }; fi; ollama list | awk 'NR \\u003e 1 {print $1}' | grep -qxF \\\"$model\\\" || { echo \\\"$model is not in the Ollama model list (/api/tags) after the pull\\\" \\u003e\\u00262; exit 1; }; echo \\\"$model is installed\\\"\",\"ollama-model-pull\"]"
-	pterodactylPanelImageRef       = "ghcr.io/pterodactyl/panel:v1.15.3"
-	pterodactylPanelImageDigest    = "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
-	pterodactylPanelRelease        = "v1.15.3"
-	pterodactylPanelCommandJSON    = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
-	pterodactylWingsImageRef       = "ghcr.io/pterodactyl/wings:v1.13.3"
-	pterodactylWingsImageDigest    = "sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c"
-	pterodactylWingsRelease        = "v1.13.3"
-	pterodactylWingsCommandJSON    = "[\"--config\",\"/stackkit/game-data/config.yml\"]"
-	pterodactylDatabaseImageRef    = "docker.io/library/mariadb:11.8"
-	pterodactylDatabaseImageDigest = "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"
-	pterodactylDatabaseRelease     = "11.8"
-	pterodactylCacheImageRef       = "docker.io/valkey/valkey:8.1-alpine"
-	pterodactylCacheImageDigest    = "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"
-	pterodactylCacheRelease        = "8.1-alpine"
-	pterodactylCacheCommandJSON    = "[\"valkey-server\"]"
-	calagopusPanelImageRef         = "ghcr.io/calagopus/panel:1.2.4"
-	calagopusPanelImageDigest      = "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"
-	calagopusPanelRelease          = "1.2.4"
-	calagopusWingsImageRef         = "ghcr.io/calagopus/wings:1.2.4"
-	calagopusWingsImageDigest      = "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a"
-	calagopusWingsRelease          = "1.2.4"
-	calagopusWingsCommandJSON      = "[\"--config\",\"/stackkit/game-data/config.yml\"]"
-	calagopusDatabaseImageRef      = "docker.io/library/postgres:18-alpine"
-	calagopusDatabaseImageDigest   = "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
-	calagopusDatabaseRelease       = "18-alpine"
-	calagopusCacheImageRef         = "docker.io/valkey/valkey:9-alpine"
-	calagopusCacheImageDigest      = "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
-	calagopusCacheRelease          = "9-alpine"
-	calagopusCacheCommandJSON      = "[\"valkey-server\"]"
-	pelicanPanelImageRef           = "ghcr.io/pelican/panel:v1.0.0-beta38"
-	pelicanPanelImageDigest        = "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a"
-	pelicanPanelRelease            = "v1.0.0-beta38"
-	pelicanPanelCommandJSON        = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
-	pelicanWingsImageRef           = "ghcr.io/pelican/wings:v1.0.0-beta29"
-	pelicanWingsImageDigest        = "sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846"
-	pelicanWingsRelease            = "v1.0.0-beta29"
-	pelicanWingsCommandJSON        = "[\"/usr/bin/wings\",\"--config\",\"/stackkit/game-data/config.yml\"]"
-	stalwartImageRef               = "docker.io/stalwartlabs/stalwart:v0.16.27"
-	stalwartImageDigest            = "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"
-	stalwartRelease                = "v0.16.27"
-	stalwartEntrypointJSON         = "[\"/bin/sh\",\"-c\",\"set -eu; printf '%s' '{\\\"@type\\\":\\\"RocksDb\\\",\\\"path\\\":\\\"/var/lib/stalwart/\\\"}' \\u003e /etc/stalwart/config.json; secret=$(cat \\\"$STACKKIT_ADMIN_SECRET_FILE\\\"); export STALWART_RECOVERY_ADMIN=\\\"admin:${secret:?}\\\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json \\u0026 pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \\\"$i\\\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \\\"%s\\\"\\\\n' \\\"$STALWART_RECOVERY_ADMIN\\\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\\\"using\\\":[\\\"urn:ietf:params:jmap:core\\\",\\\"urn:stalwart:jmap\\\"],\\\"methodCalls\\\":[[\\\"x:Tracer/get\\\",{\\\"properties\\\":[\\\"id\\\"]},\\\"t0\\\"],[\\\"x:Tracer/set\\\",{\\\"#destroy\\\":{\\\"resultOf\\\":\\\"t0\\\",\\\"name\\\":\\\"x:Tracer/get\\\",\\\"path\\\":\\\"/list/*/id\\\"},\\\"create\\\":{\\\"stdout\\\":{\\\"@type\\\":\\\"Stdout\\\",\\\"level\\\":\\\"info\\\",\\\"ansi\\\":false}}},\\\"t1\\\"],[\\\"x:NetworkListener/set\\\",{\\\"create\\\":{\\\"submission\\\":{\\\"name\\\":\\\"submission\\\",\\\"bind\\\":{\\\"[::]:587\\\":true},\\\"protocol\\\":\\\"smtp\\\",\\\"tlsImplicit\\\":false}}},\\\"l1\\\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\\\"submission\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; grep -q '\\\"stdout\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \\\"$pid\\\"; wait \\\"$pid\\\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json\"]"
+	basementCAImageRef                   = "smallstep/step-ca:0.31.0"
+	basementCAImageDigest                = "sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a"
+	basementCARelease                    = "0.31.0"
+	basementDNSImageRef                  = "docker.io/klutchell/unbound:1.26.3"
+	basementDNSImageDigest               = "sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856"
+	basementDNSRelease                   = "1.26.3"
+	homeAssistantImageRef                = "ghcr.io/home-assistant/home-assistant:2026.12.4"
+	homeAssistantImageDigest             = "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"
+	homeAssistantRelease                 = "2026.12.4"
+	homeAssistantMatterServerImageRef    = "ghcr.io/matter-js/matterjs-server:1.6.2"
+	homeAssistantMatterServerImageDigest = "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb"
+	homeAssistantMatterServerRelease     = "1.6.2"
+	immichPowerToolsImageRef             = "ghcr.io/immich-power-tools/immich-power-tools:0.26.0"
+	immichPowerToolsImageDigest          = "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"
+	immichPowerToolsRelease              = "0.26.0"
+	privateAIImageRef                    = "ghcr.io/open-webui/open-webui:v0.14.3"
+	privateAIImageDigest                 = "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
+	privateAIRelease                     = "v0.14.3"
+	enteGatewayImageRef                  = "docker.io/library/nginx:alpine"
+	enteGatewayImageDigest               = "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
+	enteGatewayRelease                   = "alpine"
+	enteWebImageRef                      = "ghcr.io/ente/web:1a623f325ad9b6ba68e23c1298eb6cf4486f27c8"
+	enteWebImageDigest                   = "sha256:200a1d33e369459662177ec601f8b267e088f4966f7124562aa81cd0528cea52"
+	enteWebRelease                       = "1a623f325ad9b6ba68e23c1298eb6cf4486f27c8"
+	enteMuseumImageRef                   = "ghcr.io/ente/server:163f45c26f130090abed03649530f53d2d976565"
+	enteMuseumImageDigest                = "sha256:3511ff25db3bf950abeb3983928eeadeed7f53b690ee94704c14be72fa719b1d"
+	enteMuseumRelease                    = "163f45c26f130090abed03649530f53d2d976565"
+	enteMuseumCommandJSON                = "[\"export ENTE_DB_PASSWORD=\\\"$(cat \\\"$STACKKIT_DB_PASSWORD_FILE\\\")\\\"; export ENTE_KEY_ENCRYPTION=\\\"$(cat \\\"$STACKKIT_ENCRYPTION_KEY_FILE\\\")\\\"; export ENTE_KEY_HASH=\\\"$(cat \\\"$STACKKIT_HASH_KEY_FILE\\\")\\\"; export ENTE_JWT_SECRET=\\\"$(cat \\\"$STACKKIT_JWT_SECRET_FILE\\\")\\\"; export ENTE_S3_B2_EU_CEN_KEY=\\\"$(cat \\\"$STACKKIT_S3_ACCESS_KEY_FILE\\\")\\\"; export ENTE_S3_B2_EU_CEN_SECRET=\\\"$(cat \\\"$STACKKIT_S3_SECRET_KEY_FILE\\\")\\\"; exec ./museum\"]"
+	entePostgresImageRef                 = "docker.io/library/postgres:17.12-alpine"
+	entePostgresImageDigest              = "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+	entePostgresRelease                  = "17.12-alpine"
+	enteS3ImageRef                       = "docker.io/versity/versitygw:v1.12.0"
+	enteS3ImageDigest                    = "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
+	enteS3Release                        = "v1.12.0"
+	enteS3CommandJSON                    = "[\"mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\\\"$(cat \\\"$STACKKIT_S3_ACCESS_KEY_FILE\\\")\\\"; export ROOT_SECRET_KEY=\\\"$(cat \\\"$STACKKIT_S3_SECRET_KEY_FILE\\\")\\\"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3\"]"
+	zigbee2mqttImageRef                  = "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
+	zigbee2mqttImageDigest               = "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
+	zigbee2mqttRelease                   = "2.14.4"
+	comfyuiImageRef                      = "ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime"
+	comfyuiImageDigest                   = "sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8"
+	comfyuiRelease                       = "comfy0.35.0-torch2.13.0-cuda13.0-runtime"
+	comfyuiCommandJSON                   = "[\"python\",\"main.py\",\"--listen\",\"0.0.0.0\",\"--port\",\"8188\",\"--disable-all-custom-nodes\",\"--disable-api-nodes\"]"
+	paperclipImageRef                    = "ghcr.io/paperclipai/paperclip:2026.1221.0"
+	paperclipImageDigest                 = "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470"
+	paperclipRelease                     = "2026.1221.0"
+	paperclipEntrypointJSON              = "[\"/bin/sh\",\"-ec\",\"export DATABASE_URL=\\\"$(node -e 'const u = new URL(\\\"postgres://paperclip@paperclip-postgres:5432/paperclip\\\"); u.password = require(\\\"fs\\\").readFileSync(process.env.STACKKIT_PAPERCLIP_DB_PASSWORD_FILE, \\\"utf8\\\"); process.stdout.write(u.href);')\\\"; export BETTER_AUTH_SECRET=\\\"$(cat \\\"$STACKKIT_SESSION_SECRET_FILE\\\")\\\"; unset STACKKIT_PAPERCLIP_DB_PASSWORD_FILE STACKKIT_SESSION_SECRET_FILE; exec /usr/bin/tini -- docker-entrypoint.sh node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js\"]"
+	paperclipPostgresImageRef            = "docker.io/library/postgres:17-alpine"
+	paperclipPostgresImageDigest         = "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+	paperclipPostgresRelease             = "17-alpine"
+	speechkitImageRef                    = "ghcr.io/kombifyio/speechkit-server:v0.0.0-placeholder"
+	speechkitImageDigest                 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	speechkitRelease                     = "v0.0.0-placeholder"
+	speechkitTTSImageRef                 = "ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1"
+	speechkitTTSImageDigest              = "sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89"
+	speechkitTTSRelease                  = "v0.11.1"
+	woodpeckerImageRef                   = "docker.io/woodpeckerci/woodpecker-server:v3.21.0"
+	woodpeckerImageDigest                = "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
+	woodpeckerRelease                    = "v3.21.0"
+	woodpeckerAgentImageRef              = "docker.io/woodpeckerci/woodpecker-agent:v3.21.0-alpine"
+	woodpeckerAgentImageDigest           = "sha256:9beb35360f55122b4a4042f9e2c00894165237d827447f4ad44f1b7c95434aec"
+	woodpeckerAgentRelease               = "v3.21.0-alpine"
+	redroidImageRef                      = "docker.io/redroid/redroid:16.0.0-250627"
+	redroidImageDigest                   = "sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f"
+	redroidRelease                       = "16.0.0-250627"
+	redroidCommandJSON                   = "[\"androidboot.redroid_gpu_mode=guest\",\"androidboot.use_memfd=true\"]"
+	ollamaImageRef                       = "docker.io/ollama/ollama:0.40.26"
+	ollamaImageDigest                    = "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
+	ollamaRelease                        = "0.40.26"
+	anythingLLMImageRef                  = "docker.io/mintplexlabs/anythingllm:1.21.0"
+	anythingLLMImageDigest               = "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"
+	anythingLLMRelease                   = "1.21.0"
+	anythingLLMEntrypointJSON            = "[\"/bin/bash\",\"-ec\",\"touch /app/server/storage/.env \\u0026\\u0026 ln -sfn /app/server/storage/.env /app/server/.env \\u0026\\u0026 exec /usr/local/bin/docker-entrypoint.sh\"]"
+	kombifyAIConnectorImageRef           = "docker.io/cloudflare/cloudflared:2026.12.2"
+	kombifyAIConnectorImageDigest        = "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4"
+	kombifyAIConnectorRelease            = "2026.12.2"
+	kombifyAIConnectorCommandJSON        = "[\"tunnel\",\"--no-autoupdate\",\"--metrics\",\"127.0.0.1:20241\",\"run\",\"--token-file\",\"/run/secrets/kombify-ai-connector-token\"]"
+	ollamaModelPullImageRef              = "docker.io/ollama/ollama:0.40.26"
+	ollamaModelPullImageDigest           = "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
+	ollamaModelPullRelease               = "0.40.26"
+	ollamaModelPullCommandJSON           = "[\"set -u; model=\\\"$1\\\"; i=0; until ollama list \\u003e/dev/null 2\\u003e\\u00261; do i=$((i+1)); if [ \\\"$i\\\" -ge 120 ]; then echo \\\"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\\\" \\u003e\\u00262; exit 1; fi; sleep 1; done; if ollama show \\\"$model\\\" \\u003e/dev/null 2\\u003e\\u00261; then echo \\\"$model is already present\\\"; else ollama pull \\\"$model\\\" || { echo \\\"Pulling $model into Ollama failed\\\" \\u003e\\u00262; exit 1; }; fi; ollama list | awk 'NR \\u003e 1 {print $1}' | grep -qxF \\\"$model\\\" || { echo \\\"$model is not in the Ollama model list (/api/tags) after the pull\\\" \\u003e\\u00262; exit 1; }; echo \\\"$model is installed\\\"\",\"ollama-model-pull\"]"
+	pterodactylPanelImageRef             = "ghcr.io/pterodactyl/panel:v1.15.3"
+	pterodactylPanelImageDigest          = "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
+	pterodactylPanelRelease              = "v1.15.3"
+	pterodactylPanelCommandJSON          = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
+	pterodactylWingsImageRef             = "ghcr.io/pterodactyl/wings:v1.13.6"
+	pterodactylWingsImageDigest          = "sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7"
+	pterodactylWingsRelease              = "v1.13.6"
+	pterodactylWingsCommandJSON          = "[\"--config\",\"/stackkit/game-data/config.yml\"]"
+	pterodactylDatabaseImageRef          = "docker.io/library/mariadb:11.8"
+	pterodactylDatabaseImageDigest       = "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
+	pterodactylDatabaseRelease           = "11.8"
+	pterodactylCacheImageRef             = "docker.io/valkey/valkey:8.1-alpine"
+	pterodactylCacheImageDigest          = "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"
+	pterodactylCacheRelease              = "8.1-alpine"
+	pterodactylCacheCommandJSON          = "[\"valkey-server\"]"
+	calagopusPanelImageRef               = "ghcr.io/calagopus/panel:1.2.11"
+	calagopusPanelImageDigest            = "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1"
+	calagopusPanelRelease                = "1.2.11"
+	calagopusWingsImageRef               = "ghcr.io/calagopus/wings:1.2.11"
+	calagopusWingsImageDigest            = "sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d"
+	calagopusWingsRelease                = "1.2.11"
+	calagopusWingsCommandJSON            = "[\"--config\",\"/stackkit/game-data/config.yml\"]"
+	calagopusDatabaseImageRef            = "docker.io/library/postgres:18-alpine"
+	calagopusDatabaseImageDigest         = "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+	calagopusDatabaseRelease             = "18-alpine"
+	calagopusCacheImageRef               = "docker.io/valkey/valkey:9-alpine"
+	calagopusCacheImageDigest            = "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"
+	calagopusCacheRelease                = "9-alpine"
+	calagopusCacheCommandJSON            = "[\"valkey-server\"]"
+	pelicanPanelImageRef                 = "ghcr.io/pelican/panel:v1.0.1"
+	pelicanPanelImageDigest              = "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f"
+	pelicanPanelRelease                  = "v1.0.1"
+	pelicanPanelCommandJSON              = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
+	pelicanWingsImageRef                 = "ghcr.io/pelican/wings:v1.0.0"
+	pelicanWingsImageDigest              = "sha256:1e1fe92f8c2b2489b4eed0cb34f22cff7b16c4783bf50c367a28ab8d149aabd5"
+	pelicanWingsRelease                  = "v1.0.0"
+	pelicanWingsCommandJSON              = "[\"/usr/bin/wings\",\"--config\",\"/stackkit/game-data/config.yml\"]"
+	stalwartImageRef                     = "docker.io/stalwartlabs/stalwart:v0.16.27"
+	stalwartImageDigest                  = "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"
+	stalwartRelease                      = "v0.16.27"
+	stalwartEntrypointJSON               = "[\"/bin/sh\",\"-c\",\"set -eu; printf '%s' '{\\\"@type\\\":\\\"RocksDb\\\",\\\"path\\\":\\\"/var/lib/stalwart/\\\"}' \\u003e /etc/stalwart/config.json; secret=$(cat \\\"$STACKKIT_ADMIN_SECRET_FILE\\\"); export STALWART_RECOVERY_ADMIN=\\\"admin:${secret:?}\\\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json \\u0026 pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \\\"$i\\\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \\\"%s\\\"\\\\n' \\\"$STALWART_RECOVERY_ADMIN\\\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\\\"using\\\":[\\\"urn:ietf:params:jmap:core\\\",\\\"urn:stalwart:jmap\\\"],\\\"methodCalls\\\":[[\\\"x:Tracer/get\\\",{\\\"properties\\\":[\\\"id\\\"]},\\\"t0\\\"],[\\\"x:Tracer/set\\\",{\\\"#destroy\\\":{\\\"resultOf\\\":\\\"t0\\\",\\\"name\\\":\\\"x:Tracer/get\\\",\\\"path\\\":\\\"/list/*/id\\\"},\\\"create\\\":{\\\"stdout\\\":{\\\"@type\\\":\\\"Stdout\\\",\\\"level\\\":\\\"info\\\",\\\"ansi\\\":false}}},\\\"t1\\\"],[\\\"x:NetworkListener/set\\\",{\\\"create\\\":{\\\"submission\\\":{\\\"name\\\":\\\"submission\\\",\\\"bind\\\":{\\\"[::]:587\\\":true},\\\"protocol\\\":\\\"smtp\\\",\\\"tlsImplicit\\\":false}}},\\\"l1\\\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\\\"submission\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; grep -q '\\\"stdout\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \\\"$pid\\\"; wait \\\"$pid\\\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json\"]"
 )
 
 // workloadEntryReleases lists, per catalog module, its entry component and
@@ -128,28 +134,28 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "0.95.0", Ref: "ghcr.io/activepieces/activepieces:0.95.0", Digest: "sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39"},
 	}},
 	"stackkits-adguard-home-runtime": {Component: "adguard-home", Images: []workloadReleaseImage{
-		{Release: "v0.107.79", Ref: "docker.io/adguard/adguardhome:v0.107.79", Digest: "sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0"},
+		{Release: "v0.107.80", Ref: "docker.io/adguard/adguardhome:v0.107.80", Digest: "sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c"},
 	}},
 	"stackkits-anythingllm-runtime": {Component: "anythingllm", Images: []workloadReleaseImage{
-		{Release: "1.16.2", Ref: "docker.io/mintplexlabs/anythingllm:1.16.2", Digest: "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"},
+		{Release: "1.21.0", Ref: "docker.io/mintplexlabs/anythingllm:1.21.0", Digest: "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"},
 	}},
 	"stackkits-audiobookshelf-runtime": {Component: "audiobookshelf", Images: []workloadReleaseImage{
-		{Release: "2.36.1", Ref: "ghcr.io/advplyr/audiobookshelf:2.36.1", Digest: "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358"},
+		{Release: "2.39.0", Ref: "ghcr.io/advplyr/audiobookshelf:2.39.0", Digest: "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"},
 	}},
 	"stackkits-basement-core-lite-runtime": {Component: "hub", Images: []workloadReleaseImage{
-		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},
+		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"},
 	}},
 	"stackkits-browserless-runtime": {Component: "browserless", Images: []workloadReleaseImage{
-		{Release: "v2.66.0", Ref: "ghcr.io/browserless/chromium:v2.66.0", Digest: "sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429"},
+		{Release: "v2.68.0", Ref: "ghcr.io/browserless/chromium:v2.68.0", Digest: "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4"},
 	}},
 	"stackkits-calagopus-runtime": {Component: "panel", Images: []workloadReleaseImage{
-		{Release: "1.2.4", Ref: "ghcr.io/calagopus/panel:1.2.4", Digest: "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"},
+		{Release: "1.2.11", Ref: "ghcr.io/calagopus/panel:1.2.11", Digest: "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1"},
 	}},
 	"stackkits-cloud-core-joined-runtime": {Component: "stackkit-server", Images: []workloadReleaseImage{
-		{Release: "3.24", Ref: "docker.io/library/alpine:3.24", Digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"},
+		{Release: "3.25", Ref: "docker.io/library/alpine:3.25", Digest: "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"},
 	}},
 	"stackkits-cloud-core-standalone-runtime": {Component: "hub", Images: []workloadReleaseImage{
-		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},
+		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"},
 	}},
 	"stackkits-cloudreve-runtime": {Component: "cloudreve", Images: []workloadReleaseImage{
 		{Release: "4.20.0", Ref: "docker.io/cloudreve/cloudreve:4.20.0", Digest: "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"},
@@ -161,22 +167,22 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "6.06", Ref: "ghcr.io/dockur/windows:6.06", Digest: "sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea"},
 	}},
 	"stackkits-docling-runtime": {Component: "docling", Images: []workloadReleaseImage{
-		{Release: "v1.35.0", Ref: "quay.io/docling-project/docling-serve-cpu:v1.35.0", Digest: "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"},
+		{Release: "v1.43.0", Ref: "quay.io/docling-project/docling-serve-cpu:v1.43.0", Digest: "sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731"},
 	}},
 	"stackkits-dokuwiki-runtime": {Component: "dokuwiki", Images: []workloadReleaseImage{
-		{Release: "2026-07-14d", Ref: "docker.io/dokuwiki/dokuwiki:2026-07-14d", Digest: "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168"},
+		{Release: "2026-07-14d", Ref: "docker.io/dokuwiki/dokuwiki:2026-07-14d", Digest: "sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97"},
 	}},
 	"stackkits-emby-runtime": {Component: "emby", Images: []workloadReleaseImage{
-		{Release: "4.10.0.40", Ref: "docker.io/emby/embyserver:4.10.0.40", Digest: "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6"},
+		{Release: "4.10.3.0", Ref: "docker.io/emby/embyserver:4.10.3.0", Digest: "sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5"},
 	}},
 	"stackkits-ente-photos-runtime": {Component: "ente-gateway", Images: []workloadReleaseImage{
-		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},
+		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"},
 	}},
 	"stackkits-esphome-runtime": {Component: "esphome", Images: []workloadReleaseImage{
-		{Release: "2026.9.0", Ref: "ghcr.io/esphome/esphome:2026.9.0", Digest: "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"},
+		{Release: "2026.12.3", Ref: "ghcr.io/esphome/esphome:2026.12.3", Digest: "sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22"},
 	}},
 	"stackkits-euro-office-runtime": {Component: "euro-office", Images: []workloadReleaseImage{
-		{Release: "v9.3.4-hotfix.1", Ref: "ghcr.io/euro-office/documentserver:v9.3.4-hotfix.1", Digest: "sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290"},
+		{Release: "v9.3.10", Ref: "ghcr.io/euro-office/documentserver:v9.3.10", Digest: "sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486"},
 	}},
 	"stackkits-forgejo-runner-runtime": {Component: "forgejo-runner", Images: []workloadReleaseImage{
 		{Release: "12.13.3", Ref: "data.forgejo.org/forgejo/runner:12.13.3", Digest: "sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac"},
@@ -191,16 +197,16 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v2026.9.24", Ref: "docker.io/nousresearch/hermes-agent:v2026.9.24", Digest: "sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7"},
 	}},
 	"stackkits-home-assistant-runtime": {Component: "home-assistant", Images: []workloadReleaseImage{
-		{Release: "2026.12.3", Ref: "ghcr.io/home-assistant/home-assistant:2026.12.3", Digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"},
+		{Release: "2026.12.4", Ref: "ghcr.io/home-assistant/home-assistant:2026.12.4", Digest: "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"},
 	}},
 	"stackkits-immich-kiosk-runtime": {Component: "immich-kiosk", Images: []workloadReleaseImage{
-		{Release: "0.45.0", Ref: "ghcr.io/damongolding/immich-kiosk:0.45.0", Digest: "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"},
+		{Release: "0.48.1", Ref: "ghcr.io/damongolding/immich-kiosk:0.48.1", Digest: "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1"},
 	}},
 	"stackkits-immich-lite-runtime": {Component: "immich-server", Images: []workloadReleaseImage{
 		{Release: "v3.4.3", Ref: "ghcr.io/immich-app/immich-server:v3.4.3", Digest: "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"},
 	}},
 	"stackkits-immich-power-tools-runtime": {Component: "immich-power-tools", Images: []workloadReleaseImage{
-		{Release: "0.24.0", Ref: "ghcr.io/immich-power-tools/immich-power-tools:0.24.0", Digest: "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"},
+		{Release: "0.26.0", Ref: "ghcr.io/immich-power-tools/immich-power-tools:0.26.0", Digest: "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"},
 	}},
 	"stackkits-immich-public-proxy-runtime": {Component: "immich-public-proxy", Images: []workloadReleaseImage{
 		{Release: "4.3.2", Ref: "ghcr.io/alangrainger/immich-public-proxy:4.3.2", Digest: "sha256:1bbdd76edbd5de6ae93c8eea0c5297f1764ff7e0afad21f22585f944f0404eeb"},
@@ -212,55 +218,55 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "12.4", Ref: "docker.io/jellyfin/jellyfin:12.4", Digest: "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"},
 	}},
 	"stackkits-litellm-runtime": {Component: "litellm", Images: []workloadReleaseImage{
-		{Release: "v1.114.1", Ref: "ghcr.io/berriai/litellm:v1.114.1", Digest: "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"},
+		{Release: "v1.116.0", Ref: "ghcr.io/berriai/litellm:v1.116.0", Digest: "sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31"},
 	}},
 	"stackkits-marketplace-coolify-runtime": {Component: "coolify", Images: []workloadReleaseImage{
-		{Release: "4.7.5", Ref: "coollabsio/coolify:4.7.5", Digest: "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee"},
+		{Release: "4.7.13", Ref: "coollabsio/coolify:4.7.13", Digest: "sha256:2a6d994513284cae8b5d8a07ae02f981d78fd286e096a0157a2fd38e482191f4"},
 	}},
 	"stackkits-mosquitto-runtime": {Component: "mosquitto", Images: []workloadReleaseImage{
-		{Release: "2.1.2-alpine", Ref: "docker.io/library/eclipse-mosquitto:2.1.2-alpine", Digest: "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"},
+		{Release: "2.1.4-alpine", Ref: "docker.io/library/eclipse-mosquitto:2.1.4-alpine", Digest: "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"},
 	}},
 	"stackkits-n8n-runtime": {Component: "n8n", Images: []workloadReleaseImage{
-		{Release: "3.7.5", Ref: "ghcr.io/n8n-io/n8n:3.7.5", Digest: "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"},
+		{Release: "3.7.8", Ref: "ghcr.io/n8n-io/n8n:3.7.8", Digest: "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"},
 	}},
 	"stackkits-navidrome-runtime": {Component: "navidrome", Images: []workloadReleaseImage{
-		{Release: "0.64.2", Ref: "docker.io/deluan/navidrome:0.64.2", Digest: "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52"},
+		{Release: "0.66.0", Ref: "docker.io/deluan/navidrome:0.66.0", Digest: "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f"},
 	}},
 	"stackkits-nextcloud-runtime": {Component: "nextcloud", Images: []workloadReleaseImage{
-		{Release: "35.0.3-apache", Ref: "docker.io/library/nextcloud:35.0.3-apache", Digest: "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"},
+		{Release: "35.0.4-apache", Ref: "docker.io/library/nextcloud:35.0.4-apache", Digest: "sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1"},
 	}},
 	"stackkits-ntfy-live-runtime": {Component: "ntfy-live", Images: []workloadReleaseImage{
-		{Release: "v2.30.0", Ref: "docker.io/binwiederhier/ntfy:v2.30.0", Digest: "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0"},
+		{Release: "v2.41.0", Ref: "docker.io/binwiederhier/ntfy:v2.41.0", Digest: "sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90"},
 	}},
 	"stackkits-opencloud-runtime": {Component: "opencloud", Images: []workloadReleaseImage{
 		{Release: "8.1.0", Ref: "docker.io/opencloudeu/opencloud-rolling:8.1.0", Digest: "sha256:8fc64ca861739cc62095cd558814f2eba6a90acf5998d884e439b33a47875da8"},
 	}},
 	"stackkits-opencode-runtime": {Component: "opencode", Images: []workloadReleaseImage{
-		{Release: "2.6.7", Ref: "ghcr.io/anomalyco/opencode:2.6.7", Digest: "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"},
+		{Release: "2.7.0", Ref: "ghcr.io/anomalyco/opencode:2.7.0", Digest: "sha256:eec89022e4457f0d8039f279ac30a12724c705a78f5d24ed57cbca2db0d7739c"},
 	}},
 	"stackkits-openhab-runtime": {Component: "openhab", Images: []workloadReleaseImage{
-		{Release: "5.2.5", Ref: "docker.io/openhab/openhab:5.2.5", Digest: "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81"},
+		{Release: "5.3.0", Ref: "docker.io/openhab/openhab:5.3.0", Digest: "sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5"},
 	}},
 	"stackkits-openhands-runtime": {Component: "openhands", Images: []workloadReleaseImage{
-		{Release: "1.24.0", Ref: "ghcr.io/openhands/agent-canvas:1.24.0", Digest: "sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7"},
+		{Release: "1.60.0", Ref: "ghcr.io/openhands/agent-canvas:1.60.0", Digest: "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"},
 	}},
 	"stackkits-paperclip-runtime": {Component: "paperclip", Images: []workloadReleaseImage{
-		{Release: "2026.916.1", Ref: "ghcr.io/paperclipai/paperclip:2026.916.1", Digest: "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c"},
+		{Release: "2026.1221.0", Ref: "ghcr.io/paperclipai/paperclip:2026.1221.0", Digest: "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470"},
 	}},
 	"stackkits-paperless-runtime": {Component: "paperless", Images: []workloadReleaseImage{
-		{Release: "3.1.3", Ref: "ghcr.io/paperless-ngx/paperless-ngx:3.1.3", Digest: "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a"},
+		{Release: "3.6.3", Ref: "ghcr.io/paperless-ngx/paperless-ngx:3.6.3", Digest: "sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517"},
 	}},
 	"stackkits-papra-runtime": {Component: "papra", Images: []workloadReleaseImage{
-		{Release: "26.7.1-rootless", Ref: "ghcr.io/papra-hq/papra:26.7.1-rootless", Digest: "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19"},
+		{Release: "26.8.0-rootless", Ref: "ghcr.io/papra-hq/papra:26.8.0-rootless", Digest: "sha256:05f71d94948fb63b3db76154e292cf5a81521ee15f9f0289a39633b6f2f5e678"},
 	}},
 	"stackkits-passbolt-runtime": {Component: "passbolt", Images: []workloadReleaseImage{
-		{Release: "5.16.0-1-ce-non-root", Ref: "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root", Digest: "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d"},
+		{Release: "5.19.0-1-ce-non-root", Ref: "docker.io/passbolt/passbolt:5.19.0-1-ce-non-root", Digest: "sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1"},
 	}},
 	"stackkits-pelican-runtime": {Component: "panel", Images: []workloadReleaseImage{
-		{Release: "v1.0.0-beta38", Ref: "ghcr.io/pelican/panel:v1.0.0-beta38", Digest: "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a"},
+		{Release: "v1.0.1", Ref: "ghcr.io/pelican/panel:v1.0.1", Digest: "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f"},
 	}},
 	"stackkits-pihole-runtime": {Component: "pihole", Images: []workloadReleaseImage{
-		{Release: "2026.11.0", Ref: "docker.io/pihole/pihole:2026.11.0", Digest: "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"},
+		{Release: "2026.12.0", Ref: "docker.io/pihole/pihole:2026.12.0", Digest: "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026"},
 	}},
 	"stackkits-private-ai-runtime": {Component: "open-webui", Images: []workloadReleaseImage{
 		{Release: "v0.14.3", Ref: "ghcr.io/open-webui/open-webui:v0.14.3", Digest: "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"},
@@ -269,16 +275,16 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v1.15.3", Ref: "ghcr.io/pterodactyl/panel:v1.15.3", Digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"},
 	}},
 	"stackkits-qdrant-runtime": {Component: "qdrant", Images: []workloadReleaseImage{
-		{Release: "v1.20.0", Ref: "docker.io/qdrant/qdrant:v1.20.0", Digest: "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"},
+		{Release: "v1.21.0", Ref: "docker.io/qdrant/qdrant:v1.21.0", Digest: "sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"},
 	}},
 	"stackkits-redroid-runtime": {Component: "redroid", Images: []workloadReleaseImage{
 		{Release: "16.0.0-250627", Ref: "docker.io/redroid/redroid:16.0.0-250627", Digest: "sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f"},
 	}},
 	"stackkits-roundcube-runtime": {Component: "roundcube", Images: []workloadReleaseImage{
-		{Release: "1.6.19-apache", Ref: "docker.io/roundcube/roundcubemail:1.6.19-apache", Digest: "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"},
+		{Release: "1.7.7-apache", Ref: "docker.io/roundcube/roundcubemail:1.7.7-apache", Digest: "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"},
 	}},
 	"stackkits-searxng-runtime": {Component: "searxng", Images: []workloadReleaseImage{
-		{Release: "2026.9.25-12f8b6515", Ref: "docker.io/searxng/searxng:2026.9.25-12f8b6515", Digest: "sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6"},
+		{Release: "2026.12.29-66aa12c6f", Ref: "docker.io/searxng/searxng:2026.12.29-66aa12c6f", Digest: "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8"},
 	}},
 	"stackkits-snappymail-runtime": {Component: "snappymail", Images: []workloadReleaseImage{
 		{Release: "v3.3.3.1", Ref: "docker.io/djmaze/snappymail:v3.3.3.1", Digest: "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f"},
@@ -290,7 +296,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v0.16.27", Ref: "docker.io/stalwartlabs/stalwart:v0.16.27", Digest: "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"},
 	}},
 	"stackkits-tika-runtime": {Component: "tika", Images: []workloadReleaseImage{
-		{Release: "4.0.0-1", Ref: "docker.io/apache/tika:4.0.0-1", Digest: "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"},
+		{Release: "4.3.0-1", Ref: "docker.io/apache/tika:4.3.0-1", Digest: "sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864"},
 	}},
 	"stackkits-vaultwarden-runtime": {Component: "vaultwarden", Images: []workloadReleaseImage{
 		{Release: "1.38.0", Ref: "ghcr.io/dani-garcia/vaultwarden:1.38.0", Digest: "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"},
@@ -302,10 +308,10 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v3.21.0", Ref: "docker.io/woodpeckerci/woodpecker-server:v3.21.0", Digest: "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"},
 	}},
 	"stackkits-workbench-host-runtime": {Component: "workbench-host", Images: []workloadReleaseImage{
-		{Release: "3.14.10-trixie", Ref: "docker.io/library/python:3.14.10-trixie", Digest: "sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff"},
+		{Release: "3.14.11-trixie", Ref: "docker.io/library/python:3.14.11-trixie", Digest: "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561"},
 	}},
 	"stackkits-zigbee2mqtt-runtime": {Component: "zigbee2mqtt", Images: []workloadReleaseImage{
-		{Release: "2.14.1", Ref: "ghcr.io/koenkk/zigbee2mqtt:2.14.1", Digest: "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"},
+		{Release: "2.14.4", Ref: "ghcr.io/koenkk/zigbee2mqtt:2.14.4", Digest: "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"},
 	}},
 }
 
@@ -315,85 +321,85 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 var workloadCompanionReleases = map[string]map[string]workloadCompanionRelease{
 	"stackkits-activepieces-runtime": {
 		"activepieces-postgres": {
-			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
 		},
 		"activepieces-valkey": {
-			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"},
 			VolumeTargets: map[string]string{"cache": "/data"},
 		},
 	},
 	"stackkits-calagopus-runtime": {
 		"panel-database": {
-			Image:         workloadReleaseImage{Release: "18-alpine", Ref: "docker.io/library/postgres:18-alpine", Digest: "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"},
+			Image:         workloadReleaseImage{Release: "18-alpine", Ref: "docker.io/library/postgres:18-alpine", Digest: "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
 		},
 		"panel-cache": {
-			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"},
 			VolumeTargets: map[string]string{"cache": "/data"},
 		},
 	},
 	"stackkits-ente-photos-runtime": {
 		"ente-postgres": {
-			Image:         workloadReleaseImage{Release: "17.6-alpine", Ref: "docker.io/library/postgres:17.6-alpine", Digest: "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"},
+			Image:         workloadReleaseImage{Release: "17.12-alpine", Ref: "docker.io/library/postgres:17.12-alpine", Digest: "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql/data"},
 		},
 	},
 	"stackkits-immich-lite-runtime": {
 		"immich-valkey": {
-			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"},
+			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"},
 		},
 	},
 	"stackkits-immich-runtime": {
 		"immich-valkey": {
-			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"},
+			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"},
 		},
 	},
 	"stackkits-n8n-runtime": {
 		"n8n-postgres": {
-			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
 		},
 	},
 	"stackkits-nextcloud-runtime": {
 		"nextcloud-postgres": {
-			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
 		},
 		"nextcloud-valkey": {
-			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"},
 			VolumeTargets: map[string]string{"cache": "/data"},
 		},
 	},
 	"stackkits-paperclip-runtime": {
 		"paperclip-postgres": {
-			Image:         workloadReleaseImage{Release: "17-alpine", Ref: "docker.io/library/postgres:17-alpine", Digest: "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"},
+			Image:         workloadReleaseImage{Release: "17-alpine", Ref: "docker.io/library/postgres:17-alpine", Digest: "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql/data"},
 		},
 	},
 	"stackkits-paperless-runtime": {
 		"paperless-postgres": {
-			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"},
 			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
 		},
 		"paperless-valkey": {
-			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"},
 			VolumeTargets: map[string]string{"cache": "/data"},
 		},
 	},
 	"stackkits-passbolt-runtime": {
 		"passbolt-mariadb": {
-			Image:         workloadReleaseImage{Release: "11.8.9", Ref: "docker.io/library/mariadb:11.8.9", Digest: "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"},
+			Image:         workloadReleaseImage{Release: "11.8.10", Ref: "docker.io/library/mariadb:11.8.10", Digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"},
 			VolumeTargets: map[string]string{"database": "/var/lib/mysql"},
 		},
 	},
 	"stackkits-pterodactyl-runtime": {
 		"panel-database": {
-			Image:         workloadReleaseImage{Release: "11.8", Ref: "docker.io/library/mariadb:11.8", Digest: "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"},
+			Image:         workloadReleaseImage{Release: "11.8", Ref: "docker.io/library/mariadb:11.8", Digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"},
 			VolumeTargets: map[string]string{"database": "/var/lib/mysql"},
 		},
 		"panel-cache": {
-			Image:         workloadReleaseImage{Release: "8.1-alpine", Ref: "docker.io/valkey/valkey:8.1-alpine", Digest: "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"},
+			Image:         workloadReleaseImage{Release: "8.1-alpine", Ref: "docker.io/valkey/valkey:8.1-alpine", Digest: "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"},
 			VolumeTargets: map[string]string{"cache": "/data"},
 		},
 	},

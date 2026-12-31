@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "224d6adeeb8810c2e118b30c979a13ef90cd51af",
-  "authority_bundle_sha256": "a6df1a2d1329667c530a0f131bd9163785259adb88bedbe6b02affeeea413006",
+  "source_sha": "a4012ddf8436de6c69647d01a442c5ac1de8fe35",
+  "authority_bundle_sha256": "e771cf8d772dfc6d900ec74c7ce458c79f055d8430545d9b0de9ca6ec4bd60e7",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -381,8 +381,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -396,7 +396,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "3750af606f5e4d5a31b2cfcc70592c0c255f79d5444a9345d792cb81effaf934"
+              "profile_sha256": "c0724f9119c211d5630908beb2faba96263c20370049f38a052c1bd3ca24b935"
             },
             {
               "id": "nvidia",
@@ -4318,8 +4318,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -4333,7 +4333,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "41392fccc5f8d72417ea42d52dc9a057b8097fcec4a8cd2b955fc37f7d1cf214"
+              "profile_sha256": "15b0d48403fb73e7f44f3a9aa24e457c714bc5bce24a09f5de5fd7d0b496728a"
             },
             {
               "id": "nvidia",
@@ -6905,8 +6905,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -6920,7 +6920,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "3750af606f5e4d5a31b2cfcc70592c0c255f79d5444a9345d792cb81effaf934"
+              "profile_sha256": "c0724f9119c211d5630908beb2faba96263c20370049f38a052c1bd3ca24b935"
             },
             {
               "id": "nvidia",
@@ -10679,8 +10679,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -10694,7 +10694,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "41392fccc5f8d72417ea42d52dc9a057b8097fcec4a8cd2b955fc37f7d1cf214"
+              "profile_sha256": "15b0d48403fb73e7f44f3a9aa24e457c714bc5bce24a09f5de5fd7d0b496728a"
             },
             {
               "id": "nvidia",
@@ -13170,8 +13170,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -13185,7 +13185,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "3750af606f5e4d5a31b2cfcc70592c0c255f79d5444a9345d792cb81effaf934"
+              "profile_sha256": "c0724f9119c211d5630908beb2faba96263c20370049f38a052c1bd3ca24b935"
             },
             {
               "id": "nvidia",
@@ -17231,8 +17231,8 @@
                 "access": "rocm-device-nodes",
                 "images": {
                   "ollama": {
-                    "ref": "docker.io/ollama/ollama:0.34.0-rocm",
-                    "digest": "36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+                    "ref": "docker.io/ollama/ollama:0.40.26-rocm",
+                    "digest": "cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"
                   }
                 }
               },
@@ -17246,7 +17246,7 @@
                   "ref": "Kombify GPU runtime support envelope"
                 }
               },
-              "profile_sha256": "41392fccc5f8d72417ea42d52dc9a057b8097fcec4a8cd2b955fc37f7d1cf214"
+              "profile_sha256": "15b0d48403fb73e7f44f3a9aa24e457c714bc5bce24a09f5de5fd7d0b496728a"
             },
             {
               "id": "nvidia",
@@ -21358,5 +21358,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "871bccdaa131d0a6a0c502a66586fd131490b62043cef8f65b015ef14a7ba69f"
+  "catalog_sha256": "1803aee0fc4fc20fa91ab1b9c90731c46a8f7dffa94d9c93691d246393082534"
 }

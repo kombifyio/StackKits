@@ -73,7 +73,7 @@ Contract: foundation.#ModuleContract & {
 			name:  "homepage"
 			type:  "dashboard"
 			image: "ghcr.io/gethomepage/homepage"
-			tag:   "latest"
+			tag:   "latest@sha256:4a82cc6e2cd63d709039a9ea8827274751a1bb04575ef354b8f7295c1d5403b3"
 			upstream: {
 				github: {repo: "gethomepage/homepage"}
 			}
@@ -252,7 +252,7 @@ Contract: foundation.#ModuleContract & {
 			name:  "homepage-socket-proxy"
 			type:  "infrastructure"
 			image: "tecnativa/docker-socket-proxy"
-			tag:   "latest"
+			tag:   "latest@sha256:db498882be4d6725fecebfe4654e69738ace919c783702d7116dd650aeeda57a"
 			upstream: {
 				github: {repo: "Tecnativa/docker-socket-proxy"}
 			}

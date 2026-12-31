@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel"
 			type:     "application"
 			image:    "ghcr.io/pelican/panel"
-			tag:      "v1.0.0-beta38@sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a"
+			tag:      "v1.0.1@sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f"
 			required: false
 			status:   "implemented"
 
@@ -107,7 +107,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "wings"
 			type:     "application"
 			image:    "ghcr.io/pelican/wings"
-			tag:      "v1.0.0-beta29@sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846"
+			tag:      "v1.0.0@sha256:1e1fe92f8c2b2489b4eed0cb34f22cff7b16c4783bf50c367a28ab8d149aabd5"
 			required: false
 			status:   "implemented"
 

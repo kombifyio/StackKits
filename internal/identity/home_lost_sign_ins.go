@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"slices"
+	"time"
 
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/pocketid"
@@ -18,10 +21,17 @@ import (
 // therefore ends every Pocket ID session of a person within seconds of a
 // removal. Their other devices keep their enrollment and confirm with the
 // passkey once.
+//
+// Pocket ID ends the person's unused one-time links with the sessions. A link
+// that was open when the device was removed is therefore gone too, and whoever
+// issues a new one calls EndLostHomeSignIns first, or the signer would end it
+// seconds later.
 const (
 	homeEndedSignInsPath     = ".stackkit/custody/home-verifier/ended-sign-ins.json"
 	homeEndedSignInsSchema   = "stackkit.home-ended-sign-ins/v1"
 	homeEndedSignInsMaxBytes = 256 << 10
+	// One pass asks Pocket ID once per person; wait for it this long at most.
+	homeEndedSignInsLockWait = 30 * time.Second
 )
 
 // homeEndedSignIns lists the removed devices whose person was signed out.
@@ -69,6 +79,21 @@ func lostHomeSignIns(root string) (removed []string, open []HomeDevice, known []
 	return removed, open, record.Devices, nil
 }
 
+// startHomeEndedSignIns writes the first record before a device is removed, so
+// that this removal already counts as open.
+func startHomeEndedSignIns(ctx context.Context, root string) {
+	if homeJoined(root) {
+		return
+	}
+	if _, err := loadHomeEndedSignIns(root); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	// Without a record nobody is signed out, so Pocket ID is not needed.
+	if err := endLostHomeSignInsWith(ctx, root, func(string) error { return errors.New("identity: the first record signs nobody out") }); err != nil {
+		slog.Warn("the record of ended sign-ins could not be started; a removed device may stay signed in to Pocket ID", "error", err)
+	}
+}
+
 func homeSignInsToEnd(root string) bool {
 	if homeJoined(root) {
 		return false
@@ -77,12 +102,15 @@ func homeSignInsToEnd(root string) bool {
 	return err == nil && len(open) != 0
 }
 
-func endLostHomeSignIns(ctx context.Context, root string) error {
+// EndLostHomeSignIns signs out the people whose device was removed since the
+// last pass. The signer and a link issuer never overlap: when it returns nil,
+// no earlier removal can end a link issued from here on.
+func EndLostHomeSignIns(ctx context.Context, root string) error {
 	// A joined server has no Pocket ID; the Authority ends the sessions.
 	if homeJoined(root) {
 		return nil
 	}
-	return endLostHomeSignInsWith(root, func(account string) error {
+	return endLostHomeSignInsWith(ctx, root, func(account string) error {
 		key, err := localevidence.ReadBasementRuntimePocketIDAdminKey(root)
 		if err != nil {
 			return err
@@ -91,7 +119,12 @@ func endLostHomeSignIns(ctx context.Context, root string) error {
 	})
 }
 
-func endLostHomeSignInsWith(root string, end func(account string) error) error {
+func endLostHomeSignInsWith(ctx context.Context, root string, end func(account string) error) error {
+	release, err := lockHomeEndedSignIns(ctx, root)
+	if err != nil {
+		return err
+	}
+	defer release()
 	removed, open, known, err := lostHomeSignIns(root)
 	if err != nil {
 		return err
@@ -128,4 +161,21 @@ func endLostHomeSignInsWith(root string, end func(account string) error) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+func lockHomeEndedSignIns(ctx context.Context, root string) (func(), error) {
+	ctx, cancel := context.WithTimeout(ctx, homeEndedSignInsLockWait)
+	defer cancel()
+	for {
+		release, err := localevidence.AcquireCustodyLock(root, homeEndedSignInsPath, 1)
+		var busy *confinedfs.OutputLockBusyError
+		if !errors.As(err, &busy) {
+			return release, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }

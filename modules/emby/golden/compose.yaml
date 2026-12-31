@@ -1,7 +1,7 @@
 name: stackkit-media-main
 services:
     emby:
-        image: docker.io/emby/embyserver:4.10.0.40@sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6
+        image: docker.io/emby/embyserver:4.10.3.0@sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5
         restart: unless-stopped
         logging:
             driver: json-file

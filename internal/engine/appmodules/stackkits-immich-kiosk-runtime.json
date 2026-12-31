@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-immich-kiosk-runtime",
   "workloadRef": "photos-kiosk",
   "alternativeRef": "immich-kiosk",
-  "release": "0.45.0",
+  "release": "0.48.1",
   "entryComponent": "immich-kiosk",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -200,8 +200,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/damongolding/immich-kiosk:0.45.0",
-        "digest": "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"
+        "ref": "ghcr.io/damongolding/immich-kiosk:0.48.1",
+        "digest": "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1"
       },
       "nativeSecretReader": "file-suffix",
       "settingVariants": [

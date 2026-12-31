@@ -95,10 +95,11 @@ var nativeDockerSpecialReaders = map[string]map[string]nativeDockerSecretReader{
 	"stackkits-immich-runtime":      {"immich-postgres-init": immichInitPgpassReader},
 	"stackkits-immich-lite-runtime": {"immich-postgres-init": immichInitPgpassReader},
 	// immich-power-tools reads IMMICH_API_KEY (and DB_PASSWORD) only from
-	// its environment. Image config at the pin: Entrypoint
-	// ["docker-entrypoint.sh"], Cmd ["node", "server.js"], user nextjs.
+	// its environment. Image config: Entrypoint ["docker-entrypoint.sh"],
+	// Cmd ["node", "server.js"], user nextjs. `module raise` refuses a version
+	// whose start differs (assumedStarts).
 	"stackkits-immich-power-tools-runtime": {"immich-power-tools": {Shim: &nativeDockerShim{
-		ImageDigest: "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4",
+		ImageDigest: immichPowerToolsImageDigest,
 		Entrypoint:  []string{"docker-entrypoint.sh"}, Command: []string{"node", "server.js"},
 	}}},
 	// SearXNG reads server.secret_key from settings.yml unless SEARXNG_SECRET

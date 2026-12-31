@@ -37,7 +37,7 @@
       "state": "qualified-provider-started",
       "observations": [
         "The supported existing-node lifecycle preserves the same data volume/database, encryption key, clients, users, groups and app data.",
-        "Only the qualified digest starts, and its genuine embedded migration 20261025060000 completes without a dirty migration state.",
+        "Only the qualified digest starts, and its genuine embedded migration 20261210090000 completes without a dirty migration state.",
         "All serving replicas report the admitted digest and authenticated membership capability. No old/new rolling overlap is allowed."
       ]
     },

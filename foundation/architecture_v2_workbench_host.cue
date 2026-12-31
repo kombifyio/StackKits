@@ -3,7 +3,7 @@ package foundation
 
 import "encoding/json"
 
-_architectureV2WorkbenchHostImage: {ref: "docker.io/library/python:3.14.10-trixie", digest: "sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff"}
+_architectureV2WorkbenchHostImage: {ref: "docker.io/library/python:3.14.11-trixie", digest: "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561"}
 _architectureV2WorkbenchHostStack: _architectureV2WorkloadTerramateStack & {_slug: "workbench-host", _placement: {scope: "node-local", cardinality: "one-per-node"}}
 _architectureV2WorkbenchHostProviders: [{
 	metadata: {id: "stackkits-workbench-host", version: "1.0.0"}
@@ -51,7 +51,7 @@ _architectureV2WorkbenchHostModules: [{
 		health: {kind: "http", path: "/.well-known/kombify-workbench-host", port: 3773}, resources: {memoryLimit: "4g", memoryReservation: "512m"}
 	}]}
 	renderUnits: [{
-		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:fa4168b4daa867c03478d66138a068a3d37c89b39bfbd09bb402db0dd944991a"
+		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:068f4f0edf2ef5bddce3396179ebe107db869caa2a5be53d03cf352055169dc0"
 		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: [], outputs: ["workloads/workbench-host/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
 		serviceEndpoints: [{serviceRef: "dev-workbench", upstreamProtocol: "http", targetPort: 3773, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "workbench-host-http", data: {bindingRef: "dev-workbench", requiredClasses: ["personal"], locality: "primary-site"}}]
 	}, _architectureV2WorkbenchHostStack.unit]

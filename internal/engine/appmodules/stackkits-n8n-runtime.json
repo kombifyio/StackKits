@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-n8n-runtime",
   "workloadRef": "automation-workflows",
   "alternativeRef": "n8n",
-  "release": "3.7.5",
+  "release": "3.7.8",
   "entryComponent": "n8n",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -172,8 +172,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/n8n-io/n8n:3.7.5",
-        "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"
+        "ref": "ghcr.io/n8n-io/n8n:3.7.8",
+        "digest": "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"
       },
       "nativeSecretReader": "file-suffix",
       "settingVariants": [
@@ -305,7 +305,7 @@
       "healthFailure": "blocking",
       "image": {
         "ref": "docker.io/library/postgres:18",
-        "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+        "digest": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
       },
       "nativeSecretReader": "file-suffix",
       "dependsOn": [],

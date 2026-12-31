@@ -74,7 +74,7 @@ var (
 	}
 	enteS3Entrypoint = []string{"/bin/sh", "-ec"}
 	enteS3Command    = []string{
-		`mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY="$(cat "$STACKKIT_S3_ACCESS_KEY_FILE")"; export ROOT_SECRET_KEY="$(cat "$STACKKIT_S3_SECRET_KEY_FILE")"; exec /app/versitygw --port :7070 --region eu-central-1 posix /data/s3`,
+		`mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY="$(cat "$STACKKIT_S3_ACCESS_KEY_FILE")"; export ROOT_SECRET_KEY="$(cat "$STACKKIT_S3_SECRET_KEY_FILE")"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3`,
 	}
 	enteS3SecretFiles = []selectedPaaSSecretFile{
 		custodyFile("s3-access-key", "STACKKIT_S3_ACCESS_KEY_FILE"),

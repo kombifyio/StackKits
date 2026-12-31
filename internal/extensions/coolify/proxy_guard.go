@@ -6,12 +6,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	CookieScrubberBaseImageRef    = "docker.io/library/alpine:3.24"
-	CookieScrubberBaseImageDigest = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+	CookieScrubberBaseImageRef    = coreimages.ServerBaseRef
+	CookieScrubberBaseImageDigest = coreimages.ServerBaseDigest
 	CoolifyProxyImageRef          = "traefik:v3.6.13"
 
 	NetworkBasementCore           = "basement-core"

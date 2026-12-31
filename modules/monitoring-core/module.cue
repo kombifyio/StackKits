@@ -158,7 +158,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "victoriametrics"
 		type:  "database"
 		image: "victoriametrics/victoria-metrics"
-		tag:   "1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20"
+		tag:   "v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14"
 		upstream: {
 			github: {repo: "VictoriaMetrics/VictoriaMetrics"}
 		}

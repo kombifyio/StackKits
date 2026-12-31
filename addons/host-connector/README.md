@@ -28,6 +28,14 @@ sudo stackkit connector remove    # deletes the service and the pairing
 - **Pairing:** a person pastes the pairing at a hidden prompt. The one-time
   token goes to the connector's environment once and is stored nowhere. A
   pairing made for another server is refused.
+- **Without a pairing:** a new server that was never paired can ask kombify
+  itself (`stackkit connector request`, run by its Homelab Guard while Homelab
+  allows it with a signed statement of a few minutes, which root checks first).
+  The connector makes its key on the server, the Guard vouches for
+  it, and the owner approves the server once on kombify's pairing page. The
+  credential then goes straight to the connector. A request that ends without a
+  pairing is deleted with its key and credential. Every other server needs a
+  pasted pairing.
 - **Rights:** the service runs as root with four file capabilities, a read-only
   system, no home directories and no devices. It writes only its own state and
   `/opt/stackkit`. Root with access to Docker stays powerful; the sandbox stops

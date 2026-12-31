@@ -9,7 +9,7 @@ SingleServiceApplications: {
 		repository:  "docker.io/dokuwiki/dokuwiki"
 		upstream:    "dokuwiki/dokuwiki"
 		tag:         "2026-07-14d"
-		digest:      "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168"
+		digest:      "sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97"
 		port:        8080
 		probe:       "/health.php"
 		persist:     [{id: "storage", target: "/storage"}]
@@ -29,8 +29,8 @@ SingleServiceApplications: {
 		description: "Opt-in filtered DNS on port 53535 for a trusted home LAN. No router, DHCP, NTP or host DNS changes."
 		repository:  "docker.io/pihole/pihole"
 		upstream:    "pi-hole/docker-pi-hole"
-		tag:         "2026.11.0"
-		digest:      "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"
+		tag:         "2026.12.0"
+		digest:      "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026"
 		port:        8080
 		probe:       "/admin/login"
 		persist:     [{id: "config", target: "/etc/pihole"}]

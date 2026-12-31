@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -212,6 +213,7 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 	}
 	// Only the Owner's devices recover. An unknown Owner counts as every account.
 	owner, _ := recoveryOwnerSubject(root)
+	startHomeEndedSignIns(context.Background(), root)
 	var revoked []HomeDevice
 	err := updateHomeDeviceRegistry(root, func(registry *homeDeviceRegistry) error {
 		for index := range registry.Devices {

@@ -1,7 +1,7 @@
 name: stackkit-smart-home-main
 services:
     openhab:
-        image: docker.io/openhab/openhab:5.2.5@sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81
+        image: docker.io/openhab/openhab:5.3.0@sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5
         restart: unless-stopped
         logging:
             driver: json-file

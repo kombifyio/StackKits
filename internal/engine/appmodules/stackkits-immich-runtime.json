@@ -450,7 +450,7 @@
       "healthFailure": "blocking",
       "image": {
         "ref": "docker.io/valkey/valkey:9",
-        "digest": "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+        "digest": "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"
       },
       "command": [
         "valkey-server"

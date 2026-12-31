@@ -138,7 +138,7 @@
     "templateRef": "builtin://workloads/mosquitto/bundle/v3.json",
     "templateVersion": "3.0.0",
     "forbidAccelerator": true,
-    "schemaBoundary": "provider-lifecycle:not-owned|components:mosquitto|release:2.1.2-alpine|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network",
+    "schemaBoundary": "provider-lifecycle:not-owned|components:mosquitto|release:2.1.4-alpine|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network",
     "schemaFormat": "workload-bundle/v3"
   },
   "delivery": {
@@ -155,7 +155,7 @@
     "setupMode": "manual"
   },
   "moduleRef": "stackkits-mosquitto-runtime",
-  "release": "2.1.2-alpine",
+  "release": "2.1.4-alpine",
   "settings": [
     {
       "id": "lan-listener",
@@ -218,8 +218,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/library/eclipse-mosquitto:2.1.2-alpine",
-        "digest": "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"
+        "ref": "docker.io/library/eclipse-mosquitto:2.1.4-alpine",
+        "digest": "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
       },
       "command": [
         "/bin/sh",

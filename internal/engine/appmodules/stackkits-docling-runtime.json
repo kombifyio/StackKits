@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-docling-runtime",
   "workloadRef": "ai-documents",
   "alternativeRef": "docling",
-  "release": "v1.35.0",
+  "release": "v1.43.0",
   "entryComponent": "docling",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -127,8 +127,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "quay.io/docling-project/docling-serve-cpu:v1.35.0",
-        "digest": "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
+        "ref": "quay.io/docling-project/docling-serve-cpu:v1.43.0",
+        "digest": "sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731"
       },
       "settingVariants": [
         {

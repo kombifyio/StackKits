@@ -4,28 +4,28 @@
 package coreimages
 
 const (
-	RouterRef              = "ghcr.io/traefik/traefik:v3"
-	RouterDigest           = "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
+	RouterRef              = "ghcr.io/traefik/traefik:v3.8.3"
+	RouterDigest           = "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7"
 	Router                 = RouterRef + "@" + RouterDigest
-	SocketProxyRef         = "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-	SocketProxyDigest      = "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
+	SocketProxyRef         = "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
+	SocketProxyDigest      = "sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459"
 	SocketProxy            = SocketProxyRef + "@" + SocketProxyDigest
 	HubRef                 = "docker.io/library/nginx:alpine"
-	HubDigest              = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+	HubDigest              = "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 	Hub                    = HubRef + "@" + HubDigest
-	TinyAuthRef            = "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-	TinyAuthDigest         = "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
+	TinyAuthRef            = "ghcr.io/tinyauthapp/tinyauth:v5.2.0"
+	TinyAuthDigest         = "sha256:220aa235c76393a73fece831d7ba967b8698d3907fd8e3c4c952f699c7b142a5"
 	TinyAuth               = TinyAuthRef + "@" + TinyAuthDigest
-	KopiaRef               = "docker.io/kopia/kopia:0.18.2"
-	KopiaDigest            = "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043"
+	KopiaRef               = "docker.io/kopia/kopia:0.23.1"
+	KopiaDigest            = "sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e"
 	Kopia                  = KopiaRef + "@" + KopiaDigest
-	ServerBaseRef          = "docker.io/library/alpine:3.24"
-	ServerBaseDigest       = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+	ServerBaseRef          = "docker.io/library/alpine:3.25"
+	ServerBaseDigest       = "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
 	ServerBase             = ServerBaseRef + "@" + ServerBaseDigest
 	BasementPocketIDRef    = "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091"
 	BasementPocketIDDigest = "sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"
 	BasementPocketID       = BasementPocketIDRef + "@" + BasementPocketIDDigest
-	CloudPocketIDRef       = "ghcr.io/pocket-id/pocket-id:v3.0.0"
-	CloudPocketIDDigest    = "sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
+	CloudPocketIDRef       = "ghcr.io/pocket-id/pocket-id:v3.5.0"
+	CloudPocketIDDigest    = "sha256:020da8d8b8c851c068fde0aa57940dd4cf85570d0970288fe6b838870b54b72b"
 	CloudPocketID          = CloudPocketIDRef + "@" + CloudPocketIDDigest
 )

@@ -112,7 +112,7 @@ func RefreshHomeAccountGroups(ctx context.Context, root string, now time.Time) e
 func keepHomeAccountGroupsCurrent(ctx context.Context, root string) {
 	for {
 		refresh, cancel := context.WithTimeout(ctx, 30*time.Second)
-		ended := endLostHomeSignIns(refresh, root)
+		ended := EndLostHomeSignIns(refresh, root)
 		if ended != nil {
 			slog.Warn("Pocket ID sessions of the people whose device was removed were not ended; retrying", "error", ended)
 		}

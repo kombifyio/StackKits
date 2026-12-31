@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "paperclip"
 		type:     "application"
 		image:    "ghcr.io/paperclipai/paperclip"
-		tag:      "2026.916.1@sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c"
+		tag:      "2026.1221.0@sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470"
 		required: false
 		status:   "implemented"
 

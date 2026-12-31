@@ -107,7 +107,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel-database"
 			type:     "database"
 			image:    "docker.io/library/mariadb"
-			tag:      "11.8@sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"
+			tag:      "11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
 			required: false
 			status:   "implemented"
 
@@ -152,7 +152,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel-cache"
 			type:     "cache"
 			image:    "docker.io/valkey/valkey"
-			tag:      "8.1-alpine@sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"
+			tag:      "8.1-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"
 			required: false
 			status:   "implemented"
 
@@ -197,7 +197,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "wings"
 			type:     "application"
 			image:    "ghcr.io/pterodactyl/wings"
-			tag:      "v1.13.3@sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c"
+			tag:      "v1.13.6@sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7"
 			required: false
 			status:   "implemented"
 

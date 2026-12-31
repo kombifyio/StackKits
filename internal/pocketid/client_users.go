@@ -81,7 +81,9 @@ func (c *Client) DeleteUserWebAuthnCredential(ctx context.Context, userID, crede
 	return nil
 }
 
-// RevokeUserSessions signs one exact user out of every PocketID session.
+// RevokeUserSessions signs one exact user out of every PocketID session. Since
+// Pocket ID v3.5.0 it also ends their unused one-time links, so issue a new
+// link only after it.
 func (c *Client) RevokeUserSessions(ctx context.Context, userID string) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || strings.ContainsAny(userID, "/?#") {

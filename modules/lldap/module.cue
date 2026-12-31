@@ -93,7 +93,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "lldap"
 		type:     "directory"
 		image:    "lldap/lldap"
-		tag:      "latest"
+		tag:      "latest@sha256:078a1704462c531aedd94fa6f2706b11e5541e9a2e889fff9d58a9cf2bc19073"
 		required: false
 		status:   "planned"
 		needs: ["traefik"]

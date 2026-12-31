@@ -11,10 +11,10 @@ import "strings"
 // catalog pins. The path is the decoded request path; repeated slashes are
 // collapsed first, so the classification only ever widens.
 //
-// Pocket ID v3.0.0 makes this rule exact instead of a route list: its router
+// Pocket ID v3 makes this rule exact instead of a route list: its router
 // panics unless every route that requires an admin scope is registered below
 // `AdminPathPrefix` (`"/api/admin/"`) and no other route is
-// (pocket-id/pocket-id v3.0.0 backend/internal/authz/router.go). The name is
+// (pocket-id/pocket-id v3.5.0 backend/internal/authz/router.go). The name is
 // misleading: the MCP endpoint lives below the prefix too (`/api/admin/mcp`),
 // by design, so a proxy that keeps the admin API private also keeps the AI
 // assistant surface private.

@@ -117,7 +117,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "activepieces-postgres"
 			type:     "database"
 			image:    "docker.io/library/postgres"
-			tag:      "18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+			tag:      "18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
 			required: false
 			status:   "implemented"
 
@@ -166,7 +166,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "activepieces-valkey"
 			type:     "cache"
 			image:    "docker.io/valkey/valkey"
-			tag:      "9-alpine@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+			tag:      "9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"
 			required: false
 			status:   "implemented"
 

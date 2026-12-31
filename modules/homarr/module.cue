@@ -57,7 +57,7 @@ Contract: foundation.#ModuleContract & {
 			name:  "homarr"
 			type:  "dashboard"
 			image: "ghcr.io/homarr-labs/homarr"
-			tag:   "v2.15.0"
+			tag:   "v2.17.1@sha256:b0b3ce2b5c025331b78c899938eefc56e073bfe973cb387a0d44957cf60ef33a"
 			upstream: github: {repo: "homarr-labs/homarr"}
 			required: false
 			status:   "beta"
@@ -113,7 +113,7 @@ Contract: foundation.#ModuleContract & {
 			name:     _proxy
 			type:     "infrastructure"
 			image:    "tecnativa/docker-socket-proxy"
-			tag:      "v0.5.0"
+			tag:      "v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459"
 			required: false
 			status:   "beta"
 			placement: {nodeType: "main", strategy: "single"}

@@ -148,7 +148,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "speechkit-tts"
 			type:     "backend"
 			image:    "ghcr.io/remsky/kokoro-fastapi-cpu"
-			tag:      "v0.9.0@sha256:ee3111d6a2c903ed62f3b4fa19543c6901205ed39fce3c177e895b34a8386b9c"
+			tag:      "v0.11.1@sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89"
 			required: false
 			status:   "implemented"
 

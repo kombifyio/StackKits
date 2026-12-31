@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "qdrant"
 		type:     "application"
 		image:    "docker.io/qdrant/qdrant"
-		tag:      "v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
+		tag:      "v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"
 		required: false
 		status:   "implemented"
 

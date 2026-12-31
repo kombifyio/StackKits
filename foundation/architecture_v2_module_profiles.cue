@@ -525,7 +525,7 @@ _architectureV2PrivateAIAcceleratorProfiles: {
 		components: ["ollama"]
 		accelerator: {
 			vendor: "amd", access: "rocm-device-nodes"
-			images: ollama: {ref: "docker.io/ollama/ollama:0.34.0-rocm", digest: "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"}
+			images: ollama: {ref: "docker.io/ollama/ollama:0.40.26-rocm", digest: "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"}
 		}
 		provenance: reservation: _architectureV2AcceleratorEnvelopeProvenance
 	}
@@ -551,7 +551,7 @@ _architectureV2AnythingLLMAcceleratorProfiles: {
 		components: ["ollama"]
 		accelerator: {
 			vendor: "amd", access: "rocm-device-nodes"
-			images: ollama: {ref: "docker.io/ollama/ollama:0.34.0-rocm", digest: "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"}
+			images: ollama: {ref: "docker.io/ollama/ollama:0.40.26-rocm", digest: "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f"}
 		}
 		provenance: reservation: _architectureV2AcceleratorEnvelopeProvenance
 	}

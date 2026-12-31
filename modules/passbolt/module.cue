@@ -52,7 +52,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "passbolt"
 			type:     "application"
 			image:    "docker.io/passbolt/passbolt"
-			tag:      "5.16.0-1-ce-non-root@sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d"
+			tag:      "5.19.0-1-ce-non-root@sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1"
 			required: false
 			status:   "implemented"
 			needs: ["passbolt-mariadb"]
@@ -129,7 +129,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "passbolt-mariadb"
 			type:     "database"
 			image:    "docker.io/library/mariadb"
-			tag:      "11.8.9@sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"
+			tag:      "11.8.10@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
 			required: false
 			status:   "implemented"
 

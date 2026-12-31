@@ -1,7 +1,7 @@
 // Package pocketid is a thin HTTP client for the PocketID admin API.
 //
-// API surface notes (verified against pocket-id/pocket-id v3.0.0, commit
-// f7e174f, release 2026-12-10, and its upgrade guide at
+// API surface notes (verified against pocket-id/pocket-id v3.0.0 and v3.5.0,
+// the two versions the catalog pins, and the upgrade guide at
 // https://pocket-id.org/docs/setup/upgrade-to-v3):
 //
 //   - Auth header is `X-API-Key` (case-insensitive). PocketID does NOT use

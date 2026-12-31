@@ -5,7 +5,7 @@
 // other Automation workloads; shares no workflow state with them.
 package foundation
 
-_architectureV2N8nImage: {ref: "ghcr.io/n8n-io/n8n:3.7.5", digest: "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"}
+_architectureV2N8nImage: {ref: "ghcr.io/n8n-io/n8n:3.7.8", digest: "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce"}
 
 _architectureV2N8nComputeProfile: #ModuleComputeProfileV2 & {
 	description: "Self-hosted n8n visual workflow editor with its PostgreSQL 18 database on one owner-operated node (home hardware or owner's own VPS; never kombify-managed). Telemetry and version checks stay off by default; the editor is private."
@@ -199,7 +199,7 @@ _architectureV2N8nModules: [
 			id: "n8n", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/n8n/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:7eca7e52ac2be519dfb6bad8575bc6f7c0e44de5f8ddcfd49791b548431dadf9"
+			contractHash: "sha256:b4708781fae283e7f1b50a71e91d5cc2f1d0603ec33eee9c80b5443b54a5fca3"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "encryption-key"]

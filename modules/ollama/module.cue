@@ -38,7 +38,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "ollama"
 		type:     "application"
 		image:    "docker.io/ollama/ollama"
-		tag:      "0.34.0@sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+		tag:      "0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
 		required: false
 		status:   "implemented"
 

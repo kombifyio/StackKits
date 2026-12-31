@@ -37,7 +37,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "workbench-host"
 		type:     "application"
 		image:    "docker.io/library/python"
-		tag:      "3.14.10-trixie@sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff"
+		tag:      "3.14.11-trixie@sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561"
 		required: false
 		status:   "implemented"
 

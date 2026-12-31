@@ -37,7 +37,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "nginx-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/nginx"
-			tag:      "1.30.9-1@sha256:5154336ee62db163a18a06f3682fa8cdf6118cecee58ac1bf22cad30dd774549"
+			tag:      "1.30.9-2@sha256:8b294f6793819edba9107c83bd6cbb3f6552de8f43a26e8978f2c77ccf1d7e62"
 			required: false
 			status:   "implemented"
 
@@ -90,7 +90,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "postfix-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/postfix"
-			tag:      "3.10.13-2@sha256:e09eb576c58bbb88d577192904275266d3f7520feed39811700991ade95e96ec"
+			tag:      "3.10.13-3@sha256:8dce5b9657a88a5813af18bcfec73cf1c8db0322b1b53f2bbe51affe45ef14c3"
 			required: false
 			status:   "implemented"
 
@@ -135,7 +135,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "dovecot-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/dovecot"
-			tag:      "2.3.21.1-6@sha256:e20a63a072150b73737d484f9abd4d2ae0dbc47c3a2dc99b0dc9774dce2dd503"
+			tag:      "2.3.21.1-8@sha256:a1995932c0a887b4b2e00ca787b6deabde1e5d7f6bb6afecefbf1becba478028"
 			required: false
 			status:   "implemented"
 
@@ -186,7 +186,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "rspamd-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/rspamd"
-			tag:      "4.3.2-1@sha256:1cb42d655b05d37111a2789d2839db58dc931126e77360588b7ad8c167eb0c69"
+			tag:      "4.3.2-2@sha256:7765a87bde9c1890eaa488ec81d21a826a395b7729e6871cf84048503267066c"
 			required: false
 			status:   "implemented"
 
@@ -235,7 +235,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "sogo-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/sogo"
-			tag:      "5.12.14-1@sha256:38a7243e4b2c43fb48c67150cf1458bc7e3038c4135799bff1b857ef9d8ebab9"
+			tag:      "5.12.15-1@sha256:d461b8d431135248e86687c2ba34991562516c5682da101f7650995af4c4919c"
 			required: false
 			status:   "implemented"
 
@@ -275,7 +275,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "php-fpm-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/phpfpm"
-			tag:      "8.5.14-1@sha256:16475490e9539ae9edeb7edbb3cc6d677c33c3e980a8d79ba170c935fa7c6e8c"
+			tag:      "8.5.14-3@sha256:0c04bd62d400c1514ea08d4cd765e84d6c27f05f25943dcadfdf289447601fd7"
 			required: false
 			status:   "implemented"
 
@@ -311,7 +311,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "mysql-mailcow"
 			type:     "database"
 			image:    "docker.io/library/mariadb"
-			tag:      "10.11"
+			tag:      "10.11@sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71"
 			required: false
 			status:   "implemented"
 

@@ -1,6 +1,6 @@
 package foundation
 
-_architectureV2AdguardHomeImage: {ref: "docker.io/adguard/adguardhome:v0.107.79", digest: "sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0"}
+_architectureV2AdguardHomeImage: {ref: "docker.io/adguard/adguardhome:v0.107.80", digest: "sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c"}
 
 _architectureV2AdguardHomeStartup: "set +x; set -eu; umask 077; [ \"$STACKKITS_OWNER_HASH_FILE\" = /run/secrets/adguard-owner-bcrypt ]; [ -s \"$STACKKITS_OWNER_HASH_FILE\" ]; [ -n \"$STACKKITS_DNS_CONFIG_JSON\" ]; hash=$(base64 -d < \"$STACKKITS_OWNER_HASH_FILE\"); case \"$hash\" in '$2a$'*|'$2b$'*|'$2y$'*) ;; *) exit 1 ;; esac; [ \"${#hash}\" = 60 ]; case \"$hash\" in *[!A-Za-z0-9./$]*) exit 1 ;; esac; conf=/opt/adguardhome/conf; [ ! -L \"$conf\" ]; mkdir -p \"$conf\"; chmod 700 \"$conf\"; file=$(mktemp \"$conf/.AdGuardHome.XXXXXX\"); trap 'rm -f \"$file\"' EXIT HUP INT TERM; printf '%s\\n' \"$STACKKITS_DNS_CONFIG_JSON\" | sed \"s|@@OWNER_BCRYPT@@|$hash|g\" > \"$file\"; chmod 600 \"$file\"; mv -f \"$file\" \"$conf/AdGuardHome.yaml\"; trap - EXIT HUP INT TERM; unset hash file STACKKITS_DNS_CONFIG_JSON STACKKITS_OWNER_HASH_FILE; exec /opt/adguardhome/AdGuardHome -c \"$conf/AdGuardHome.yaml\" -w /opt/adguardhome/work --no-check-update"
 _architectureV2AdguardHomeTerramateStack: _architectureV2WorkloadTerramateStack & {_slug: "adguard-home", _placement: {scope: "node-local", cardinality: "one-per-node"}}

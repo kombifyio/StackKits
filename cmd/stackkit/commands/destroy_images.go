@@ -19,6 +19,7 @@ func legacyPurgeImages() []string {
 		"ghcr.io/tinyauthapp/tinyauth:v5.1.2",
 		"ghcr.io/pocket-id/pocket-id:v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002",
 		"ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091@sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c",
+		"docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
 		pocketidruntime.OwnershipHelperImage,
 		"public.ecr.aws/docker/library/nginx:alpine",
 		"ghcr.io/gethomepage/homepage:latest",
@@ -38,6 +39,7 @@ func legacyPurgeImages() []string {
 			"ghcr.io/coollabsio/sentinel:0.0.21",
 			"ghcr.io/coollabsio/coolify:4.1.2",
 			"smallstep/step-ca:0.30.2",
+			"smallstep/step-ca:0.31.0",
 			"ghcr.io/louislam/uptime-kuma:2.0.2",
 			"public.ecr.aws/docker/library/python:3.11-alpine",
 			"ghcr.io/dani-garcia/vaultwarden:latest",
@@ -116,5 +118,6 @@ func legacyPlatformPurgeImages() []string {
 		"ghcr.io/coollabsio/sentinel:0.0.21",
 		"ghcr.io/coollabsio/coolify:4.1.2",
 		"smallstep/step-ca:0.30.2",
+		"smallstep/step-ca:0.31.0",
 	}
 }

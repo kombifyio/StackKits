@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -25,6 +26,15 @@ func LocalRecoveryPasskeyIssuer(root string) RecoveryPasskeyIssuer {
 		address, err := localevidence.LocalIdentityRuntimeAddress(root)
 		if err != nil {
 			return RecoveryPasskeyLink{}, err
+		}
+		// Without this the link of a restored home could end right away. A
+		// failure must not keep the Owner out, and the caller holds the recovery
+		// state, so it may not take long either.
+		short, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err = EndLostHomeSignIns(short, root)
+		cancel()
+		if err != nil {
+			slog.Warn("the sign-ins of removed devices were not ended before the recovery link; it may end early", "error", err)
 		}
 		token, err := passkeylink.Issue(ctx, root, pocketid.NewClient(localowner.PocketIDLocalAPI(), key), subject, RecoveryPasskeyLinkLifetime)
 		if err != nil || strings.TrimSpace(token) == "" {

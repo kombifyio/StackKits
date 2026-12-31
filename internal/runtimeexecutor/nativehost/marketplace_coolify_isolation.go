@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/coreimages"
 	"github.com/kombifyio/stackkits/internal/extensions/coolify"
 	"gopkg.in/yaml.v3"
 )
@@ -207,7 +208,7 @@ func BuildMarketplaceComposeDocument(in MarketplaceComposeRenderInput) ([]byte, 
 		}
 	}
 	scrubberSvc := map[string]any{
-		"image":        "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+		"image":        coreimages.ServerBase,
 		"restart":      "unless-stopped",
 		"mem_limit":    "128m",
 		"user":         "65532:65532",

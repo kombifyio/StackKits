@@ -99,7 +99,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "crowdsec"
 		type:     "security"
 		image:    "crowdsecurity/crowdsec"
-		tag:      "latest"
+		tag:      "latest@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
 		required: false
 		status:   "planned"
 		needs: ["traefik"]

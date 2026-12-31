@@ -52,7 +52,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "anythingllm"
 		type:     "application"
 		image:    "docker.io/mintplexlabs/anythingllm"
-		tag:      "1.16.2@sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"
+		tag:      "1.21.0@sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"
 		required: false
 		status:   "implemented"
 

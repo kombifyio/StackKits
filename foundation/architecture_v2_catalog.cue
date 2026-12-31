@@ -23,17 +23,17 @@ _architectureV2ImmichServerImage: {ref: "ghcr.io/immich-app/immich-server:v3.4.3
 // Pinned to verified GHCR/Docker Hub manifest index digests: Ente server & web
 // commits from examples/ente-photos/compose.cue, PostgreSQL 17.6-alpine,
 // nginx:alpine gateway, and VersityGW v1.0.15 POSIX S3 object storage.
-_architectureV2EnteGatewayImage: {ref: "docker.io/library/nginx:alpine", digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"}
+_architectureV2EnteGatewayImage: {ref: "docker.io/library/nginx:alpine", digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"}
 _architectureV2EnteWebImage: {ref: "ghcr.io/ente/web:1a623f325ad9b6ba68e23c1298eb6cf4486f27c8", digest: "sha256:200a1d33e369459662177ec601f8b267e088f4966f7124562aa81cd0528cea52"}
 _architectureV2EnteMuseumImage: {ref: "ghcr.io/ente/server:163f45c26f130090abed03649530f53d2d976565", digest: "sha256:3511ff25db3bf950abeb3983928eeadeed7f53b690ee94704c14be72fa719b1d"}
-_architectureV2EntePostgresImage: {ref: "docker.io/library/postgres:17.6-alpine", digest: "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"}
-_architectureV2EnteS3Image: {ref: "docker.io/versity/versitygw:v1.0.15", digest: "sha256:19149f23f9ccf8fd37ed65ef9d2279b6e558e5e4cc78049531c3f1848b740d46"}
+_architectureV2EntePostgresImage: {ref: "docker.io/library/postgres:17.12-alpine", digest: "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"}
+_architectureV2EnteS3Image: {ref: "docker.io/versity/versitygw:v1.12.0", digest: "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"}
 
 _architectureV2PrivateAIImage: {ref: "ghcr.io/open-webui/open-webui:v0.14.3", digest: "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"}
 
 // AnythingLLM (MIT) is the chat alternative of Private AI (owner decision
 // 2026-09-27). Release 1.16.2, multi-arch index digest (amd64, arm64).
-_architectureV2AnythingLLMImage: {ref: "docker.io/mintplexlabs/anythingllm:1.16.2", digest: "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"}
+_architectureV2AnythingLLMImage: {ref: "docker.io/mintplexlabs/anythingllm:1.21.0", digest: "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86"}
 
 // ComfyUI (GPL-3.0) publishes no official container image. Until StackKits
 // builds its own non-root image, the digest-pinned base image of
@@ -54,7 +54,7 @@ _architectureV2HermesImage: {ref: "docker.io/nousresearch/hermes-agent:v2026.9.2
 // editor run inside this container (agent-server `conversation_runtime:
 // local`), so the container is the sandbox: StackKits runs it under gVisor
 // and never hands it a Docker socket.
-_architectureV2OpenHandsImage: {ref: "ghcr.io/openhands/agent-canvas:1.24.0", digest: "sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7"}
+_architectureV2OpenHandsImage: {ref: "ghcr.io/openhands/agent-canvas:1.60.0", digest: "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"}
 
 // Paperclip (MIT) publishes one image with the server and the UI. The release
 // tag is the calver release (GitHub release v2026.916.1, commit d554c47); the
@@ -63,8 +63,8 @@ _architectureV2OpenHandsImage: {ref: "ghcr.io/openhands/agent-canvas:1.24.0", di
 // under gVisor and never sees a Docker socket. PostgreSQL follows the major
 // version of the upstream docker/docker-compose.yml (17) and is pinned
 // independently.
-_architectureV2PaperclipImage: {ref: "ghcr.io/paperclipai/paperclip:2026.916.1", digest: "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c"}
-_architectureV2PaperclipPostgresImage: {ref: "docker.io/library/postgres:17-alpine", digest: "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"}
+_architectureV2PaperclipImage: {ref: "ghcr.io/paperclipai/paperclip:2026.1221.0", digest: "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470"}
+_architectureV2PaperclipPostgresImage: {ref: "docker.io/library/postgres:17-alpine", digest: "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"}
 
 // kombify SpeechKit (Apache-2.0) is the speech module of Private AI (owner
 // decision 2026-09-27: on-device speech plus speechkit-server with local
@@ -85,7 +85,7 @@ _architectureV2SpeechKitServerImage: {ref: "ghcr.io/kombifyio/speechkit-server:v
 // Kokoro-FastAPI v0.9.0 CPU build (Apache-2.0) with the Kokoro-82M weights
 // (Apache-2.0) baked in; digest of the v0.9.0 tag. It runs espeak-ng
 // (GPL-3.0) as a separate phonemizer program. Kokoro has no German voice.
-_architectureV2SpeechKitTTSImage: {ref: "ghcr.io/remsky/kokoro-fastapi-cpu:v0.9.0", digest: "sha256:ee3111d6a2c903ed62f3b4fa19543c6901205ed39fce3c177e895b34a8386b9c"}
+_architectureV2SpeechKitTTSImage: {ref: "ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1", digest: "sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89"}
 // Parakeet Ultra int8 in the sherpa-onnx layout (NVIDIA Parakeet TDT 0.6B v3
 // post-trained by Moondream, CC-BY-4.0): the revision and SHA-256 values the
 // SpeechKit download catalog pins for parakeet.ultra-int8. The STT component
@@ -96,33 +96,33 @@ _architectureV2SpeechKitSTTEntrypoint: "mkdir -p /var/lib/speechkit/models/parak
 // Paperless-ngx is the single application-version authority for every derived
 // module and runtime projection. PostgreSQL and Valkey follow the compatible
 // versions in the upstream v3.1.3 Compose example and are pinned independently.
-_architectureV2PaperlessImage: {ref: "ghcr.io/paperless-ngx/paperless-ngx:3.1.3", digest: "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a"}
-_architectureV2PaperlessPostgresImage: {ref: "docker.io/library/postgres:18", digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"}
-_architectureV2PaperlessValkeyImage: {ref: "docker.io/valkey/valkey:9-alpine", digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"}
+_architectureV2PaperlessImage: {ref: "ghcr.io/paperless-ngx/paperless-ngx:3.6.3", digest: "sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517"}
+_architectureV2PaperlessPostgresImage: {ref: "docker.io/library/postgres:18", digest: "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"}
+_architectureV2PaperlessValkeyImage: {ref: "docker.io/valkey/valkey:9-alpine", digest: "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"}
 
 // Pterodactyl (ADR-0043) is the single Game platform version authority. The
 // Panel and Wings releases are the upstream pair; MariaDB and Valkey follow
 // the upstream Panel Compose example and are pinned independently.
 _architectureV2PterodactylPanelImage: {ref: "ghcr.io/pterodactyl/panel:v1.15.3", digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"}
-_architectureV2PterodactylWingsImage: {ref: "ghcr.io/pterodactyl/wings:v1.13.3", digest: "sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c"}
-_architectureV2PterodactylDatabaseImage: {ref: "docker.io/library/mariadb:11.8", digest: "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"}
-_architectureV2PterodactylCacheImage: {ref: "docker.io/valkey/valkey:8.1-alpine", digest: "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"}
+_architectureV2PterodactylWingsImage: {ref: "ghcr.io/pterodactyl/wings:v1.13.6", digest: "sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7"}
+_architectureV2PterodactylDatabaseImage: {ref: "docker.io/library/mariadb:11.8", digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"}
+_architectureV2PterodactylCacheImage: {ref: "docker.io/valkey/valkey:8.1-alpine", digest: "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"}
 
 // Calagopus (ADR-0048) is the recommended Game platform: Panel and Wings are
 // one upstream release; PostgreSQL and Valkey are pinned independently.
-_architectureV2CalagopusPanelImage: {ref: "ghcr.io/calagopus/panel:1.2.4", digest: "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"}
-_architectureV2CalagopusWingsImage: {ref: "ghcr.io/calagopus/wings:1.2.4", digest: "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a"}
-_architectureV2CalagopusDatabaseImage: {ref: "docker.io/library/postgres:18-alpine", digest: "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"}
+_architectureV2CalagopusPanelImage: {ref: "ghcr.io/calagopus/panel:1.2.11", digest: "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1"}
+_architectureV2CalagopusWingsImage: {ref: "ghcr.io/calagopus/wings:1.2.11", digest: "sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d"}
+_architectureV2CalagopusDatabaseImage: {ref: "docker.io/library/postgres:18-alpine", digest: "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"}
 _architectureV2CalagopusCacheImage: _architectureV2PaperlessValkeyImage
 
 // Pelican (ADR-0048) is upstream beta; its Panel and Wings betas are a pair.
-_architectureV2PelicanPanelImage: {ref: "ghcr.io/pelican/panel:v1.0.0-beta38", digest: "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a"}
-_architectureV2PelicanWingsImage: {ref: "ghcr.io/pelican/wings:v1.0.0-beta29", digest: "sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846"}
+_architectureV2PelicanPanelImage: {ref: "ghcr.io/pelican/panel:v1.0.1", digest: "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f"}
+_architectureV2PelicanWingsImage: {ref: "ghcr.io/pelican/wings:v1.0.0", digest: "sha256:1e1fe92f8c2b2489b4eed0cb34f22cff7b16c4783bf50c367a28ab8d149aabd5"}
 
 // Roundcube Webmail is the client-first Mail default: a webmail client for an
 // existing external IMAP/SMTP mailbox; no mail server is installed. The pin
 // is the official 1.6.x Apache multi-arch index (amd64 and arm64 included).
-_architectureV2RoundcubeImage: {ref: "docker.io/roundcube/roundcubemail:1.6.19-apache", digest: "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"}
+_architectureV2RoundcubeImage: {ref: "docker.io/roundcube/roundcubemail:1.7.7-apache", digest: "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"}
 
 // Stalwart Mail Server is the own-mail-server default (ADR-0046). The pin is
 // the official v0.16 multi-arch index (amd64 and arm64 included).
@@ -4601,7 +4601,7 @@ _architectureV2OllamaModelPullScript: "set -u; model=\"$1\"; i=0; until ollama l
 _architectureV2OllamaModelPull: {
 	role:      "application"
 	lifecycle: "one-shot"
-	image: {ref: "docker.io/ollama/ollama:0.34.0", digest: "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"}
+	image: {ref: "docker.io/ollama/ollama:0.40.26", digest: "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"}
 	dependsOn: ["ollama"]
 	networkRefs: ["private-ai-internal"]
 	entrypoint: ["/bin/sh", "-c"]
@@ -5997,28 +5997,28 @@ _basementCoreServiceControls: [
 // immutable image is common. Networks, volumes, listeners and resources
 // belong to each Core. The two Pocket ID builds are deliberately separate.
 _architectureV2CoreRouterImage: {
-	ref:    "ghcr.io/traefik/traefik:v3"
-	digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
+	ref:    "ghcr.io/traefik/traefik:v3.8.3"
+	digest: "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7"
 }
 _architectureV2CoreSocketProxyImage: {
-	ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-	digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
+	ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
+	digest: "sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459"
 }
 _architectureV2CoreHubImage: {
 	ref:    "docker.io/library/nginx:alpine"
-	digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+	digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 }
 _architectureV2CoreTinyAuthImage: {
-	ref:    "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-	digest: "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
+	ref:    "ghcr.io/tinyauthapp/tinyauth:v5.2.0"
+	digest: "sha256:220aa235c76393a73fece831d7ba967b8698d3907fd8e3c4c952f699c7b142a5"
 }
 
 _architectureV2LocalKopiaComponent: {
 	_networkRef: string | *"basement-backup"
 	id:          "kopia-agent", role: "application", lifecycle: "daemon"
 	image: {
-		ref:    "docker.io/kopia/kopia:0.18.2"
-		digest: "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043"
+		ref:    "docker.io/kopia/kopia:0.23.1"
+		digest: "sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e"
 	}
 	dependsOn: [], networkRefs: [_networkRef]
 	volumes: [
@@ -6816,7 +6816,7 @@ _architectureV2Modules: list.Concat([[
 			rendererRef:  "stackkit"
 			templateRef:  "builtin://home/lan-dns/v1.json"
 			version:      "1.0.0"
-			contractHash: "sha256:1f708eca8c81489fe9a62b1dd558c94fff3a045f36b49e2e0a729c58e07d68f8"
+			contractHash: "sha256:a8508d39a8307fc981cc91cd8d99fcd9a655f6000d0a39113746f0a157acaa09"
 			publicInputRefs: []
 			secretInputRefs: []
 			planInputRefs: ["stackId", "kit", "sites"]
@@ -7409,8 +7409,8 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "step-ca", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "smallstep/step-ca:0.30.2"
-						digest: "sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
+						ref:    "smallstep/step-ca:0.31.0"
+						digest: "sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a"
 					}
 					dependsOn: [], networkRefs: ["basement-core"]
 					volumes: [{id: "step-ca-db", target: "/home/step/db", class: "persistent", backup: true}]
@@ -7429,8 +7429,8 @@ _architectureV2Modules: list.Concat([[
 					// site zone is included from /etc/unbound/custom.conf.d.
 					id: "lan-dns", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "docker.io/klutchell/unbound:1.26.1"
-						digest: "sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"
+						ref:    "docker.io/klutchell/unbound:1.26.3"
+						digest: "sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856"
 					}
 					dependsOn: [], networkRefs: ["basement-core"]
 					// The image declares no HEALTHCHECK, and a check against an
@@ -7704,7 +7704,7 @@ _architectureV2Modules: list.Concat([[
 					id: "immich-valkey", role: "cache", lifecycle: "daemon"
 					image: {
 						ref:    "docker.io/valkey/valkey:9"
-						digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+						digest: "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"
 					}
 					dependsOn: [], networkRefs: ["immich-internal"]
 					command: ["valkey-server"]
@@ -7875,7 +7875,7 @@ _architectureV2Modules: list.Concat([[
 					id: "immich-valkey", role: "cache", lifecycle: "daemon"
 					image: {
 						ref:    "docker.io/valkey/valkey:9"
-						digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+						digest: "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d"
 					}
 					dependsOn: [], networkRefs: ["immich-internal"]
 					command: ["valkey-server"]
@@ -8049,7 +8049,7 @@ _architectureV2Modules: list.Concat([[
 					networkRefs: ["ente-internal"]
 					entrypoint: ["/bin/sh", "-ec"]
 					command: [
-						"mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /app/versitygw --port :7070 --region eu-central-1 posix /data/s3",
+						"mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3",
 					]
 					secretFiles: [
 						{slot: "s3-access-key", target: "/run/secrets/s3-access-key", pathEnvironment: "STACKKIT_S3_ACCESS_KEY_FILE", uid: 0, gid: 0},
@@ -8152,8 +8152,8 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "nextcloud", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "docker.io/library/nextcloud:35.0.3-apache"
-						digest: "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
+						ref:    "docker.io/library/nextcloud:35.0.4-apache"
+						digest: "sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1"
 					}
 					// The upstream busybox crontab runs cron.php as www-data every five minutes.
 					// app-address.php: Nextcloud's apps keep their personal server address.
@@ -8501,8 +8501,8 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "passbolt", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root"
-						digest: "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d"
+						ref:    "docker.io/passbolt/passbolt:5.19.0-1-ce-non-root"
+						digest: "sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1"
 					}
 					dependsOn: ["passbolt-mariadb"]
 					// Upstream waits for MariaDB before its install and migrations run.
@@ -8525,8 +8525,8 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "passbolt-mariadb", role: "database", lifecycle: "daemon"
 					image: {
-						ref:    "docker.io/library/mariadb:11.8.9"
-						digest: "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"
+						ref:    "docker.io/library/mariadb:11.8.10"
+						digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
 					}
 					dependsOn: [], networkRefs: ["passbolt-internal"]
 					environment: {MARIADB_DATABASE: "passbolt", MARIADB_USER: "passbolt"}
@@ -8811,7 +8811,7 @@ _architectureV2Modules: list.Concat([[
 				resources: {memoryLimit: "2g", memoryReservation: "512m"}
 			}, {
 				id: "ollama", role: "application", lifecycle: "daemon", egress: true
-				image: {ref: "docker.io/ollama/ollama:0.34.0", digest: "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"}
+				image: {ref: "docker.io/ollama/ollama:0.40.26", digest: "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"}
 				dependsOn: []
 				networkRefs: ["private-ai-internal"]
 				// Ollama's OpenAI-compatible API takes no per-request context size;
@@ -8838,7 +8838,7 @@ _architectureV2Modules: list.Concat([[
 				id:               "kombify-ai-connector", role: "application", lifecycle: "daemon", egress: true
 				healthFailure:    "degraded"
 				enabledBySetting: "kombify-connector"
-				image: {ref: "docker.io/cloudflare/cloudflared:2026.9.3", digest: "sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c"}
+				image: {ref: "docker.io/cloudflare/cloudflared:2026.12.2", digest: "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4"}
 				dependsOn: ["ollama"]
 				networkRefs: ["private-ai-internal"]
 				command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run", "--token-file", "/run/secrets/kombify-ai-connector-token"]
@@ -9033,7 +9033,7 @@ _architectureV2Modules: list.Concat([[
 				init: true
 			}, {
 				id: "ollama", role: "application", lifecycle: "daemon", egress: true
-				image: {ref: "docker.io/ollama/ollama:0.34.0", digest: "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"}
+				image: {ref: "docker.io/ollama/ollama:0.40.26", digest: "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"}
 				dependsOn: []
 				networkRefs: ["private-ai-internal"]
 				environment: {OLLAMA_KEEP_ALIVE: "5m"}
@@ -9050,7 +9050,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/anythingllm/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:c9ff70fb7d958bd0a3f7db9b62d2a9d621fbd785def372e549ba39aa84bd2526"
+			contractHash: "sha256:2ac78e861b8893eef269830e131cf21e88b831a6d872d97c9e8fb603429416a9"
 			publicInputRefs: ["delivery-route", "companions"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9417,7 +9417,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/openhands/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:a9a656975c496ca9c7191062ee892c14541bc45b4cd4ef4aff79c9c47ca073ec"
+			contractHash: "sha256:67f306a52ee8d1ffc0c5acaba5ae0f7ddb02ef31c080f679dabfb581ba4c010d"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9568,7 +9568,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/paperclip/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:5ec8fe19733ac6ff112443d5ed129f18160529298d974ee25a5c2e9aab4f5d6c"
+			contractHash: "sha256:a0f6b11e5d5b46715cbe57a47536ae162892d8e81d3b4f5a467f8e2565757090"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9817,8 +9817,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "searxng", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/searxng/searxng:2026.9.25-12f8b6515"
-					digest: "sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6"
+					ref:    "docker.io/searxng/searxng:2026.12.29-66aa12c6f"
+					digest: "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8"
 				}
 				dependsOn: []
 				networkRefs: ["searxng-internal"]
@@ -9844,7 +9844,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/searxng/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:6d51aa2f4be339ae77ef0c646c604a476bdd5f7a7acdd26377f671da993ee6bb"
+			contractHash: "sha256:ea45cb990707ee93476343a2d243473209b27a850515406fa248ae741782d58d"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -9926,8 +9926,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "tika", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/apache/tika:4.0.0-1"
-					digest: "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"
+					ref:    "docker.io/apache/tika:4.3.0-1"
+					digest: "sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864"
 				}
 				dependsOn: []
 				networkRefs: ["tika-internal"]
@@ -9943,7 +9943,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/tika/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:ad3fb54dfe6b0821fa1d33c7c59e9e4a4ecdd0fa176a345364d49201c1656b52"
+			contractHash: "sha256:27164a247b10a7039376ab51f72ea7744d9caa0beba7927678e7cc49567cd018"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10025,8 +10025,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "docling", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "quay.io/docling-project/docling-serve-cpu:v1.35.0"
-					digest: "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
+					ref:    "quay.io/docling-project/docling-serve-cpu:v1.43.0"
+					digest: "sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731"
 				}
 				dependsOn: []
 				networkRefs: ["docling-internal"]
@@ -10044,7 +10044,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/docling/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:8b45c91a930ed521d9188636a94a51e42a604c9314a0a66492c1bdba6e4193a6"
+			contractHash: "sha256:b8cb87bd33303de15e25021c6b7a1c04e4aeb95ab4406f301f59e974c80bafe3"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10126,8 +10126,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "litellm", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/berriai/litellm:v1.114.1"
-					digest: "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
+					ref:    "ghcr.io/berriai/litellm:v1.116.0"
+					digest: "sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31"
 				}
 				dependsOn: []
 				networkRefs: ["litellm-internal"]
@@ -10138,7 +10138,7 @@ _architectureV2Modules: list.Concat([[
 				// key read from the environment (never written to the file).
 				// No database: per-device virtual keys need LiteLLM's
 				// PostgreSQL mode and are not offered.
-				entrypoint: ["/bin/sh", "-ec", "mkdir -p /etc/litellm && printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' > /etc/litellm/config.yaml && exec /app/docker/prod_entrypoint.sh --config /etc/litellm/config.yaml --port 4000"]
+				entrypoint: ["/bin/sh", "-ec", "printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' > /tmp/litellm-config.yaml && exec /app/docker-entrypoint.sh --config /tmp/litellm-config.yaml --port 4000"]
 				// The admin UI is off, the model cost map is the bundled one
 				// (no fetch from GitHub) and logging stays at INFO, which omits prompts.
 				environment: {DISABLE_ADMIN_UI: "True", LITELLM_LOCAL_MODEL_COST_MAP: "True", LITELLM_LOG: "INFO"}
@@ -10154,7 +10154,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/litellm/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:04df38276cb3c5557e2ac72cfd2e2c4e78da56c7cc178c0131730327517eac44"
+			contractHash: "sha256:52df37f7808492dcdaa4c1fd5fde4fd157ba8947ad2aac1f212eb2a40df037b3"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10238,8 +10238,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "qdrant", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/qdrant/qdrant:v1.20.0"
-					digest: "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
+					ref:    "docker.io/qdrant/qdrant:v1.21.0"
+					digest: "sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"
 				}
 				dependsOn: []
 				networkRefs: ["qdrant-internal"]
@@ -10260,7 +10260,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/qdrant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:8d4f7451d997c2a305cc28e8c97a1c59414dc41b71ff91804aaf72f1239aaa54"
+			contractHash: "sha256:101e3a87a97b020baa419a89227e527e880d7cf5327cadb3a58206c5876869cf"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10675,6 +10675,9 @@ _architectureV2Modules: list.Concat([[
 						PAPERLESS_DBNAME:     "paperless"
 						PAPERLESS_DBUSER:     "paperless"
 						PAPERLESS_ADMIN_USER: "owner"
+						// A home has several addresses. The router admits only its own names, and
+						// Paperless would otherwise refuse every address but the first.
+						PAPERLESS_ALLOWED_HOSTS: "*"
 					}
 					// Sign-in through Pocket ID (owner direction 2026-09-26): the owner
 					// group maps to the Paperless superuser; the local owner account
@@ -10734,7 +10737,7 @@ _architectureV2Modules: list.Concat([[
 			id: "paperless", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/paperless-ngx/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:3903b6e3b3ad81032574846b31768dccacd5a5a7b1396f443464ad374ce8ef4a"
+			contractHash: "sha256:75630a3247c9ae4f97c011b08f4a3a14739c30498a681b01efe52aa60ffe369c"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "owner-password", "session-key"]
@@ -10807,7 +10810,7 @@ _architectureV2Modules: list.Concat([[
 			id: "roundcube", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/roundcube/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:7102efee146b129aec32e17a6cf65a8b1631b9179805b6bd2058113eb32055f9"
+			contractHash: "sha256:0887ef6d4001bf616d47669e5cee5d9dccae89e0d37561e77a0957f96382aedd"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["session-key"]
@@ -11048,7 +11051,7 @@ _architectureV2Modules: list.Concat([[
 			id: "pterodactyl", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/pterodactyl/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:1a3a6d0bc2b566159b27eceb2230420451630fed52232d5013c41f6834561447"
+			contractHash: "sha256:5f69bd14fcc242f329939d655e75a337834f2fd7491ab9c79d9d0be6a11756c5"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: _architectureV2PterodactylSecretSlots
@@ -11272,7 +11275,7 @@ _architectureV2Modules: list.Concat([[
 			id: "calagopus", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/calagopus/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:2415872ef92a143a45d629218ddac23252b4798b1f1574d1dee9c1900f86be15"
+			contractHash: "sha256:794ab97b341c2ebf1950972e5f56e7e3c9918af6f86724220495c823f03cacf9"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: _architectureV2CalagopusSecretSlots
@@ -11418,7 +11421,7 @@ _architectureV2Modules: list.Concat([[
 			id: "pelican", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/pelican/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:9dddd91cb3cae2a0bbc7db698d98102c5baad8f10d6c348929bffb20dfc35e82"
+			contractHash: "sha256:384d4bd7409fac4cca9c96d2e13c10dd62defc0b1050b45261c10abdebe437c9"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: _architectureV2PelicanSecretSlots
@@ -11477,8 +11480,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "emby", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/emby/embyserver:4.10.0.40"
-					digest: "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6"
+					ref:    "docker.io/emby/embyserver:4.10.3.0"
+					digest: "sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5"
 				}
 				dependsOn: []
 				networkRefs: ["emby-internal"]
@@ -11497,7 +11500,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/emby/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:4e5b55676325caf19b9d02296dfb866961d92206ab85c6ac7d007ffbb117785c"
+			contractHash: "sha256:9d0efbac5d2b003738fce1512f6b615c22c41554f81a72757c813d99104245fa"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11582,8 +11585,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "navidrome", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/deluan/navidrome:0.64.2"
-					digest: "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52"
+					ref:    "docker.io/deluan/navidrome:0.66.0"
+					digest: "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f"
 				}
 				dependsOn: []
 				networkRefs: ["navidrome-internal"]
@@ -11603,7 +11606,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/navidrome/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:3692e0b3ca392cb7f3fdad2bec992b6dae6f735d317084b8c9d7b1d5c1da2e0e"
+			contractHash: "sha256:748f1e1f26912ee92e0f76cf7cc403e4d6b6381620a1816d9ed54da7c772d560"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11688,8 +11691,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "audiobookshelf", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/advplyr/audiobookshelf:2.36.1"
-					digest: "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358"
+					ref:    "ghcr.io/advplyr/audiobookshelf:2.39.0"
+					digest: "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"
 				}
 				dependsOn: []
 				networkRefs: ["audiobookshelf-internal"]
@@ -11715,7 +11718,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/audiobookshelf/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:0947b1e9f6ad457f335c1d069ca2b082682709f71c1938f9cc4f29bf543b088c"
+			contractHash: "sha256:2a2d003d3b5d85020914fafdb5a0fcd0710630fae33a2026113eabb0ee684c7b"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11801,8 +11804,8 @@ _architectureV2Modules: list.Concat([[
 				id: "esphome", role: "application", lifecycle: "daemon"
 				command: ["dashboard", "/config"]
 				image: {
-					ref:    "ghcr.io/esphome/esphome:2026.9.0"
-					digest: "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"
+					ref:    "ghcr.io/esphome/esphome:2026.12.3"
+					digest: "sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22"
 				}
 				dependsOn: []
 				networkRefs: ["esphome-internal"]
@@ -11821,7 +11824,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/esphome/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:180306293add170258fe63f087ed33b12f4de34e9bc2336a9b876ebdfff8a5e7"
+			contractHash: "sha256:0325bbcf8063cc892ff161e7ee367599db6c8e408db995aba8f4e8657c7ee158"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11906,8 +11909,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "euro-office", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/euro-office/documentserver:v9.3.4-hotfix.1"
-					digest: "sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290"
+					ref:    "ghcr.io/euro-office/documentserver:v9.3.10"
+					digest: "sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486"
 				}
 				dependsOn: []
 				networkRefs: ["euro-office-internal"]
@@ -11932,7 +11935,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/euro-office/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:817de838ca68bf647b221c4033d0a708734cc90a8f208b476fbd58ab6300e506"
+			contractHash: "sha256:6f459d17de3ef9f62bd7378f7045102444fde3093ab894fb161dedff889b7a05"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12017,8 +12020,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "mosquitto", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/library/eclipse-mosquitto:2.1.2-alpine"
-					digest: "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"
+					ref:    "docker.io/library/eclipse-mosquitto:2.1.4-alpine"
+					digest: "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
 				}
 				dependsOn: []
 				networkRefs: ["mosquitto-internal"]
@@ -12045,7 +12048,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/mosquitto/bundle/v3.json"
 			version:      "3.0.0"
-			contractHash: "sha256:45feb541abaa53eedaaa0be86359fe99dfc138f2734cb933f5aace6b61832189"
+			contractHash: "sha256:68e5ecac6cfc8594ce2c4192ade011454caa7fc55a3f90cad6bf21ed3bb00c58"
 			publicInputRefs: ["delivery-route", "lan-listener", "home-assistant-link", "compute-profile"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12133,8 +12136,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "zigbee2mqtt", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/koenkk/zigbee2mqtt:2.14.1"
-					digest: "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
+					ref:    "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
+					digest: "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
 				}
 				dependsOn: []
 				networkRefs: ["zigbee2mqtt-internal"]
@@ -12156,7 +12159,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/zigbee2mqtt/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:411b2ac6de886cb069361aed21f5524e42a7c15ab7f91fa8c96c0542beaf4410"
+			contractHash: "sha256:22ba980b439679aa2f8374bb2094b2773a20c4be224b0f22ee812783dc7db0df"
 			publicInputRefs: ["delivery-route", "usb-device", "mqtt-server", "zigbee-adapter"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12339,8 +12342,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "immich-kiosk", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/damongolding/immich-kiosk:0.45.0"
-					digest: "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"
+					ref:    "ghcr.io/damongolding/immich-kiosk:0.48.1"
+					digest: "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1"
 				}
 				dependsOn: []
 				networkRefs: ["immich-kiosk-internal"]
@@ -12362,7 +12365,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-kiosk/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:597c963d24912c414555794ffed9e3122456a841f30ee79dd6bd1acce90e428a"
+			contractHash: "sha256:f7d78cb2acfd7b79776b1a3afe25138eef6534b312c2971a8f16aef8a40c1d83"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12447,8 +12450,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "immich-power-tools", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/immich-power-tools/immich-power-tools:0.24.0"
-					digest: "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"
+					ref:    "ghcr.io/immich-power-tools/immich-power-tools:0.26.0"
+					digest: "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"
 				}
 				dependsOn: []
 				networkRefs: ["immich-power-tools-internal"]
@@ -12470,7 +12473,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-power-tools/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:6d3fff571e34c4ab8a07e6c06febabf8d940fb10462b65d3f5e75dc1d879de76"
+			contractHash: "sha256:4742953e64ca1cd5d8e50935da99ad00b83e7010b72981e3e8e67be35c149706"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12671,8 +12674,8 @@ _architectureV2Modules: list.Concat([[
 				id: "home-assistant", role: "application", lifecycle: "daemon"
 				entrypoint: ["/bin/sh", "/config/stackkits-init.sh"]
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
-					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.4"
+					digest: "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"
 				}
 				dependsOn: []
 				networkRefs: ["home-assistant-internal"]
@@ -12727,8 +12730,8 @@ _architectureV2Modules: list.Concat([[
 				id:               "matter-socket-init", role: "database-init", lifecycle: "one-shot"
 				enabledBySetting: "matter-server"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
-					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.4"
+					digest: "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"
 				}
 				dependsOn: []
 				networkRefs: ["home-assistant-internal"]
@@ -12757,8 +12760,8 @@ _architectureV2Modules: list.Concat([[
 				id:               "matter-server", role: "application", lifecycle: "daemon"
 				enabledBySetting: "matter-server"
 				image: {
-					ref:    "ghcr.io/matter-js/matterjs-server:1.6.1"
-					digest: "sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7"
+					ref:    "ghcr.io/matter-js/matterjs-server:1.6.2"
+					digest: "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb"
 				}
 				dependsOn: ["matter-socket-init"]
 				networkRefs: []
@@ -12785,8 +12788,8 @@ _architectureV2Modules: list.Concat([[
 				id: "homekit-bridge-lan", role: "application", lifecycle: "daemon"
 				enabledBySetting: "homekit-bridge-ip"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
-					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.4"
+					digest: "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"
 				}
 				dependsOn: ["home-assistant"]
 				networkRefs: []
@@ -12812,8 +12815,8 @@ _architectureV2Modules: list.Concat([[
 				id: "lan-discovery", role: "application", lifecycle: "daemon"
 				enabledBySetting: "lan-discovery"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
-					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.4"
+					digest: "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea"
 				}
 				dependsOn: ["home-assistant"]
 				networkRefs: []
@@ -12836,7 +12839,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/home-assistant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:27453d47cee433e879e24001b80684ba7e35cbe7851d3d02de923c2766262b04"
+			contractHash: "sha256:c74d395418429fe242d70523e75753ae90a3de027f9424fc1adc8858ffe18a31"
 			publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

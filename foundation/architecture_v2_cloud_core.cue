@@ -22,8 +22,8 @@ _architectureV2CloudCoreBaseComponents: [
 	{
 		id: "pocketid", role: "application", lifecycle: "daemon"
 		image: {
-			ref:    "ghcr.io/pocket-id/pocket-id:v3.0.0"
-			digest: "sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
+			ref:    "ghcr.io/pocket-id/pocket-id:v3.5.0"
+			digest: "sha256:020da8d8b8c851c068fde0aa57940dd4cf85570d0970288fe6b838870b54b72b"
 		}
 		dependsOn: [], networkRefs: ["cloud-core"]
 		volumes: [
@@ -59,8 +59,8 @@ _architectureV2StackKitServerComponent: {
 	_networkRef: string | *"cloud-core"
 	id:          "stackkit-server", role: "application", lifecycle: "daemon"
 	image: {
-		ref:    "docker.io/library/alpine:3.24"
-		digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+		ref:    "docker.io/library/alpine:3.25"
+		digest: "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e"
 	}
 	dependsOn: [], networkRefs: [_networkRef]
 	health: {kind: "http", path: "/health", port: 8082}

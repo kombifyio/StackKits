@@ -68,7 +68,8 @@
         "PAPERLESS_DBENGINE": "postgresql",
         "PAPERLESS_DBNAME": "paperless",
         "PAPERLESS_DBUSER": "paperless",
-        "PAPERLESS_ADMIN_USER": "owner"
+        "PAPERLESS_ADMIN_USER": "owner",
+        "PAPERLESS_ALLOWED_HOSTS": "*"
       },
       "routed": true,
       "traefik": {

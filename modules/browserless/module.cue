@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "browserless"
 		type:     "application"
 		image:    "ghcr.io/browserless/chromium"
-		tag:      "v2.66.0@sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429"
+		tag:      "v2.68.0@sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4"
 		required: false
 		status:   "implemented"
 

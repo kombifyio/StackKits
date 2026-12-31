@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "esphome"
 		type:     "application"
 		image:    "ghcr.io/esphome/esphome"
-		tag:      "2026.9.0@sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"
+		tag:      "2026.12.3@sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22"
 		required: false
 		status:   "implemented"
 

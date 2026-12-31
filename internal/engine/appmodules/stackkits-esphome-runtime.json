@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-esphome-runtime",
   "workloadRef": "smart-home-esphome",
   "alternativeRef": "esphome",
-  "release": "2026.9.0",
+  "release": "2026.12.3",
   "entryComponent": "esphome",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -108,8 +108,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/esphome/esphome:2026.9.0",
-        "digest": "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"
+        "ref": "ghcr.io/esphome/esphome:2026.12.3",
+        "digest": "sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22"
       },
       "command": [
         "dashboard",

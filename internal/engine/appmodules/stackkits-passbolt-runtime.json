@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-passbolt-runtime",
   "workloadRef": "vault",
   "alternativeRef": "passbolt",
-  "release": "5.16.0-1-ce-non-root",
+  "release": "5.19.0-1-ce-non-root",
   "entryComponent": "passbolt",
   "capabilities": {
     "required": [
@@ -139,8 +139,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root",
-        "digest": "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d"
+        "ref": "docker.io/passbolt/passbolt:5.19.0-1-ce-non-root",
+        "digest": "sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1"
       },
       "nativeSecretReader": "file-suffix",
       "command": [
@@ -228,8 +228,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/library/mariadb:11.8.9",
-        "digest": "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"
+        "ref": "docker.io/library/mariadb:11.8.10",
+        "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
       },
       "nativeSecretReader": "file-suffix",
       "dependsOn": [],

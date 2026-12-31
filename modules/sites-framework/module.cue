@@ -77,7 +77,7 @@ Contract: foundation.#ModuleContract & {
 			description: "Pinned Node 24 SvelteKit runtime for kombify Sites Framework web/deck/topic-artifact sites"
 			type:        "application"
 			image:       "node"
-			tag:         "24-alpine"
+			tag:         "24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f"
 			required:    false
 			status:      "beta"
 			needs: ["traefik", "sites-pocketbase"]
@@ -149,7 +149,7 @@ Contract: foundation.#ModuleContract & {
 			description: "PocketBase backend for kombify Sites Framework web profile (pb_data, pb_migrations, pb_hooks)"
 			type:        "database"
 			image:       "ghcr.io/muchobien/pocketbase"
-			tag:         "latest"
+			tag:         "latest@sha256:46be34a94fb365ce104c62b7ddba3f2b43556a65ffce0b886c3e8e11853de2ce"
 			required:    false
 			status:      "beta"
 			needs: []

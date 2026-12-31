@@ -84,18 +84,18 @@ _architectureV2MarketplaceModules: [{
 		execution: "executable", kind: "host", delivery: "stackkit", entryComponentRef: "coolify"
 		components: [{
 			id: "coolify", role: "application", lifecycle: "daemon", networkRefs: ["marketplace", "kit-core"]
-			image: {ref: "coollabsio/coolify:4.7.5", digest: "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee"}
+			image: {ref: "coollabsio/coolify:4.7.13", digest: "sha256:2a6d994513284cae8b5d8a07ae02f981d78fd286e096a0157a2fd38e482191f4"}
 			dependsOn: ["postgres", "redis"], health: {kind: "http", path: "/api/health", port: 8080}
 			resources: {memoryLimit: "1536m"}
 			volumes: [for v in _architectureV2MarketplaceStorage if v.componentRef == "coolify" {id: v.volumeRef, target: v.target, class: "persistent", backup: true}]
 		}, {
 			id: "postgres", role: "database", lifecycle: "daemon", networkRefs: ["marketplace"]
-			image: {ref: "postgres:15-alpine", digest: "sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81"}
+			image: {ref: "postgres:15-alpine", digest: "sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1"}
 			health: {kind: "image"}, resources: {memoryLimit: "512m"}
 			volumes: [for v in _architectureV2MarketplaceStorage if v.componentRef == "postgres" {id: v.volumeRef, target: v.target, class: "persistent", backup: true}]
 		}, {
 			id: "redis", role: "cache", lifecycle: "daemon", networkRefs: ["marketplace"]
-			image: {ref: "redis:7-alpine", digest: "sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499"}
+			image: {ref: "redis:7-alpine", digest: "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"}
 			health: {kind: "image"}, resources: {memoryLimit: "256m"}
 			volumes: [for v in _architectureV2MarketplaceStorage if v.componentRef == "redis" {id: v.volumeRef, target: v.target, class: "persistent", backup: true}]
 		}]

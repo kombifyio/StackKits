@@ -136,6 +136,8 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementCA", componentRef: "step-ca"},
 	{moduleID: "stackkits-basement-core-lite-runtime", goPrefix: "basementDNS", componentRef: "lan-dns"},
 	{moduleID: "stackkits-home-assistant-runtime", goPrefix: "homeAssistant"},
+	{moduleID: "stackkits-home-assistant-runtime", goPrefix: "homeAssistantMatterServer", componentRef: "matter-server"},
+	{moduleID: "stackkits-immich-power-tools-runtime", goPrefix: "immichPowerTools"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteGateway"},
 	{moduleID: "stackkits-ente-photos-runtime", goPrefix: "enteWeb", componentRef: "ente-web"},

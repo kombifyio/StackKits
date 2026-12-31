@@ -16,8 +16,8 @@ SingleServiceApplications: {
 		description: "An independent home automation hub for rules and bindings. Bridged networking needs explicit device addresses."
 		repository:  "docker.io/openhab/openhab"
 		upstream:    "openhab/openhab-distro"
-		tag:         "5.2.5"
-		digest:      "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81"
+		tag:         "5.3.0"
+		digest:      "sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5"
 		port:        8080
 		probe:       "/"
 		persist:     [{id: "conf", target: "/openhab/conf"}, {id: "userdata", target: "/openhab/userdata"}, {id: "addons", target: "/openhab/addons"}]
@@ -59,8 +59,8 @@ SingleServiceApplications: {
 		description:       "Single-container document archive with local disk storage, SQLite full-text search and built-in OCR. Private use only; no Paperless-ngx data import."
 		repository:        "ghcr.io/papra-hq/papra"
 		upstream:          "papra-hq/papra"
-		tag:               "26.7.1-rootless"
-		digest:            "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19"
+		tag:               "26.8.0-rootless"
+		digest:            "sha256:05f71d94948fb63b3db76154e292cf5a81521ee15f9f0289a39633b6f2f5e678"
 		port:              1221
 		probe:             "/api/health"
 		persist:           [{id: "data", target: "/app/app-data"}]

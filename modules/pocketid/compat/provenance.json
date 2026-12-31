@@ -2,23 +2,23 @@
   "schema": "pocketid-membership-cas-source-v1",
   "contract": "pocketid-membership-cas-v1",
   "upstreamRepository": "https://github.com/pocket-id/pocket-id",
-  "upstreamTag": "v3.0.0",
-  "upstreamCommit": "f7e174fd528762cca9b3c0d0ff0014a170467d1d",
-  "archiveURL": "https://codeload.github.com/pocket-id/pocket-id/tar.gz/f7e174fd528762cca9b3c0d0ff0014a170467d1d",
-  "archiveSHA256": "85dbe4837c250886a0e853a073164962af0ef2e0bb95928f6dd7f0edd5a90b3a",
+  "upstreamTag": "v3.5.0",
+  "upstreamCommit": "0721bf9a2b3787dad819a307f466d6dd4bc1b00f",
+  "archiveURL": "https://codeload.github.com/pocket-id/pocket-id/tar.gz/0721bf9a2b3787dad819a307f466d6dd4bc1b00f",
+  "archiveSHA256": "c46a37bfa530f876909b3b6f92c069bbd8a66872299061d429c60297b44258b3",
   "license": "BSD-2-Clause",
   "licenseSHA256": "c4822dc23fddabd9aef6cd1b1e5dfe307cbc36dc0f1d662e82d58ebc886d9d0f",
-  "patchSHA256": "c1690f2aa946ba2e96c8024b6e4dd50a9abcf6d31bf141226fbc230eba172b78",
+  "patchSHA256": "0d35974aad8b71c9f6e99f8218a453b008da440273e36742ad0cc4445f9a0e17",
   "files": [
     {
       "path": "backend/internal/apperror/error.go",
-      "beforeSHA256": "d99fc596f1f53effc2eede996b8c10e16fe5f131308385851cc7239b177b7ff1",
-      "afterSHA256": "970bb1f3509ec91078efaf1209a8bfdc558c9ecb85c59f71d31dc6317adfe4f0"
+      "beforeSHA256": "1dff45e3d074530a75bca3d423588d9a95d398f3c1cc668c35960772df02b27c",
+      "afterSHA256": "85ec0db1dcb7cff44a212666ba4d48618fc2e2542a602dd94d9209054ff8a242"
     },
     {
       "path": "backend/internal/ldapsync/service.go",
-      "beforeSHA256": "86e0a8432f10045f390094ff6cac3a2e8141dfe3526b913d6000bffe4da98fe8",
-      "afterSHA256": "442ef6f17467b3c5be01d277f3cfea86d59529d0780dd0cee164379b0e143892"
+      "beforeSHA256": "5d180a2a848f8a47687fbe120167f22a5a4274067ee53cd8c3a8110efa5b7df1",
+      "afterSHA256": "fa84f88ec81cf62dc7e27c2ca3a71fc9b0fac84270fdff717bb7bffec52dee65"
     },
     {
       "path": "backend/internal/membership/fence.go",
@@ -32,38 +32,38 @@
     },
     {
       "path": "backend/internal/usergroups/handler.go",
-      "beforeSHA256": "5513235ea51e6b3ac634bea3afee7a60066db3f546ae21b5b1c3e0532ab02c44",
-      "afterSHA256": "ba245ab52f9830d7767cecd69f311772f3b1af638a9d2b5cd09883b280938dc1"
+      "beforeSHA256": "8ebbb746d630e920094d40b4a89c160b021627d2b5773bb71dea65f1ab86e860",
+      "afterSHA256": "42533be52421f03e35f5944db12301fcc2a550a74125b547d41a88fa4786de32"
     },
     {
       "path": "backend/internal/usergroups/membership_protocol_test.go",
       "beforeSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSHA256": "ef4da3b6a32246da96a03b02c52414e599836ea5a2d0bd5cccec927f8dfcf0a4"
+      "afterSHA256": "61183b40082d0b3ca5f4504c118258061dd17e71f3f59187822672e9874af03a"
     },
     {
       "path": "backend/internal/usergroups/membership_snapshot.go",
       "beforeSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSHA256": "3b5c20ea62f6d9c65b1e0e641cac17a67ee8ac3108a5afc307deef39d04eab6f"
+      "afterSHA256": "166d1d75d9532f33e8712a43b6eefbe7e446e445a25c78864e68cb78a4f46d28"
     },
     {
       "path": "backend/internal/usergroups/module.go",
-      "beforeSHA256": "e506d57ed94152df905b5fef161a0d199bfd04233e345232c07e4f13a373be04",
-      "afterSHA256": "de0e0df3d9c776ffc22c3c5ed197127b5b6d0b4ef964291066e727aba147ee1c"
+      "beforeSHA256": "19ae6904cf08ac847619869cd3e6bf1d88c062d28b91d24293f7b85f9a75633b",
+      "afterSHA256": "9d28c172064736c4a028c9513951a6a0fa5e6e0990bccfd291729a08952ddc7f"
     },
     {
       "path": "backend/internal/usergroups/service.go",
-      "beforeSHA256": "ffc63c7885abc98620ada17ea2b1cdbf1c5e240355d6247126e0f3c2b9eb852c",
-      "afterSHA256": "4be3b22ec2f66012c922d33470890eadc6b075c087b1f9a494d42f27a3fa009f"
+      "beforeSHA256": "9f9bbbc97bb26f22bffc491dde8c983d82bf399ac9ffb7b8b0d62e0d8dbb2a3c",
+      "afterSHA256": "dacbb0721a925f019b5bd326567b08f30b2b00b3431cbb3eb02ce1586a9b789f"
     },
     {
       "path": "backend/internal/users/handler.go",
-      "beforeSHA256": "3058a81c6d0eca104ce80dbf4a9656e01a2300aa7816576894b552c6b4c424a4",
-      "afterSHA256": "edd0b42404451aae0db1d90bf9a09b030c774624364b1ce96e85da09f359fb68"
+      "beforeSHA256": "eeae279083c59ec13855be114c0f7793374af4b7b2ff00a116eb3b92285cb901",
+      "afterSHA256": "dfa87b1c09463e9585e2f3fda7491f3c11ea010ca410660fad3446b5734be284"
     },
     {
       "path": "backend/internal/users/membership_protocol_test.go",
       "beforeSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "afterSHA256": "ae8c1cf490f2e8ec03dbcb81f9c9c802bed88bd771a5647197c5cb65f654cf18"
+      "afterSHA256": "e7c875244ebf50ba94f4d5c7992b43be6d2cb609bf70e217932a5aa9012d7a70"
     },
     {
       "path": "backend/internal/users/membership_snapshot.go",
@@ -72,18 +72,18 @@
     },
     {
       "path": "backend/internal/users/module.go",
-      "beforeSHA256": "0873f507314306a9343a0c32acf2851a119a2a7a3dd39ca3dd433c0f1a7636dd",
-      "afterSHA256": "517a527b6d09edf41db1a68cd019a0e721c1cda68e45300384a8dd5d2e69e07f"
+      "beforeSHA256": "30aad0ad9cc7a3ce37b1a07a77e3603aeba7c5753c5314940d554faf5e7cde09",
+      "afterSHA256": "2e21673ec001ed119fa80c467f7cf1173871cffb94b9295d0929dd7df09d6c56"
     },
     {
       "path": "backend/internal/users/service.go",
-      "beforeSHA256": "c4e6a79e609909b6104571ed0c6791ed6612dcff0d440ed474018646406ca999",
-      "afterSHA256": "b96a94257743a9b9e61f5e9c9bca3d3def1e531619f6eb02df69f572762d9a3b"
+      "beforeSHA256": "5cab3271dc6543bb0aaf75be519e64707e6b35c7fb7e75354c4dea6a44c6b63f",
+      "afterSHA256": "3596a3ccbd46e8aef0418a50650bbf3de8e42fffa885dc9850212fa5eafc628e"
     },
     {
       "path": "backend/internal/usersignup/service.go",
-      "beforeSHA256": "bae78ce26299980726b1fd46d169c31cac95eda9520929ae45b2e294dc299af6",
-      "afterSHA256": "dc3287c2ed616c371264fb314b780b239e96ca59e13d2ef3689674ea0458de4d"
+      "beforeSHA256": "d66f2ee7ef13ae2abd772d430532dc8fe7d3cb691e8e2de7d65db82199747be9",
+      "afterSHA256": "0c80eaa4e2c6906c2ac8cbbd29bff69591351c15e46c97a7cc9550c2db729c31"
     },
     {
       "path": "backend/resources/migrations/postgres/20261210090000_membership_cas.up.sql",
@@ -97,33 +97,33 @@
     },
     {
       "path": "frontend/src/lib/services/user-group-service.ts",
-      "beforeSHA256": "6b49947a6ec9c0e79a2c00bbe319e01a83afca6a03caf5e28c4f23c5e70d26e6",
-      "afterSHA256": "da77b11f779504699d7fac21b36793679d8a7e19ee9c6e79d39325abacb3ef07"
+      "beforeSHA256": "8944f5b17fa8ccf0866ebf9f4c764f89da31ccc6075ad20769b396fd2fc7d572",
+      "afterSHA256": "c0caf24b2d0f5e24484417c8ab38b23404bddf87ffc32fc4b7f26c1d15633da2"
     },
     {
       "path": "frontend/src/lib/services/user-service.ts",
-      "beforeSHA256": "48c6825a8c7f3a7b53693b657ed0918d9506cbb08224eec44d26b21e782c7d91",
-      "afterSHA256": "f4911e026933716ea6d7245bcfefc3245ffe5b9961b6fe819753d08c9388e6a9"
+      "beforeSHA256": "e3f8515f6df38203aa4a0f615c90ea6fb9b35d431634e648f387a25f1c4beb44",
+      "afterSHA256": "c56bc5509ca20913839f2ca5656d671a1bdbdea3ba4ae5a665343b777867dea5"
     },
     {
       "path": "frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte",
-      "beforeSHA256": "4b29a16852029aad2e5ccf81cdf12923af3ccd11129bb7d398ff09cfb2cbc94e",
-      "afterSHA256": "0a69450a38a596ad6829cbeb0e20ad05cfacd0abb9458b02744fbfd59b8c03a2"
+      "beforeSHA256": "8c84d0e48847dbe663aab29b2118f9edb4c3891d137447a1389de162ef70f28d",
+      "afterSHA256": "df0c59e8a6d02f52dc8b0c2938aa24084028fb421e277d9390bd4049e7486c3a"
     },
     {
       "path": "frontend/src/routes/settings/admin/user-groups/[id]/+page.ts",
-      "beforeSHA256": "defeeb7080a88fee994b59a7f0d68ea3ed558abfe421398a098fb3574969bd11",
-      "afterSHA256": "84da1725b96f55f9fad2549af4cc691b945cf1be5e09ca8305c1d9df075c6e3b"
+      "beforeSHA256": "ecc50f37f93481a1f9e1fd70d2b05471c4b441ae471750acb33aab5e154b1114",
+      "afterSHA256": "03baf13d2ec35a93fa38776c9d9d7e31f6268220808747e675ce2e61b1bd3455"
     },
     {
       "path": "frontend/src/routes/settings/admin/users/+page.svelte",
-      "beforeSHA256": "39f9a49acc3950df82c02b0d1d3c49a6bb85dd8b6807c8438974686d815a12e8",
-      "afterSHA256": "bcf892b13df746c23ca436855b77a7d95010ec49ba11abffcf8128d058c60fb0"
+      "beforeSHA256": "4d7da33c96e9c72b04aab95c9ae19e06793c1e3d2646d32ca3506157e0d601cc",
+      "afterSHA256": "2851e8cf9c9dafe0192929c6e70274f329fe5426866bcd0f1c9155e984a3ec5a"
     },
     {
       "path": "frontend/src/routes/settings/admin/users/[id]/+page.svelte",
-      "beforeSHA256": "c4ab5ff1df449f107fa6741b1eb6589d054fa50656e4123b0d26f48462d6a635",
-      "afterSHA256": "c9219f507724dcc4bc247ae5833fe16c58c66e5e05bf42eb9448f61263c2827f"
+      "beforeSHA256": "a7a90a0dc36d09b3882d58917f5bad3ad9d62c20c7cedc486c1308f8fec58d6e",
+      "afterSHA256": "d8d93796d80b8721be8b392da78ae5b2d93143dd5c0a8f8cf274935f2476bf99"
     },
     {
       "path": "frontend/src/routes/settings/admin/users/[id]/+page.ts",
@@ -132,17 +132,17 @@
     },
     {
       "path": "frontend/src/routes/settings/admin/users/user-create-sheet.svelte",
-      "beforeSHA256": "b033b050b6c613c5186c20677d8bc7b97997b89fad66fcb1ededa1e4c4aa1f53",
-      "afterSHA256": "acda2e415353c2a645bedd9bde7c50608293b910c1982ac2d4dc4d66243a84da"
+      "beforeSHA256": "56f181f81d777c055f3c90ecd838f8cc87aec8d1b0b0122dce0a4b8c0be93da7",
+      "afterSHA256": "65f479a0b6735e9ec279a3a307c0a44352619871e81196cbc7fb99bae8154939"
     }
   ],
   "buildInputs": {
-    "backend/go.mod": "3cbf56d08e70fc79be5eec523a0b40cc39c861714f9e729a09c860c26fdd169f",
-    "backend/go.sum": "af9625ac07baf5a285df9cbceae543f7a4374866874c2819422b057e89d42c20",
-    "pnpm-lock.yaml": "4506600c250989842e395734d6e2f86340793f81abd0de0a570e1a3907c0d94c",
-    "pnpm-workspace.yaml": "c5e4b0338d780590a0db19f11da4801ae2abef00ad58f04f4a080e96e4e6d24c",
-    ".node-version": "c2356069e9d1e79ca924378153cfbbfb4d4416b1f99d41a2940bfdb66c5319db",
-    "docker/Dockerfile": "0668126a61120268f2bad098c5ed2e4d0db3f26c5a7f5ad1ebe4e77d0dfa76c6"
+    "backend/go.mod": "33aa358143e325a443e0be73abd4ccdade70979a4a80a97e57df8d27a344790f",
+    "backend/go.sum": "b1c9c197da585e89c6d13dde1206efcf0b5886b27e2963f05ef00bf17837bb41",
+    "pnpm-lock.yaml": "ee12840de6c08358131776946fea2c40e4ab152296d92d9bb99104ce928ff21a",
+    "pnpm-workspace.yaml": "91acfeb18ef1fe973fa63e64827c6c919c2c19499005dad75271cdc943a71a07",
+    ".node-version": "5f9c4ab08cac7457e9111a30e4664920607ea2c115a1433d7be98e97e64244ca",
+    "docker/Dockerfile": "6e4a94dfa7393664723a3a0090e7b575877467ce6df26b4553f2abc9fccc0623"
   },
   "imagePinChanged": false,
   "runtimeAcceptance": false

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/guardenrollment"
 	"github.com/kombifyio/stackkits/internal/hostconnector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -56,6 +57,7 @@ func newConnectorCommand() *cobra.Command {
 			"Stops the connector, deletes its service and its credential, and also deletes a service that an earlier "+
 				"pairing command installed. The connection stays listed in kombify until you delete it there.", runConnectorRemove),
 		newConnectorStatusCommand(),
+		newConnectorRequestCommand(),
 	)
 	return command
 }
@@ -130,6 +132,29 @@ func runConnectorRemove(ctx context.Context, _ *cobra.Command, host hostconnecto
 	}
 	printSuccess("The connector is removed; delete its connection in kombify as well")
 	return nil
+}
+
+// newConnectorRequestCommand is run by the Homelab Guard of a server that was
+// never paired, again and again until the owner approved it at kombify.
+func newConnectorRequestCommand() *cobra.Command {
+	proof := ""
+	command := newConnectorChangeCommand("request", "Ask kombify whether the owner approved this server (requires root)",
+		"The Homelab Guard runs this. It answers as JSON: key, waiting, text_required, paired or failed.",
+		func(ctx context.Context, cmd *cobra.Command, host hostconnector.Host) error {
+			// Root's own copy of the enrollment names the server, never the caller.
+			enrolled, err := guardenrollment.Read()
+			if err != nil {
+				return fmt.Errorf("read which server this is: %w", err)
+			}
+			answer, err := host.RequestPairing(ctx, enrolled.ServerID, proof)
+			if err != nil {
+				return err
+			}
+			return writeCommandResult(cmd, cmd.CommandPath(), answer)
+		})
+	command.Hidden = true
+	command.Flags().StringVar(&proof, "guard-proof", "", "the Guard's statement about the connector's key")
+	return command
 }
 
 func newConnectorStatusCommand() *cobra.Command {

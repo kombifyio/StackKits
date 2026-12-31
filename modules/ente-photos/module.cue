@@ -54,7 +54,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "ente-gateway"
 			type:     "application"
 			image:    "docker.io/library/nginx"
-			tag:      "alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
+			tag:      "alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 			required: false
 			status:   "implemented"
 			needs: ["ente-web", "ente-museum", "ente-s3"]
@@ -220,7 +220,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "ente-postgres"
 			type:     "database"
 			image:    "docker.io/library/postgres"
-			tag:      "17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
+			tag:      "17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 			required: false
 			status:   "implemented"
 
@@ -270,7 +270,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "ente-s3"
 			type:     "application"
 			image:    "docker.io/versity/versitygw"
-			tag:      "v1.0.15@sha256:19149f23f9ccf8fd37ed65ef9d2279b6e558e5e4cc78049531c3f1848b740d46"
+			tag:      "v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
 			required: false
 			status:   "implemented"
 
@@ -471,7 +471,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["ente-s3"]
 			entrypoint: ["/bin/sh", "-ec"]
-			command: ["mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /app/versitygw --port :7070 --region eu-central-1 posix /data/s3"]
+			command: ["mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3"]
 			environment: {}
 			secretEnvironment: {}
 			secretFiles: [

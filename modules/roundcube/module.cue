@@ -45,7 +45,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "roundcube"
 		type:     "application"
 		image:    "docker.io/roundcube/roundcubemail"
-		tag:      "1.6.19-apache@sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"
+		tag:      "1.7.7-apache@sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"
 		required: false
 		status:   "implemented"
 

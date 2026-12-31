@@ -181,6 +181,10 @@ func (host Host) Pair(ctx context.Context, pasted string) error {
 	if err := host.exchange(ctx, declared, given); err != nil {
 		return errors.Join(err, os.RemoveAll(directory))
 	}
+	// The server's own request is over with this pairing.
+	if err := host.dropRequest(declared); err != nil {
+		return err
+	}
 	return host.Enable(ctx)
 }
 
@@ -315,7 +319,7 @@ func (host Host) Remove(ctx context.Context) (left []string, err error) {
 	if _, err := host.RemoveService(ctx); err != nil {
 		return nil, err
 	}
-	if err := os.RemoveAll(host.path(declared.State.Directory)); err != nil {
+	if err := errors.Join(os.RemoveAll(host.path(declared.State.Directory)), os.RemoveAll(host.requestPath(declared))); err != nil {
 		return nil, fmt.Errorf("delete the pairing: %w", err)
 	}
 	own, err := host.selfInstalled(declared)
@@ -529,9 +533,16 @@ func (output *tail) Write(part []byte) (int, error) {
 
 // reason is the connector's last line, or nothing when it could hold the token.
 func (output *tail) reason(token string) string {
+	if strings.Contains(string(output.kept), token) {
+		return ""
+	}
+	return output.lastLine()
+}
+
+func (output *tail) lastLine() string {
 	lines := strings.Split(strings.TrimSpace(string(output.kept)), "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
-	if last == "" || len(last) > 300 || strings.Contains(string(output.kept), token) {
+	if last == "" || len(last) > 300 {
 		return ""
 	}
 	return " (" + last + ")"

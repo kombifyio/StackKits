@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "litellm"
 		type:     "application"
 		image:    "ghcr.io/berriai/litellm"
-		tag:      "v1.114.1@sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
+		tag:      "v1.116.0@sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31"
 		required: false
 		status:   "implemented"
 
@@ -139,7 +139,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["litellm"]
-			entrypoint: ["/bin/sh", "-ec", "mkdir -p /etc/litellm && printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' > /etc/litellm/config.yaml && exec /app/docker/prod_entrypoint.sh --config /etc/litellm/config.yaml --port 4000"]
+			entrypoint: ["/bin/sh", "-ec", "printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' > /tmp/litellm-config.yaml && exec /app/docker-entrypoint.sh --config /tmp/litellm-config.yaml --port 4000"]
 			environment: {
 				DISABLE_ADMIN_UI: "True"
 				LITELLM_LOCAL_MODEL_COST_MAP: "True"

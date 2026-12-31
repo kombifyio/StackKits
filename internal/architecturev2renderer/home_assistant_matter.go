@@ -35,15 +35,6 @@ const (
 	// interfaces or the shared core bridge).
 	HomeAssistantMatterSocketPath = engine.HomeAssistantMatterSocketPath
 
-	// Pinned upstream Open Home Foundation Matter.js Server release verified
-	// against Home Assistant Core 2026.9.4 (matter-python-client==1.4.0,
-	// SCHEMA_VERSION=11; matterjs-server v1.6.1 advertises SCHEMA_VERSION=15,
-	// MIN_SUPPORTED_SCHEMA_VERSION=11) and GHCR multi-arch OCI index
-	// (linux/amd64, linux/arm64).
-	homeAssistantMatterServerRelease     = "1.6.1"
-	homeAssistantMatterServerImageRef    = "ghcr.io/matter-js/matterjs-server:1.6.1"
-	homeAssistantMatterServerImageDigest = "sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7"
-
 	// HomeAssistantMatterServerURL is the container-local loopback WebSocket
 	// endpoint inside Home Assistant that forwards over the private Unix
 	// domain socket to Matter.js Server. No other workload on the core bridge

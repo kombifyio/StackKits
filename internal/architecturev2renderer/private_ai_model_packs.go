@@ -68,8 +68,8 @@ var privateAIOfflineManifestDigests = map[string]struct{ Manifest, Weights, Impo
 		Weights:  "29d8c98fa6b098e200069bfb88b9508dc3e85586d20cba59f8dda9a808165104",
 		// Native create in pinned Ollama normalizes the GGUF. Two empty
 		// daemons reproduced these bytes; raw source remains pinned too.
-		ImportedWeights: "7628c5cfd1a3f958ebcd9d96293acc725acbe5e74c9cba2c2d4b421cfde7e0d6",
-		ImporterImage:   "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
+		ImportedWeights: "29d8c98fa6b098e200069bfb88b9508dc3e85586d20cba59f8dda9a808165104",
+		ImporterImage:   "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
 	},
 }
 

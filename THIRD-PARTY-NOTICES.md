@@ -57,10 +57,10 @@ of the Tailscale and Pangolin tools are the Owner's own account or server
 Fossorial Commercial License where their header says so); device clients
 (WireGuard apps, Tailscale, Olm) are installed by the person from upstream.
 
-Marketplace runs Coolify 4.7.5 (`coollabsio/coolify:4.7.5`, image index
-`sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee`,
-Apache-2.0, [Source](https://github.com/coollabsio/coolify/tree/v4.7.5),
-[LICENSE](https://github.com/coollabsio/coolify/blob/v4.7.5/LICENSE)) unmodified,
+Marketplace runs Coolify 4.7.13 (`coollabsio/coolify:4.7.13`, image index
+`sha256:2a6d994513284cae8b5d8a07ae02f981d78fd286e096a0157a2fd38e482191f4`,
+Apache-2.0, [Source](https://github.com/coollabsio/coolify/tree/v4.7.13),
+[LICENSE](https://github.com/coollabsio/coolify/blob/v4.7.13/LICENSE)) unmodified,
 digest-pinned with `AUTOUPDATE=false` (ADR-0049), with PostgreSQL 15 and
 Redis 7 from the same catalog entry. It replaces the earlier 4.4.6 pin.
 
@@ -179,11 +179,11 @@ Daemon: [source](https://github.com/apache/guacamole-server/tree/1.6.0),
 
 ## AdGuard Home Network application
 
-AdGuard Home v0.107.79 is an upstream GPL-3.0 application selected as the
+AdGuard Home v0.107.80 is an upstream GPL-3.0 application selected as the
 Network DNS filter, not vendored application code. The immutable multi-platform
-image is `docker.io/adguard/adguardhome:v0.107.79@sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0`.
-Source and license: https://github.com/AdguardTeam/AdGuardHome/tree/v0.107.79
-and https://github.com/AdguardTeam/AdGuardHome/blob/v0.107.79/LICENSE.txt.
+image is `docker.io/adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c`.
+Source and license: https://github.com/AdguardTeam/AdGuardHome/tree/v0.107.80
+and https://github.com/AdguardTeam/AdGuardHome/blob/v0.107.80/LICENSE.txt.
 Upstream configuration reference: https://adguard-dns.io/kb/adguard-home/configuration/.
 
 ## OpenCloud Files application
@@ -193,22 +193,22 @@ The optional Files alternative uses OpenCloud server8.1.0, Apache-2.0, from http
 ## ntfy live notification relay
 
 The optional explicitly selected ntfy-live workload uses the unmodified upstream
-ntfy v2.30.0 container image, pinned to multi-platform digest
-`sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0`.
-Source: [ntfy v2.30.0](https://github.com/binwiederhier/ntfy/tree/v2.30.0).
-The upstream [LICENSE](https://github.com/binwiederhier/ntfy/blob/v2.30.0/LICENSE)
+ntfy v2.41.0 container image, pinned to multi-platform digest
+`sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90`.
+Source: [ntfy v2.41.0](https://github.com/binwiederhier/ntfy/tree/v2.41.0).
+The upstream [LICENSE](https://github.com/binwiederhier/ntfy/blob/v2.41.0/LICENSE)
 is Apache-2.0, copyright2021 Philipp C. Heckel. No ntfy feature is reimplemented
 by StackKits; the upstream image retains its bundled dependency notices.
 
 ## n8n visual workflow editor (owner hardware)
 
 The optional explicitly selected `automation-workflows` (`n8n`) workload uses the
-unmodified upstream n8n `3.7.5` container image (`ghcr.io/n8n-io/n8n:3.7.5`),
+unmodified upstream n8n `3.7.8` container image (`ghcr.io/n8n-io/n8n:3.7.8`),
 pinned to multi-platform digest
-`sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67`,
+`sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce`,
 paired with the pinned PostgreSQL 18 image.
-Source: [n8n 3.7.5](https://github.com/n8n-io/n8n/tree/n8n%403.7.5).
-The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.7.5/LICENSE.md)
+Source: [n8n 3.7.8](https://github.com/n8n-io/n8n/tree/n8n%403.7.8).
+The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.7.8/LICENSE.md)
 is the n8n Sustainable Use License (personal, non-commercial and internal
 business use on owner-operated hardware; enterprise files carry separate terms).
 StackKits generates self-hosted configuration for the owner's own node only,
@@ -231,7 +231,7 @@ containers only.
 
 ## PocketID membership CAS compatibility derivative
 
-The optional `modules/pocketid/compat` source recipe builds PocketID 2.16.0, upstream commit `bb05e6922444c33eec87466919f1bcf105967825`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `2.16.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The official module pin remains unchanged until authenticated native publication and both platform qualifications permit adoption.
+The optional `modules/pocketid/compat` source recipe builds PocketID 3.5.0, upstream commit `0721bf9a2b3787dad819a307f466d6dd4bc1b00f`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `3.5.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The catalog adopts a published derivative only after authenticated native publication and both platform qualifications.
 
 ## kombify SpeechKit voice server (Private AI speech)
 
@@ -279,9 +279,9 @@ The archive retains its upstream T3 attribution, Node/runtime dependency license
 and generated `THIRD-PARTY-NOTICES.md`/`third-party-licenses.json`. Workbench's
 source stays private and its own license terms remain applicable; StackKits does
 not redistribute the archive, the node downloads it from that release.
-The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
-`docker.io/library/python:3.14.10-trixie`, image index
-`sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff`.
+The launcher uses unmodified Python 3.14.11 (PSF-2.0) in
+`docker.io/library/python:3.14.11-trixie`, image index
+`sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561`.
 Python and Debian dependency notices remain in the upstream image;
 [Python's license](https://docs.python.org/3.14/license.html) applies.
 

@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "docling"
 		type:     "application"
 		image:    "quay.io/docling-project/docling-serve-cpu"
-		tag:      "v1.35.0@sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
+		tag:      "v1.43.0@sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731"
 		required: false
 		status:   "implemented"
 

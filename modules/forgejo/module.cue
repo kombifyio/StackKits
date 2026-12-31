@@ -66,7 +66,6 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo: "forgejo/forgejo"
 			registry: image: "codeberg.org/forgejo/forgejo"
 			track: "minor"
 		}

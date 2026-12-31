@@ -1,7 +1,7 @@
 name: stackkit-files-main
 services:
     nextcloud:
-        image: docker.io/library/nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+        image: docker.io/library/nextcloud:35.0.4-apache@sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1
         restart: unless-stopped
         logging:
             driver: json-file
@@ -88,7 +88,7 @@ services:
             traefik.http.services.stackkit-files.loadbalancer.server.port: "80"
             traefik.http.services.stackkit-files.loadbalancer.server.scheme: http
     nextcloud-postgres:
-        image: docker.io/library/postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: docker.io/library/postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         restart: unless-stopped
         logging:
             driver: json-file
@@ -128,7 +128,7 @@ services:
             retries: 12
             start_period: 10s
     nextcloud-valkey:
-        image: docker.io/valkey/valkey:9-alpine@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b
+        image: docker.io/valkey/valkey:9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
         restart: unless-stopped
         logging:
             driver: json-file

@@ -1,7 +1,7 @@
 name: stackkit-automation-workflows-main
 services:
     n8n:
-        image: ghcr.io/n8n-io/n8n:3.7.5@sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67
+        image: ghcr.io/n8n-io/n8n:3.7.8@sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce
         restart: unless-stopped
         logging:
             driver: json-file
@@ -77,7 +77,7 @@ services:
             traefik.http.services.stackkit-automation-workflows.loadbalancer.server.port: "5678"
             traefik.http.services.stackkit-automation-workflows.loadbalancer.server.scheme: http
     n8n-postgres:
-        image: docker.io/library/postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        image: docker.io/library/postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         restart: unless-stopped
         logging:
             driver: json-file

@@ -37,7 +37,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel"
 			type:     "application"
 			image:    "ghcr.io/calagopus/panel"
-			tag:      "1.2.4@sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"
+			tag:      "1.2.11@sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1"
 			required: false
 			status:   "implemented"
 
@@ -98,7 +98,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel-database"
 			type:     "database"
 			image:    "docker.io/library/postgres"
-			tag:      "18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
+			tag:      "18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 			required: false
 			status:   "implemented"
 
@@ -143,7 +143,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel-cache"
 			type:     "cache"
 			image:    "docker.io/valkey/valkey"
-			tag:      "9-alpine@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+			tag:      "9-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"
 			required: false
 			status:   "implemented"
 
@@ -188,7 +188,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "wings"
 			type:     "application"
 			image:    "ghcr.io/calagopus/wings"
-			tag:      "1.2.4@sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a"
+			tag:      "1.2.11@sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d"
 			required: false
 			status:   "implemented"
 

@@ -38,7 +38,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "ntfy-live"
 		type:     "application"
 		image:    "docker.io/binwiederhier/ntfy"
-		tag:      "v2.30.0@sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0"
+		tag:      "v2.41.0@sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90"
 		required: false
 		status:   "implemented"
 

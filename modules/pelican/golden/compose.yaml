@@ -1,7 +1,7 @@
 name: stackkit-game-main
 services:
     panel:
-        image: ghcr.io/pelican/panel:v1.0.0-beta38@sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a
+        image: ghcr.io/pelican/panel:v1.0.1@sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f
         restart: unless-stopped
         logging:
             driver: json-file
@@ -100,7 +100,7 @@ services:
               gid: "82"
               mode: 256
     panel-bootstrap:
-        image: ghcr.io/pelican/panel:v1.0.0-beta38@sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a
+        image: ghcr.io/pelican/panel:v1.0.1@sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f
         command:
             - /stackkit/bootstrap.sh
         entrypoint:
@@ -171,7 +171,7 @@ services:
               gid: "0"
               mode: 256
     wings:
-        image: ghcr.io/pelican/wings:v1.0.0-beta29@sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846
+        image: ghcr.io/pelican/wings:v1.0.0@sha256:1e1fe92f8c2b2489b4eed0cb34f22cff7b16c4783bf50c367a28ab8d149aabd5
         restart: unless-stopped
         logging:
             driver: json-file

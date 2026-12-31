@@ -5734,8 +5734,8 @@
     {
       "lifecycle": {
         "adoption": {
-          "imageDigest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-          "imageRef": "ghcr.io/home-assistant/home-assistant:2026.12.3",
+          "imageDigest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+          "imageRef": "ghcr.io/home-assistant/home-assistant:2026.12.4",
           "mode": "adopt_in_place",
           "operations": [
             "verify",
@@ -24516,7 +24516,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:1f708eca8c81489fe9a62b1dd558c94fff3a045f36b49e2e0a729c58e07d68f8",
+          "contractHash": "sha256:a8508d39a8307fc981cc91cd8d99fcd9a655f6000d0a39113746f0a157acaa09",
           "id": "policy-bundle",
           "inputBindings": [],
           "kind": "native-config",
@@ -26680,8 +26680,8 @@
             },
             "id": "router",
             "image": {
-              "digest": "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8",
-              "ref": "ghcr.io/traefik/traefik:v3"
+              "digest": "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7",
+              "ref": "ghcr.io/traefik/traefik:v3.8.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26700,8 +26700,8 @@
             },
             "id": "socket-proxy",
             "image": {
-              "digest": "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476",
-              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
+              "digest": "sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459",
+              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26723,8 +26723,8 @@
             },
             "id": "pocketid",
             "image": {
-              "digest": "sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002",
-              "ref": "ghcr.io/pocket-id/pocket-id:v3.0.0"
+              "digest": "sha256:020da8d8b8c851c068fde0aa57940dd4cf85570d0970288fe6b838870b54b72b",
+              "ref": "ghcr.io/pocket-id/pocket-id:v3.5.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26762,8 +26762,8 @@
             },
             "id": "tinyauth",
             "image": {
-              "digest": "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35",
-              "ref": "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
+              "digest": "sha256:220aa235c76393a73fece831d7ba967b8698d3907fd8e3c4c952f699c7b142a5",
+              "ref": "ghcr.io/tinyauthapp/tinyauth:v5.2.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26793,7 +26793,7 @@
             },
             "id": "hub",
             "image": {
-              "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+              "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
               "ref": "docker.io/library/nginx:alpine"
             },
             "lifecycle": "daemon",
@@ -26814,8 +26814,8 @@
             },
             "id": "stackkit-server",
             "image": {
-              "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-              "ref": "docker.io/library/alpine:3.24"
+              "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+              "ref": "docker.io/library/alpine:3.25"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26837,8 +26837,8 @@
             },
             "id": "kopia-agent",
             "image": {
-              "digest": "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043",
-              "ref": "docker.io/kopia/kopia:0.18.2"
+              "digest": "sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e",
+              "ref": "docker.io/kopia/kopia:0.23.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -26881,7 +26881,7 @@
         "entryComponentRef": "hub",
         "execution": "executable",
         "image": {
-          "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+          "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
           "ref": "docker.io/library/nginx:alpine"
         },
         "kind": "container"
@@ -27631,8 +27631,8 @@
             },
             "id": "router",
             "image": {
-              "digest": "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8",
-              "ref": "ghcr.io/traefik/traefik:v3"
+              "digest": "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7",
+              "ref": "ghcr.io/traefik/traefik:v3.8.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -27651,8 +27651,8 @@
             },
             "id": "socket-proxy",
             "image": {
-              "digest": "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476",
-              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
+              "digest": "sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459",
+              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -27672,8 +27672,8 @@
             },
             "id": "stackkit-server",
             "image": {
-              "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-              "ref": "docker.io/library/alpine:3.24"
+              "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+              "ref": "docker.io/library/alpine:3.25"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -27695,8 +27695,8 @@
             },
             "id": "kopia-agent",
             "image": {
-              "digest": "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043",
-              "ref": "docker.io/kopia/kopia:0.18.2"
+              "digest": "sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e",
+              "ref": "docker.io/kopia/kopia:0.23.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -27739,8 +27739,8 @@
         "entryComponentRef": "stackkit-server",
         "execution": "executable",
         "image": {
-          "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-          "ref": "docker.io/library/alpine:3.24"
+          "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+          "ref": "docker.io/library/alpine:3.25"
         },
         "kind": "container"
       },
@@ -28925,8 +28925,8 @@
             },
             "id": "router",
             "image": {
-              "digest": "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8",
-              "ref": "ghcr.io/traefik/traefik:v3"
+              "digest": "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7",
+              "ref": "ghcr.io/traefik/traefik:v3.8.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -28950,8 +28950,8 @@
             },
             "id": "router-remote",
             "image": {
-              "digest": "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8",
-              "ref": "ghcr.io/traefik/traefik:v3"
+              "digest": "sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7",
+              "ref": "ghcr.io/traefik/traefik:v3.8.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -28971,8 +28971,8 @@
             },
             "id": "socket-proxy",
             "image": {
-              "digest": "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476",
-              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
+              "digest": "sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459",
+              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.5.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29033,8 +29033,8 @@
             },
             "id": "tinyauth",
             "image": {
-              "digest": "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35",
-              "ref": "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
+              "digest": "sha256:220aa235c76393a73fece831d7ba967b8698d3907fd8e3c4c952f699c7b142a5",
+              "ref": "ghcr.io/tinyauthapp/tinyauth:v5.2.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29062,8 +29062,8 @@
             },
             "id": "step-ca",
             "image": {
-              "digest": "sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270",
-              "ref": "smallstep/step-ca:0.30.2"
+              "digest": "sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a",
+              "ref": "smallstep/step-ca:0.31.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29095,8 +29095,8 @@
             },
             "id": "lan-dns",
             "image": {
-              "digest": "sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36",
-              "ref": "docker.io/klutchell/unbound:1.26.1"
+              "digest": "sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856",
+              "ref": "docker.io/klutchell/unbound:1.26.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29118,8 +29118,8 @@
             },
             "id": "kopia-agent",
             "image": {
-              "digest": "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043",
-              "ref": "docker.io/kopia/kopia:0.18.2"
+              "digest": "sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e",
+              "ref": "docker.io/kopia/kopia:0.23.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29167,7 +29167,7 @@
             },
             "id": "hub",
             "image": {
-              "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+              "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
               "ref": "docker.io/library/nginx:alpine"
             },
             "lifecycle": "daemon",
@@ -29188,8 +29188,8 @@
             },
             "id": "stackkit-server",
             "image": {
-              "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-              "ref": "docker.io/library/alpine:3.24"
+              "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+              "ref": "docker.io/library/alpine:3.25"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -29206,7 +29206,7 @@
         "entryComponentRef": "hub",
         "execution": "executable",
         "image": {
-          "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+          "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
           "ref": "docker.io/library/nginx:alpine"
         },
         "kind": "container"
@@ -29927,7 +29927,7 @@
             },
             "id": "immich-valkey",
             "image": {
-              "digest": "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9",
+              "digest": "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d",
               "ref": "docker.io/valkey/valkey:9"
             },
             "lifecycle": "daemon",
@@ -30435,7 +30435,7 @@
             },
             "id": "immich-valkey",
             "image": {
-              "digest": "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9",
+              "digest": "sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d",
               "ref": "docker.io/valkey/valkey:9"
             },
             "lifecycle": "daemon",
@@ -30890,7 +30890,7 @@
             },
             "id": "ente-gateway",
             "image": {
-              "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+              "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
               "ref": "docker.io/library/nginx:alpine"
             },
             "lifecycle": "daemon",
@@ -31050,8 +31050,8 @@
             },
             "id": "ente-postgres",
             "image": {
-              "digest": "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94",
-              "ref": "docker.io/library/postgres:17.6-alpine"
+              "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+              "ref": "docker.io/library/postgres:17.12-alpine"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -31076,7 +31076,7 @@
           },
           {
             "command": [
-              "mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /app/versitygw --port :7070 --region eu-central-1 posix /data/s3"
+              "mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ROOT_SECRET_KEY=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3"
             ],
             "dependsOn": [],
             "entrypoint": [
@@ -31093,8 +31093,8 @@
             },
             "id": "ente-s3",
             "image": {
-              "digest": "sha256:19149f23f9ccf8fd37ed65ef9d2279b6e558e5e4cc78049531c3f1848b740d46",
-              "ref": "docker.io/versity/versitygw:v1.0.15"
+              "digest": "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158",
+              "ref": "docker.io/versity/versitygw:v1.12.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -31136,7 +31136,7 @@
         "entryComponentRef": "ente-gateway",
         "execution": "executable",
         "image": {
-          "digest": "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752",
+          "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
           "ref": "docker.io/library/nginx:alpine"
         },
         "kind": "container"
@@ -31526,8 +31526,8 @@
             },
             "id": "nextcloud",
             "image": {
-              "digest": "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
-              "ref": "docker.io/library/nextcloud:35.0.3-apache"
+              "digest": "sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1",
+              "ref": "docker.io/library/nextcloud:35.0.4-apache"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -31580,7 +31580,7 @@
             },
             "id": "nextcloud-postgres",
             "image": {
-              "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280",
+              "digest": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc",
               "ref": "docker.io/library/postgres:18"
             },
             "lifecycle": "daemon",
@@ -31618,7 +31618,7 @@
             },
             "id": "nextcloud-valkey",
             "image": {
-              "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b",
+              "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
               "ref": "docker.io/valkey/valkey:9-alpine"
             },
             "lifecycle": "daemon",
@@ -31645,8 +31645,8 @@
         "entryComponentRef": "nextcloud",
         "execution": "executable",
         "image": {
-          "digest": "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
-          "ref": "docker.io/library/nextcloud:35.0.3-apache"
+          "digest": "sha256:8c1f902eaa3790823facb734357a6697d606ef483a19a9db2b4999635085cfe1",
+          "ref": "docker.io/library/nextcloud:35.0.4-apache"
         },
         "kind": "container"
       },
@@ -32801,8 +32801,8 @@
             },
             "id": "passbolt",
             "image": {
-              "digest": "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d",
-              "ref": "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root"
+              "digest": "sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1",
+              "ref": "docker.io/passbolt/passbolt:5.19.0-1-ce-non-root"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -32847,8 +32847,8 @@
             },
             "id": "passbolt-mariadb",
             "image": {
-              "digest": "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68",
-              "ref": "docker.io/library/mariadb:11.8.9"
+              "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
+              "ref": "docker.io/library/mariadb:11.8.10"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -32878,8 +32878,8 @@
         "entryComponentRef": "passbolt",
         "execution": "executable",
         "image": {
-          "digest": "sha256:1f6aba5b18199809de9aaec17ba1525b88ac75be9390c5fc343b88a9b18f525d",
-          "ref": "docker.io/passbolt/passbolt:5.16.0-1-ce-non-root"
+          "digest": "sha256:9b64b8b4e6bfb9757432f684e077458398da8a916aadda022f2c20a5631eb0e1",
+          "ref": "docker.io/passbolt/passbolt:5.19.0-1-ce-non-root"
         },
         "kind": "container"
       },
@@ -33346,8 +33346,8 @@
             "access": "rocm-device-nodes",
             "images": {
               "ollama": {
-                "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce",
-                "ref": "docker.io/ollama/ollama:0.34.0-rocm"
+                "digest": "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f",
+                "ref": "docker.io/ollama/ollama:0.40.26-rocm"
               }
             },
             "vendor": "amd"
@@ -33949,8 +33949,8 @@
             },
             "id": "ollama",
             "image": {
-              "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
-              "ref": "docker.io/ollama/ollama:0.34.0"
+              "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
+              "ref": "docker.io/ollama/ollama:0.40.26"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -33998,8 +33998,8 @@
             "healthFailure": "degraded",
             "id": "kombify-ai-connector",
             "image": {
-              "digest": "sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c",
-              "ref": "docker.io/cloudflare/cloudflared:2026.9.3"
+              "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+              "ref": "docker.io/cloudflare/cloudflared:2026.12.2"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -34040,8 +34040,8 @@
             },
             "id": "ollama-model-general",
             "image": {
-              "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
-              "ref": "docker.io/ollama/ollama:0.34.0"
+              "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
+              "ref": "docker.io/ollama/ollama:0.40.26"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -34073,8 +34073,8 @@
             },
             "id": "ollama-model-coding",
             "image": {
-              "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
-              "ref": "docker.io/ollama/ollama:0.34.0"
+              "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
+              "ref": "docker.io/ollama/ollama:0.40.26"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -34106,8 +34106,8 @@
             },
             "id": "ollama-model-vision",
             "image": {
-              "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
-              "ref": "docker.io/ollama/ollama:0.34.0"
+              "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
+              "ref": "docker.io/ollama/ollama:0.40.26"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -34142,8 +34142,8 @@
             "access": "rocm-device-nodes",
             "images": {
               "ollama": {
-                "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce",
-                "ref": "docker.io/ollama/ollama:0.34.0-rocm"
+                "digest": "sha256:cb39ad80439ccc36516307ba36781a996f55fa249136787102cf62a49fa36c1f",
+                "ref": "docker.io/ollama/ollama:0.40.26-rocm"
               }
             },
             "vendor": "amd"
@@ -34374,7 +34374,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:c9ff70fb7d958bd0a3f7db9b62d2a9d621fbd785def372e549ba39aa84bd2526",
+          "contractHash": "sha256:2ac78e861b8893eef269830e131cf21e88b831a6d872d97c9e8fb603429416a9",
           "id": "anythingllm",
           "inputBindings": [
             {
@@ -34648,8 +34648,8 @@
             },
             "id": "anythingllm",
             "image": {
-              "digest": "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17",
-              "ref": "docker.io/mintplexlabs/anythingllm:1.16.2"
+              "digest": "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86",
+              "ref": "docker.io/mintplexlabs/anythingllm:1.21.0"
             },
             "init": true,
             "lifecycle": "daemon",
@@ -34689,8 +34689,8 @@
             },
             "id": "ollama",
             "image": {
-              "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba",
-              "ref": "docker.io/ollama/ollama:0.34.0"
+              "digest": "sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5",
+              "ref": "docker.io/ollama/ollama:0.40.26"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -34716,8 +34716,8 @@
         "entryComponentRef": "anythingllm",
         "execution": "executable",
         "image": {
-          "digest": "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17",
-          "ref": "docker.io/mintplexlabs/anythingllm:1.16.2"
+          "digest": "sha256:7e2815041a52827b60144367091d8d1277548e8ecfb5accd88b1b81f70f26f86",
+          "ref": "docker.io/mintplexlabs/anythingllm:1.21.0"
         },
         "kind": "container"
       },
@@ -35761,7 +35761,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:a9a656975c496ca9c7191062ee892c14541bc45b4cd4ef4aff79c9c47ca073ec",
+          "contractHash": "sha256:67f306a52ee8d1ffc0c5acaba5ae0f7ddb02ef31c080f679dabfb581ba4c010d",
           "id": "openhands",
           "inputBindings": [
             {
@@ -35927,8 +35927,8 @@
             },
             "id": "openhands",
             "image": {
-              "digest": "sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7",
-              "ref": "ghcr.io/openhands/agent-canvas:1.24.0"
+              "digest": "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b",
+              "ref": "ghcr.io/openhands/agent-canvas:1.60.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -35968,8 +35968,8 @@
         "entryComponentRef": "openhands",
         "execution": "executable",
         "image": {
-          "digest": "sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7",
-          "ref": "ghcr.io/openhands/agent-canvas:1.24.0"
+          "digest": "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b",
+          "ref": "ghcr.io/openhands/agent-canvas:1.60.0"
         },
         "kind": "container"
       },
@@ -36163,7 +36163,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:5ec8fe19733ac6ff112443d5ed129f18160529298d974ee25a5c2e9aab4f5d6c",
+          "contractHash": "sha256:a0f6b11e5d5b46715cbe57a47536ae162892d8e81d3b4f5a467f8e2565757090",
           "id": "paperclip",
           "inputBindings": [
             {
@@ -36349,8 +36349,8 @@
             },
             "id": "paperclip",
             "image": {
-              "digest": "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c",
-              "ref": "ghcr.io/paperclipai/paperclip:2026.916.1"
+              "digest": "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470",
+              "ref": "ghcr.io/paperclipai/paperclip:2026.1221.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -36415,7 +36415,7 @@
             },
             "id": "paperclip-postgres",
             "image": {
-              "digest": "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24",
+              "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
               "ref": "docker.io/library/postgres:17-alpine"
             },
             "lifecycle": "daemon",
@@ -36445,8 +36445,8 @@
         "entryComponentRef": "paperclip",
         "execution": "executable",
         "image": {
-          "digest": "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c",
-          "ref": "ghcr.io/paperclipai/paperclip:2026.916.1"
+          "digest": "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470",
+          "ref": "ghcr.io/paperclipai/paperclip:2026.1221.0"
         },
         "kind": "container"
       },
@@ -36881,8 +36881,8 @@
             },
             "id": "speechkit-tts",
             "image": {
-              "digest": "sha256:ee3111d6a2c903ed62f3b4fa19543c6901205ed39fce3c177e895b34a8386b9c",
-              "ref": "ghcr.io/remsky/kokoro-fastapi-cpu:v0.9.0"
+              "digest": "sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89",
+              "ref": "ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -37110,7 +37110,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6d51aa2f4be339ae77ef0c646c604a476bdd5f7a7acdd26377f671da993ee6bb",
+          "contractHash": "sha256:ea45cb990707ee93476343a2d243473209b27a850515406fa248ae741782d58d",
           "id": "searxng",
           "inputBindings": [
             {
@@ -37276,8 +37276,8 @@
             },
             "id": "searxng",
             "image": {
-              "digest": "sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6",
-              "ref": "docker.io/searxng/searxng:2026.9.25-12f8b6515"
+              "digest": "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8",
+              "ref": "docker.io/searxng/searxng:2026.12.29-66aa12c6f"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -37304,8 +37304,8 @@
         "entryComponentRef": "searxng",
         "execution": "executable",
         "image": {
-          "digest": "sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6",
-          "ref": "docker.io/searxng/searxng:2026.9.25-12f8b6515"
+          "digest": "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8",
+          "ref": "docker.io/searxng/searxng:2026.12.29-66aa12c6f"
         },
         "kind": "container"
       },
@@ -37476,7 +37476,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ad3fb54dfe6b0821fa1d33c7c59e9e4a4ecdd0fa176a345364d49201c1656b52",
+          "contractHash": "sha256:27164a247b10a7039376ab51f72ea7744d9caa0beba7927678e7cc49567cd018",
           "id": "tika",
           "inputBindings": [
             {
@@ -37624,8 +37624,8 @@
             },
             "id": "tika",
             "image": {
-              "digest": "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b",
-              "ref": "docker.io/apache/tika:4.0.0-1"
+              "digest": "sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864",
+              "ref": "docker.io/apache/tika:4.3.0-1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -37649,8 +37649,8 @@
         "entryComponentRef": "tika",
         "execution": "executable",
         "image": {
-          "digest": "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b",
-          "ref": "docker.io/apache/tika:4.0.0-1"
+          "digest": "sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864",
+          "ref": "docker.io/apache/tika:4.3.0-1"
         },
         "kind": "container"
       },
@@ -37821,7 +37821,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:8b45c91a930ed521d9188636a94a51e42a604c9314a0a66492c1bdba6e4193a6",
+          "contractHash": "sha256:b8cb87bd33303de15e25021c6b7a1c04e4aeb95ab4406f301f59e974c80bafe3",
           "id": "docling",
           "inputBindings": [
             {
@@ -37974,8 +37974,8 @@
             },
             "id": "docling",
             "image": {
-              "digest": "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a",
-              "ref": "quay.io/docling-project/docling-serve-cpu:v1.35.0"
+              "digest": "sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731",
+              "ref": "quay.io/docling-project/docling-serve-cpu:v1.43.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -37999,8 +37999,8 @@
         "entryComponentRef": "docling",
         "execution": "executable",
         "image": {
-          "digest": "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a",
-          "ref": "quay.io/docling-project/docling-serve-cpu:v1.35.0"
+          "digest": "sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731",
+          "ref": "quay.io/docling-project/docling-serve-cpu:v1.43.0"
         },
         "kind": "container"
       },
@@ -38173,7 +38173,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:04df38276cb3c5557e2ac72cfd2e2c4e78da56c7cc178c0131730327517eac44",
+          "contractHash": "sha256:52df37f7808492dcdaa4c1fd5fde4fd157ba8947ad2aac1f212eb2a40df037b3",
           "id": "litellm",
           "inputBindings": [
             {
@@ -38325,7 +38325,7 @@
             "entrypoint": [
               "/bin/sh",
               "-ec",
-              "mkdir -p /etc/litellm \u0026\u0026 printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' \u003e /etc/litellm/config.yaml \u0026\u0026 exec /app/docker/prod_entrypoint.sh --config /etc/litellm/config.yaml --port 4000"
+              "printf 'model_list:\\n  - model_name: \"ollama/*\"\\n    litellm_params:\\n      model: \"ollama_chat/*\"\\n      api_base: \"http://ollama:11434\"\\nlitellm_settings:\\n  drop_params: true\\n  check_provider_endpoint: true\\ngeneral_settings:\\n  master_key: os.environ/LITELLM_MASTER_KEY\\n' \u003e /tmp/litellm-config.yaml \u0026\u0026 exec /app/docker-entrypoint.sh --config /tmp/litellm-config.yaml --port 4000"
             ],
             "environment": {
               "DISABLE_ADMIN_UI": "True",
@@ -38339,8 +38339,8 @@
             },
             "id": "litellm",
             "image": {
-              "digest": "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6",
-              "ref": "ghcr.io/berriai/litellm:v1.114.1"
+              "digest": "sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31",
+              "ref": "ghcr.io/berriai/litellm:v1.116.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -38367,8 +38367,8 @@
         "entryComponentRef": "litellm",
         "execution": "executable",
         "image": {
-          "digest": "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6",
-          "ref": "ghcr.io/berriai/litellm:v1.114.1"
+          "digest": "sha256:3da50b8ad7c69c7188b1da1bde3c42f0b60d87abdf4d931a374e916dfc041c31",
+          "ref": "ghcr.io/berriai/litellm:v1.116.0"
         },
         "kind": "container"
       },
@@ -38541,7 +38541,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:8d4f7451d997c2a305cc28e8c97a1c59414dc41b71ff91804aaf72f1239aaa54",
+          "contractHash": "sha256:101e3a87a97b020baa419a89227e527e880d7cf5327cadb3a58206c5876869cf",
           "id": "qdrant",
           "inputBindings": [
             {
@@ -38707,8 +38707,8 @@
             },
             "id": "qdrant",
             "image": {
-              "digest": "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2",
-              "ref": "docker.io/qdrant/qdrant:v1.20.0"
+              "digest": "sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
+              "ref": "docker.io/qdrant/qdrant:v1.21.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -38743,8 +38743,8 @@
         "entryComponentRef": "qdrant",
         "execution": "executable",
         "image": {
-          "digest": "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2",
-          "ref": "docker.io/qdrant/qdrant:v1.20.0"
+          "digest": "sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
+          "ref": "docker.io/qdrant/qdrant:v1.21.0"
         },
         "kind": "container"
       },
@@ -39739,7 +39739,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:3903b6e3b3ad81032574846b31768dccacd5a5a7b1396f443464ad374ce8ef4a",
+          "contractHash": "sha256:75630a3247c9ae4f97c011b08f4a3a14739c30498a681b01efe52aa60ffe369c",
           "id": "paperless",
           "inputBindings": [
             {
@@ -39909,6 +39909,7 @@
             ],
             "environment": {
               "PAPERLESS_ADMIN_USER": "owner",
+              "PAPERLESS_ALLOWED_HOSTS": "*",
               "PAPERLESS_DBENGINE": "postgresql",
               "PAPERLESS_DBHOST": "paperless-postgres",
               "PAPERLESS_DBNAME": "paperless",
@@ -39929,8 +39930,8 @@
             },
             "id": "paperless",
             "image": {
-              "digest": "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a",
-              "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.1.3"
+              "digest": "sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517",
+              "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.6.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -40002,7 +40003,7 @@
             },
             "id": "paperless-postgres",
             "image": {
-              "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280",
+              "digest": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc",
               "ref": "docker.io/library/postgres:18"
             },
             "lifecycle": "daemon",
@@ -40040,7 +40041,7 @@
             },
             "id": "paperless-valkey",
             "image": {
-              "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b",
+              "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
               "ref": "docker.io/valkey/valkey:9-alpine"
             },
             "lifecycle": "daemon",
@@ -40067,8 +40068,8 @@
         "entryComponentRef": "paperless",
         "execution": "executable",
         "image": {
-          "digest": "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a",
-          "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.1.3"
+          "digest": "sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517",
+          "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.6.3"
         },
         "kind": "container"
       },
@@ -40250,7 +40251,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:7102efee146b129aec32e17a6cf65a8b1631b9179805b6bd2058113eb32055f9",
+          "contractHash": "sha256:0887ef6d4001bf616d47669e5cee5d9dccae89e0d37561e77a0957f96382aedd",
           "id": "roundcube",
           "inputBindings": [
             {
@@ -40381,8 +40382,8 @@
             },
             "id": "roundcube",
             "image": {
-              "digest": "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46",
-              "ref": "docker.io/roundcube/roundcubemail:1.6.19-apache"
+              "digest": "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d",
+              "ref": "docker.io/roundcube/roundcubemail:1.7.7-apache"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -40429,8 +40430,8 @@
         "entryComponentRef": "roundcube",
         "execution": "executable",
         "image": {
-          "digest": "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46",
-          "ref": "docker.io/roundcube/roundcubemail:1.6.19-apache"
+          "digest": "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d",
+          "ref": "docker.io/roundcube/roundcubemail:1.7.7-apache"
         },
         "kind": "container"
       },
@@ -40987,7 +40988,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:1a3a6d0bc2b566159b27eceb2230420451630fed52232d5013c41f6834561447",
+          "contractHash": "sha256:5f69bd14fcc242f329939d655e75a337834f2fd7491ab9c79d9d0be6a11756c5",
           "id": "pterodactyl",
           "inputBindings": [
             {
@@ -41301,7 +41302,7 @@
             },
             "id": "panel-database",
             "image": {
-              "digest": "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b",
+              "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
               "ref": "docker.io/library/mariadb:11.8"
             },
             "lifecycle": "daemon",
@@ -41340,7 +41341,7 @@
             },
             "id": "panel-cache",
             "image": {
-              "digest": "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119",
+              "digest": "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1",
               "ref": "docker.io/valkey/valkey:8.1-alpine"
             },
             "lifecycle": "daemon",
@@ -41490,8 +41491,8 @@
             },
             "id": "wings",
             "image": {
-              "digest": "sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c",
-              "ref": "ghcr.io/pterodactyl/wings:v1.13.3"
+              "digest": "sha256:bcd3c2f4db91f7c52fa2721ffdcf1701eeaafb0350a1aba2cae23c084b37b1a7",
+              "ref": "ghcr.io/pterodactyl/wings:v1.13.6"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -41715,7 +41716,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:2415872ef92a143a45d629218ddac23252b4798b1f1574d1dee9c1900f86be15",
+          "contractHash": "sha256:794ab97b341c2ebf1950972e5f56e7e3c9918af6f86724220495c823f03cacf9",
           "id": "calagopus",
           "inputBindings": [
             {
@@ -41933,8 +41934,8 @@
             },
             "id": "panel",
             "image": {
-              "digest": "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a",
-              "ref": "ghcr.io/calagopus/panel:1.2.4"
+              "digest": "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1",
+              "ref": "ghcr.io/calagopus/panel:1.2.11"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -42000,7 +42001,7 @@
             },
             "id": "panel-database",
             "image": {
-              "digest": "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
+              "digest": "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
               "ref": "docker.io/library/postgres:18-alpine"
             },
             "lifecycle": "daemon",
@@ -42038,7 +42039,7 @@
             },
             "id": "panel-cache",
             "image": {
-              "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b",
+              "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
               "ref": "docker.io/valkey/valkey:9-alpine"
             },
             "lifecycle": "daemon",
@@ -42085,8 +42086,8 @@
             },
             "id": "panel-bootstrap",
             "image": {
-              "digest": "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a",
-              "ref": "ghcr.io/calagopus/panel:1.2.4"
+              "digest": "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1",
+              "ref": "ghcr.io/calagopus/panel:1.2.11"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -42148,7 +42149,7 @@
             },
             "id": "panel-keys",
             "image": {
-              "digest": "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873",
+              "digest": "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
               "ref": "docker.io/library/postgres:18-alpine"
             },
             "lifecycle": "one-shot",
@@ -42206,8 +42207,8 @@
             },
             "id": "wings-bootstrap",
             "image": {
-              "digest": "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a",
-              "ref": "ghcr.io/calagopus/wings:1.2.4"
+              "digest": "sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d",
+              "ref": "ghcr.io/calagopus/wings:1.2.11"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -42280,8 +42281,8 @@
             },
             "id": "wings",
             "image": {
-              "digest": "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a",
-              "ref": "ghcr.io/calagopus/wings:1.2.4"
+              "digest": "sha256:9aeeaac68965c0aad2c8c40538443e1237fd50d5a3912f928205ed6e4f4b341d",
+              "ref": "ghcr.io/calagopus/wings:1.2.11"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -42314,8 +42315,8 @@
         "entryComponentRef": "panel",
         "execution": "executable",
         "image": {
-          "digest": "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a",
-          "ref": "ghcr.io/calagopus/panel:1.2.4"
+          "digest": "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1",
+          "ref": "ghcr.io/calagopus/panel:1.2.11"
         },
         "kind": "container"
       },
@@ -42496,7 +42497,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:9dddd91cb3cae2a0bbc7db698d98102c5baad8f10d6c348929bffb20dfc35e82",
+          "contractHash": "sha256:384d4bd7409fac4cca9c96d2e13c10dd62defc0b1050b45261c10abdebe437c9",
           "id": "pelican",
           "inputBindings": [
             {
@@ -42716,8 +42717,8 @@
             },
             "id": "panel",
             "image": {
-              "digest": "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a",
-              "ref": "ghcr.io/pelican/panel:v1.0.0-beta38"
+              "digest": "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f",
+              "ref": "ghcr.io/pelican/panel:v1.0.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -42788,8 +42789,8 @@
             },
             "id": "panel-bootstrap",
             "image": {
-              "digest": "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a",
-              "ref": "ghcr.io/pelican/panel:v1.0.0-beta38"
+              "digest": "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f",
+              "ref": "ghcr.io/pelican/panel:v1.0.1"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -42882,8 +42883,8 @@
             },
             "id": "wings",
             "image": {
-              "digest": "sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846",
-              "ref": "ghcr.io/pelican/wings:v1.0.0-beta29"
+              "digest": "sha256:1e1fe92f8c2b2489b4eed0cb34f22cff7b16c4783bf50c367a28ab8d149aabd5",
+              "ref": "ghcr.io/pelican/wings:v1.0.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -42916,8 +42917,8 @@
         "entryComponentRef": "panel",
         "execution": "executable",
         "image": {
-          "digest": "sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a",
-          "ref": "ghcr.io/pelican/panel:v1.0.0-beta38"
+          "digest": "sha256:52f8f37351245bf7f8d6ac9a719f6797bf2025399c5116e4f31cc54716f8482f",
+          "ref": "ghcr.io/pelican/panel:v1.0.1"
         },
         "kind": "container"
       },
@@ -43090,7 +43091,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:4e5b55676325caf19b9d02296dfb866961d92206ab85c6ac7d007ffbb117785c",
+          "contractHash": "sha256:9d0efbac5d2b003738fce1512f6b615c22c41554f81a72757c813d99104245fa",
           "id": "emby",
           "inputBindings": [
             {
@@ -43258,8 +43259,8 @@
             },
             "id": "emby",
             "image": {
-              "digest": "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6",
-              "ref": "docker.io/emby/embyserver:4.10.0.40"
+              "digest": "sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5",
+              "ref": "docker.io/emby/embyserver:4.10.3.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -43292,8 +43293,8 @@
         "entryComponentRef": "emby",
         "execution": "executable",
         "image": {
-          "digest": "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6",
-          "ref": "docker.io/emby/embyserver:4.10.0.40"
+          "digest": "sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5",
+          "ref": "docker.io/emby/embyserver:4.10.3.0"
         },
         "kind": "container"
       },
@@ -43466,7 +43467,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:3692e0b3ca392cb7f3fdad2bec992b6dae6f735d317084b8c9d7b1d5c1da2e0e",
+          "contractHash": "sha256:748f1e1f26912ee92e0f76cf7cc403e4d6b6381620a1816d9ed54da7c772d560",
           "id": "navidrome",
           "inputBindings": [
             {
@@ -43638,8 +43639,8 @@
             },
             "id": "navidrome",
             "image": {
-              "digest": "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52",
-              "ref": "docker.io/deluan/navidrome:0.64.2"
+              "digest": "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
+              "ref": "docker.io/deluan/navidrome:0.66.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -43672,8 +43673,8 @@
         "entryComponentRef": "navidrome",
         "execution": "executable",
         "image": {
-          "digest": "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52",
-          "ref": "docker.io/deluan/navidrome:0.64.2"
+          "digest": "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
+          "ref": "docker.io/deluan/navidrome:0.66.0"
         },
         "kind": "container"
       },
@@ -43846,7 +43847,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:0947b1e9f6ad457f335c1d069ca2b082682709f71c1938f9cc4f29bf543b088c",
+          "contractHash": "sha256:2a2d003d3b5d85020914fafdb5a0fcd0710630fae33a2026113eabb0ee684c7b",
           "id": "audiobookshelf",
           "inputBindings": [
             {
@@ -44020,8 +44021,8 @@
             },
             "id": "audiobookshelf",
             "image": {
-              "digest": "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358",
-              "ref": "ghcr.io/advplyr/audiobookshelf:2.36.1"
+              "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+              "ref": "ghcr.io/advplyr/audiobookshelf:2.39.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -44069,8 +44070,8 @@
         "entryComponentRef": "audiobookshelf",
         "execution": "executable",
         "image": {
-          "digest": "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358",
-          "ref": "ghcr.io/advplyr/audiobookshelf:2.36.1"
+          "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+          "ref": "ghcr.io/advplyr/audiobookshelf:2.39.0"
         },
         "kind": "container"
       },
@@ -44241,7 +44242,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:180306293add170258fe63f087ed33b12f4de34e9bc2336a9b876ebdfff8a5e7",
+          "contractHash": "sha256:0325bbcf8063cc892ff161e7ee367599db6c8e408db995aba8f4e8657c7ee158",
           "id": "esphome",
           "inputBindings": [
             {
@@ -44401,8 +44402,8 @@
             },
             "id": "esphome",
             "image": {
-              "digest": "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad",
-              "ref": "ghcr.io/esphome/esphome:2026.9.0"
+              "digest": "sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22",
+              "ref": "ghcr.io/esphome/esphome:2026.12.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -44428,8 +44429,8 @@
         "entryComponentRef": "esphome",
         "execution": "executable",
         "image": {
-          "digest": "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad",
-          "ref": "ghcr.io/esphome/esphome:2026.9.0"
+          "digest": "sha256:ea612bdd139049795a2198cf11535867a393342de2e4c131d3d776be808cfa22",
+          "ref": "ghcr.io/esphome/esphome:2026.12.3"
         },
         "kind": "container"
       },
@@ -44602,7 +44603,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:817de838ca68bf647b221c4033d0a708734cc90a8f208b476fbd58ab6300e506",
+          "contractHash": "sha256:6f459d17de3ef9f62bd7378f7045102444fde3093ab894fb161dedff889b7a05",
           "id": "euro-office",
           "inputBindings": [
             {
@@ -44771,8 +44772,8 @@
             },
             "id": "euro-office",
             "image": {
-              "digest": "sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290",
-              "ref": "ghcr.io/euro-office/documentserver:v9.3.4-hotfix.1"
+              "digest": "sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486",
+              "ref": "ghcr.io/euro-office/documentserver:v9.3.10"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -44807,8 +44808,8 @@
         "entryComponentRef": "euro-office",
         "execution": "executable",
         "image": {
-          "digest": "sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290",
-          "ref": "ghcr.io/euro-office/documentserver:v9.3.4-hotfix.1"
+          "digest": "sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486",
+          "ref": "ghcr.io/euro-office/documentserver:v9.3.10"
         },
         "kind": "container"
       },
@@ -45036,7 +45037,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:45feb541abaa53eedaaa0be86359fe99dfc138f2734cb933f5aace6b61832189",
+          "contractHash": "sha256:68e5ecac6cfc8594ce2c4192ade011454caa7fc55a3f90cad6bf21ed3bb00c58",
           "id": "mosquitto",
           "inputBindings": [
             {
@@ -45224,8 +45225,8 @@
             },
             "id": "mosquitto",
             "image": {
-              "digest": "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408",
-              "ref": "docker.io/library/eclipse-mosquitto:2.1.2-alpine"
+              "digest": "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4",
+              "ref": "docker.io/library/eclipse-mosquitto:2.1.4-alpine"
             },
             "lanListeners": [
               {
@@ -45273,8 +45274,8 @@
         "entryComponentRef": "mosquitto",
         "execution": "executable",
         "image": {
-          "digest": "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408",
-          "ref": "docker.io/library/eclipse-mosquitto:2.1.2-alpine"
+          "digest": "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4",
+          "ref": "docker.io/library/eclipse-mosquitto:2.1.4-alpine"
         },
         "kind": "container"
       },
@@ -45447,7 +45448,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:411b2ac6de886cb069361aed21f5524e42a7c15ab7f91fa8c96c0542beaf4410",
+          "contractHash": "sha256:22ba980b439679aa2f8374bb2094b2773a20c4be224b0f22ee812783dc7db0df",
           "id": "zigbee2mqtt",
           "inputBindings": [
             {
@@ -45636,8 +45637,8 @@
             },
             "id": "zigbee2mqtt",
             "image": {
-              "digest": "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3",
-              "ref": "ghcr.io/koenkk/zigbee2mqtt:2.14.1"
+              "digest": "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a",
+              "ref": "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -45666,8 +45667,8 @@
         "entryComponentRef": "zigbee2mqtt",
         "execution": "executable",
         "image": {
-          "digest": "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3",
-          "ref": "ghcr.io/koenkk/zigbee2mqtt:2.14.1"
+          "digest": "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a",
+          "ref": "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
         },
         "kind": "container"
       },
@@ -46189,7 +46190,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:597c963d24912c414555794ffed9e3122456a841f30ee79dd6bd1acce90e428a",
+          "contractHash": "sha256:f7d78cb2acfd7b79776b1a3afe25138eef6534b312c2971a8f16aef8a40c1d83",
           "id": "immich-kiosk",
           "inputBindings": [
             {
@@ -46356,8 +46357,8 @@
             },
             "id": "immich-kiosk",
             "image": {
-              "digest": "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51",
-              "ref": "ghcr.io/damongolding/immich-kiosk:0.45.0"
+              "digest": "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1",
+              "ref": "ghcr.io/damongolding/immich-kiosk:0.48.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -46392,8 +46393,8 @@
         "entryComponentRef": "immich-kiosk",
         "execution": "executable",
         "image": {
-          "digest": "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51",
-          "ref": "ghcr.io/damongolding/immich-kiosk:0.45.0"
+          "digest": "sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1",
+          "ref": "ghcr.io/damongolding/immich-kiosk:0.48.1"
         },
         "kind": "container"
       },
@@ -46567,7 +46568,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6d3fff571e34c4ab8a07e6c06febabf8d940fb10462b65d3f5e75dc1d879de76",
+          "contractHash": "sha256:4742953e64ca1cd5d8e50935da99ad00b83e7010b72981e3e8e67be35c149706",
           "id": "immich-power-tools",
           "inputBindings": [
             {
@@ -46742,8 +46743,8 @@
             },
             "id": "immich-power-tools",
             "image": {
-              "digest": "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4",
-              "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.24.0"
+              "digest": "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8",
+              "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.26.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -46779,8 +46780,8 @@
         "entryComponentRef": "immich-power-tools",
         "execution": "executable",
         "image": {
-          "digest": "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4",
-          "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.24.0"
+          "digest": "sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8",
+          "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.26.0"
         },
         "kind": "container"
       },
@@ -47438,7 +47439,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:27453d47cee433e879e24001b80684ba7e35cbe7851d3d02de923c2766262b04",
+          "contractHash": "sha256:c74d395418429fe242d70523e75753ae90a3de027f9424fc1adc8858ffe18a31",
           "id": "home-assistant",
           "inputBindings": [
             {
@@ -47633,8 +47634,8 @@
             },
             "id": "home-assistant",
             "image": {
-              "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+              "digest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.4"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -47676,8 +47677,8 @@
             },
             "id": "matter-socket-init",
             "image": {
-              "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+              "digest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.4"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -47722,8 +47723,8 @@
             "hostNetwork": true,
             "id": "matter-server",
             "image": {
-              "digest": "sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7",
-              "ref": "ghcr.io/matter-js/matterjs-server:1.6.1"
+              "digest": "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
+              "ref": "ghcr.io/matter-js/matterjs-server:1.6.2"
             },
             "lifecycle": "daemon",
             "networkRefs": [],
@@ -47763,8 +47764,8 @@
             "hostNetwork": true,
             "id": "homekit-bridge-lan",
             "image": {
-              "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+              "digest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.4"
             },
             "lifecycle": "daemon",
             "networkRefs": [],
@@ -47802,8 +47803,8 @@
             "hostNetwork": true,
             "id": "lan-discovery",
             "image": {
-              "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+              "digest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+              "ref": "ghcr.io/home-assistant/home-assistant:2026.12.4"
             },
             "lifecycle": "daemon",
             "networkRefs": [],
@@ -47831,8 +47832,8 @@
         "entryComponentRef": "home-assistant",
         "execution": "executable",
         "image": {
-          "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
-          "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+          "digest": "sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea",
+          "ref": "ghcr.io/home-assistant/home-assistant:2026.12.4"
         },
         "kind": "container"
       },
@@ -50838,8 +50839,8 @@
             },
             "id": "coolify",
             "image": {
-              "digest": "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee",
-              "ref": "coollabsio/coolify:4.7.5"
+              "digest": "sha256:2a6d994513284cae8b5d8a07ae02f981d78fd286e096a0157a2fd38e482191f4",
+              "ref": "coollabsio/coolify:4.7.13"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -50896,7 +50897,7 @@
             },
             "id": "postgres",
             "image": {
-              "digest": "sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81",
+              "digest": "sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1",
               "ref": "postgres:15-alpine"
             },
             "lifecycle": "daemon",
@@ -50923,7 +50924,7 @@
             },
             "id": "redis",
             "image": {
-              "digest": "sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499",
+              "digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
               "ref": "redis:7-alpine"
             },
             "lifecycle": "daemon",
@@ -51529,7 +51530,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:a933cdf3907502a892292ed71577d62032d970a695ae5b5fd713eb9a599ceec2",
+          "contractHash": "sha256:b2ec146cdff73f8e55ba9f2241751d7efd30fd6e250ce389bde1c8619301b6ac",
           "id": "ntfy-live",
           "inputBindings": [
             {
@@ -51695,8 +51696,8 @@
             },
             "id": "ntfy-live",
             "image": {
-              "digest": "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0",
-              "ref": "docker.io/binwiederhier/ntfy:v2.30.0"
+              "digest": "sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90",
+              "ref": "docker.io/binwiederhier/ntfy:v2.41.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -51714,8 +51715,8 @@
         "entryComponentRef": "ntfy-live",
         "execution": "executable",
         "image": {
-          "digest": "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0",
-          "ref": "docker.io/binwiederhier/ntfy:v2.30.0"
+          "digest": "sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90",
+          "ref": "docker.io/binwiederhier/ntfy:v2.41.0"
         },
         "kind": "container"
       },
@@ -51891,7 +51892,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:7eca7e52ac2be519dfb6bad8575bc6f7c0e44de5f8ddcfd49791b548431dadf9",
+          "contractHash": "sha256:b4708781fae283e7f1b50a71e91d5cc2f1d0603ec33eee9c80b5443b54a5fca3",
           "id": "n8n",
           "inputBindings": [
             {
@@ -52077,8 +52078,8 @@
             },
             "id": "n8n",
             "image": {
-              "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67",
-              "ref": "ghcr.io/n8n-io/n8n:3.7.5"
+              "digest": "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce",
+              "ref": "ghcr.io/n8n-io/n8n:3.7.8"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -52120,7 +52121,7 @@
             },
             "id": "n8n-postgres",
             "image": {
-              "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280",
+              "digest": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc",
               "ref": "docker.io/library/postgres:18"
             },
             "lifecycle": "daemon",
@@ -52150,8 +52151,8 @@
         "entryComponentRef": "n8n",
         "execution": "executable",
         "image": {
-          "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67",
-          "ref": "ghcr.io/n8n-io/n8n:3.7.5"
+          "digest": "sha256:17c429f174cac6406a9a6167323bbe1e27716df09cab6e170cfba20384d2ebce",
+          "ref": "ghcr.io/n8n-io/n8n:3.7.8"
         },
         "kind": "container"
       },
@@ -52592,7 +52593,7 @@
             },
             "id": "activepieces-postgres",
             "image": {
-              "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280",
+              "digest": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc",
               "ref": "docker.io/library/postgres:18"
             },
             "lifecycle": "daemon",
@@ -52636,7 +52637,7 @@
             },
             "id": "activepieces-valkey",
             "image": {
-              "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b",
+              "digest": "sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c",
               "ref": "docker.io/valkey/valkey:9-alpine"
             },
             "lifecycle": "daemon",
@@ -52811,7 +52812,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:fa4168b4daa867c03478d66138a068a3d37c89b39bfbd09bb402db0dd944991a",
+          "contractHash": "sha256:068f4f0edf2ef5bddce3396179ebe107db869caa2a5be53d03cf352055169dc0",
           "id": "workbench-host",
           "inputBindings": [
             {
@@ -52972,8 +52973,8 @@
             },
             "id": "workbench-host",
             "image": {
-              "digest": "sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff",
-              "ref": "docker.io/library/python:3.14.10-trixie"
+              "digest": "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561",
+              "ref": "docker.io/library/python:3.14.11-trixie"
             },
             "init": true,
             "lifecycle": "daemon",
@@ -53006,8 +53007,8 @@
         "entryComponentRef": "workbench-host",
         "execution": "executable",
         "image": {
-          "digest": "sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff",
-          "ref": "docker.io/library/python:3.14.10-trixie"
+          "digest": "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561",
+          "ref": "docker.io/library/python:3.14.11-trixie"
         },
         "kind": "container"
       },
@@ -53183,7 +53184,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:5cf4adacb7dde992ae3876758a56bb2e026fca9212b071bbf5adef419337cd07",
+          "contractHash": "sha256:6bbdaac19d21c58e16efa40f7ac1f93d2fb9efff29e128d704b8282cdb2c45ee",
           "id": "opencode",
           "inputBindings": [
             {
@@ -53352,8 +53353,8 @@
             },
             "id": "opencode",
             "image": {
-              "digest": "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0",
-              "ref": "ghcr.io/anomalyco/opencode:2.6.7"
+              "digest": "sha256:eec89022e4457f0d8039f279ac30a12724c705a78f5d24ed57cbca2db0d7739c",
+              "ref": "ghcr.io/anomalyco/opencode:2.7.0"
             },
             "init": true,
             "lifecycle": "daemon",
@@ -53394,8 +53395,8 @@
         "entryComponentRef": "opencode",
         "execution": "executable",
         "image": {
-          "digest": "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0",
-          "ref": "ghcr.io/anomalyco/opencode:2.6.7"
+          "digest": "sha256:eec89022e4457f0d8039f279ac30a12724c705a78f5d24ed57cbca2db0d7739c",
+          "ref": "ghcr.io/anomalyco/opencode:2.7.0"
         },
         "kind": "container"
       },
@@ -55112,7 +55113,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:46d9fe12c37495a6d27f34683262fb5c76a92e94c198e72c4cedd39d1229b664",
+          "contractHash": "sha256:e0d6390bf6b017de3c903e0c4930ae859228c9bba80eda617a0eaa592fd45233",
           "id": "browserless",
           "inputBindings": [
             {
@@ -55275,8 +55276,8 @@
             },
             "id": "browserless",
             "image": {
-              "digest": "sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429",
-              "ref": "ghcr.io/browserless/chromium:v2.66.0"
+              "digest": "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4",
+              "ref": "ghcr.io/browserless/chromium:v2.68.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -55298,8 +55299,8 @@
         "entryComponentRef": "browserless",
         "execution": "executable",
         "image": {
-          "digest": "sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429",
-          "ref": "ghcr.io/browserless/chromium:v2.66.0"
+          "digest": "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4",
+          "ref": "ghcr.io/browserless/chromium:v2.68.0"
         },
         "kind": "container"
       },
@@ -56128,8 +56129,8 @@
             },
             "id": "adguard-home",
             "image": {
-              "digest": "sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0",
-              "ref": "docker.io/adguard/adguardhome:v0.107.79"
+              "digest": "sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c",
+              "ref": "docker.io/adguard/adguardhome:v0.107.80"
             },
             "lanListeners": [
               {
@@ -56176,8 +56177,8 @@
         "entryComponentRef": "adguard-home",
         "execution": "executable",
         "image": {
-          "digest": "sha256:aba9e3bf0613be3ba3755e1fc311b126e2c24bec25e18b6483894a88283074f0",
-          "ref": "docker.io/adguard/adguardhome:v0.107.79"
+          "digest": "sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c",
+          "ref": "docker.io/adguard/adguardhome:v0.107.80"
         },
         "kind": "container"
       },
@@ -56320,7 +56321,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:86d6c68d80551ced846a097f7c37dbf138a042edbf8f9d99e2244f7e7b7a7b47",
+          "contractHash": "sha256:6de267b007b17c3b0681ef216fb4afd4df1b7c98d6625adb0ad3df8638357910",
           "id": "openhab",
           "inputBindings": [
             {
@@ -56412,7 +56413,7 @@
           "artifactRefs": [
             "openhab-workload-bundle"
           ],
-          "contractHash": "sha256:12f084b56b962b647a2868691eb98843a4592790e08160876b45a83648c09dd5",
+          "contractHash": "sha256:3fbf04b69d821ded15c62008927a77ae5e0a93bd3d3b9a71879ee2eb692e2325",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56429,7 +56430,7 @@
           "artifactRefs": [
             "openhab-workload-bundle"
           ],
-          "contractHash": "sha256:5016880fe37920da73ef8912b154040eed8d180c78c732ceab21e210dabcddd0",
+          "contractHash": "sha256:e48a46dbd5d698bf6206dc1907451f02a6a95b50381eade65999330292707508",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -56479,8 +56480,8 @@
             },
             "id": "openhab",
             "image": {
-              "digest": "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81",
-              "ref": "docker.io/openhab/openhab:5.2.5"
+              "digest": "sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5",
+              "ref": "docker.io/openhab/openhab:5.3.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -56519,8 +56520,8 @@
         "entryComponentRef": "openhab",
         "execution": "executable",
         "image": {
-          "digest": "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81",
-          "ref": "docker.io/openhab/openhab:5.2.5"
+          "digest": "sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5",
+          "ref": "docker.io/openhab/openhab:5.3.0"
         },
         "kind": "container"
       },
@@ -57000,7 +57001,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f25701f8b942575680cf6f4c9e40dedbe62366eb06865a0bc30d4adc7ef3d5d1",
+          "contractHash": "sha256:df1e5d92cbfcb55c613d120e43ace6dba01f800ffbfe46c68d9bc1edde72be87",
           "id": "papra",
           "inputBindings": [
             {
@@ -57094,7 +57095,7 @@
           "artifactRefs": [
             "papra-workload-bundle"
           ],
-          "contractHash": "sha256:9783d04bbaa716f243425455123d81b170f39914bf3ccdbb8fda81b7b9335057",
+          "contractHash": "sha256:2149faf3cdee39d126bd0d40fa07f0361fa0c47f3f390818c3ca977eacc63266",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57113,7 +57114,7 @@
           "artifactRefs": [
             "papra-workload-bundle"
           ],
-          "contractHash": "sha256:1da86532af775ffc9dc9fe84143ea0dc22250fd69fbae7788c0db2da447d37c8",
+          "contractHash": "sha256:f4e4e803dff6705da765162c90d18d69835f524917235cd6ddf6740ed1b8c589",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57176,8 +57177,8 @@
             },
             "id": "papra",
             "image": {
-              "digest": "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19",
-              "ref": "ghcr.io/papra-hq/papra:26.7.1-rootless"
+              "digest": "sha256:05f71d94948fb63b3db76154e292cf5a81521ee15f9f0289a39633b6f2f5e678",
+              "ref": "ghcr.io/papra-hq/papra:26.8.0-rootless"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -57206,8 +57207,8 @@
         "entryComponentRef": "papra",
         "execution": "executable",
         "image": {
-          "digest": "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19",
-          "ref": "ghcr.io/papra-hq/papra:26.7.1-rootless"
+          "digest": "sha256:05f71d94948fb63b3db76154e292cf5a81521ee15f9f0289a39633b6f2f5e678",
+          "ref": "ghcr.io/papra-hq/papra:26.8.0-rootless"
         },
         "kind": "container"
       },
@@ -57351,7 +57352,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:4086c482a889349fae35d9e12885b4a070c816b9cba67e09b3b2e95df5f3d1a5",
+          "contractHash": "sha256:6b33e33223b5987f652f83862cc16a91a5f5b95da88150053318af8770de84bb",
           "id": "dokuwiki",
           "inputBindings": [
             {
@@ -57444,7 +57445,7 @@
           "artifactRefs": [
             "dokuwiki-workload-bundle"
           ],
-          "contractHash": "sha256:2afb1b7d52b05a3504e9871adf9e0094f43095e4e54c15fab1cfb0550eff6cd7",
+          "contractHash": "sha256:57691ee94484fd5055abe5c70926598b6716e64bd4a85451ac4f6875745716a2",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57461,7 +57462,7 @@
           "artifactRefs": [
             "dokuwiki-workload-bundle"
           ],
-          "contractHash": "sha256:955fb12303129737fbb32be86fd8c72c0345488af77a62d0c61a57d51794296f",
+          "contractHash": "sha256:cd9b60f450c98e9cba0d4945eeea89b724b6ccc97df2567477baab3bb82591c1",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57509,7 +57510,7 @@
             },
             "id": "dokuwiki",
             "image": {
-              "digest": "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168",
+              "digest": "sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97",
               "ref": "docker.io/dokuwiki/dokuwiki:2026-07-14d"
             },
             "lifecycle": "daemon",
@@ -57537,7 +57538,7 @@
         "entryComponentRef": "dokuwiki",
         "execution": "executable",
         "image": {
-          "digest": "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168",
+          "digest": "sha256:389df2d0a6337411aec7e597906ce087f0a41243251e039b31a63982f1a84d97",
           "ref": "docker.io/dokuwiki/dokuwiki:2026-07-14d"
         },
         "kind": "container"
@@ -57684,7 +57685,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ef4c7cc0df67f39984020d4264926256adeab552b62025b7b67156215070691e",
+          "contractHash": "sha256:bed94a048a39ebe2f085918dbe347a72b4a516a50d814083a9f7a256b17ea1d3",
           "id": "pihole",
           "inputBindings": [
             {
@@ -57779,7 +57780,7 @@
           "artifactRefs": [
             "pihole-workload-bundle"
           ],
-          "contractHash": "sha256:805af9eac3ffe948c26980a14512e74a8c7d1f5a672f3e4eabcb9fa43d7f3288",
+          "contractHash": "sha256:8f608c384b2d549036bd0a02555979ce5362bdcde9fc237d949d0898f4c7fac4",
           "id": "compose",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57799,7 +57800,7 @@
           "artifactRefs": [
             "pihole-workload-bundle"
           ],
-          "contractHash": "sha256:ec07904611fc9cc75afda0a139c1fa7051c99fc9da58995f62925171c437c30a",
+          "contractHash": "sha256:6279b4ead54ca747a0ff9c8d32035326a38e6ed12a815c2b669925d18ef9443e",
           "id": "opentofu",
           "planInputRefs": [],
           "publicInputRefs": [
@@ -57868,8 +57869,8 @@
             },
             "id": "pihole",
             "image": {
-              "digest": "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778",
-              "ref": "docker.io/pihole/pihole:2026.11.0"
+              "digest": "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026",
+              "ref": "docker.io/pihole/pihole:2026.12.0"
             },
             "lanListeners": [
               {
@@ -57917,8 +57918,8 @@
         "entryComponentRef": "pihole",
         "execution": "executable",
         "image": {
-          "digest": "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778",
-          "ref": "docker.io/pihole/pihole:2026.11.0"
+          "digest": "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026",
+          "ref": "docker.io/pihole/pihole:2026.12.0"
         },
         "kind": "container"
       },
