@@ -73,6 +73,16 @@ func Boot() error {
 	return profile.EnforceEgress()
 }
 
+// UnitEnvironment returns the lines a systemd unit needs in its [Service] part
+// to run StackKits with the profile of this process. Without them a Full Local
+// home refuses the job, because systemd hands on no environment.
+func UnitEnvironment() string {
+	if !FullLocal() {
+		return ""
+	}
+	return "Environment=KOMBIFY_EDITION=selfhost-oss\nEnvironment=" + dataprofile.BootEnvVar + "=" + dataprofile.FullLocal + "\n"
+}
+
 // FullLocal is queried only after Boot has validated the process environment.
 func FullLocal() bool {
 	return strings.TrimSpace(os.Getenv(dataprofile.BootEnvVar)) == dataprofile.FullLocal

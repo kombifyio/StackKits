@@ -248,7 +248,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "5.3.0", Ref: "docker.io/openhab/openhab:5.3.0", Digest: "sha256:143fea51ea25de03e852645c01b67439c2a73e1327ac95404ef4552e78e4a5b5"},
 	}},
 	"stackkits-openhands-runtime": {Component: "openhands", Images: []workloadReleaseImage{
-		{Release: "1.60.0", Ref: "ghcr.io/openhands/agent-canvas:1.60.0", Digest: "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"},
+		{Release: "1.60.1", Ref: "ghcr.io/openhands/agent-canvas:1.60.1", Digest: "sha256:c11e9c29b6cd1a0340866a0f561f1d591edd4948da895e1d7871fc38ef901e82"},
 	}},
 	"stackkits-paperclip-runtime": {Component: "paperclip", Images: []workloadReleaseImage{
 		{Release: "2026.1221.0", Ref: "ghcr.io/paperclipai/paperclip:2026.1221.0", Digest: "sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470"},

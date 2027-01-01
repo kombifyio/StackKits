@@ -213,6 +213,9 @@ func (r *Runtime) Status(ctx context.Context, scope backuplifecycle.RepositorySc
 	status, engineErr := r.newEngine().RepositoryStatus(ctx, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
+		if diagnostic, safe := backupexec.SafeDiagnostic(engineErr); safe {
+			return backuplifecycle.RepositoryStatus{}, fmt.Errorf("localbackupruntime: repository status failed: %s", diagnostic)
+		}
 		return backuplifecycle.RepositoryStatus{}, errors.New("localbackupruntime: repository status failed")
 	}
 	sourcePolicy, err := r.sourcePolicy(ctx, scope.OwnerRef, scope.AuthorityRef, scope.Lineage, r.sourceProjection())

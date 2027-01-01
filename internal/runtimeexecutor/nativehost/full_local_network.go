@@ -134,7 +134,7 @@ func admitFullLocalCompose(ctx context.Context, path, project string) (*fullLoca
 		scope.Bridges = append(scope.Bridges, hostsecurity.ContainerBridge{Network: network.Name, Interface: bridge})
 	}
 	if err := (hostsecurity.Engine{Host: hostsecurity.LocalHost{}}).EnforceContainerDestinations(ctx, scope); err != nil {
-		return nil, err
+		return nil, adviseFirewallTool(err)
 	}
 	if err := verifyFullLocalComposeContainers(ctx, &document, false); err != nil {
 		return nil, err
@@ -283,6 +283,11 @@ func verifyFullLocalComposeContainers(ctx context.Context, document *fullLocalCo
 	return nil
 }
 
+// An ordinary failed start, such as a service that does not become healthy,
+// leaves every container as it is when all of them still keep the Full Local
+// rules: what worked before, above all the name service, goes on working. When
+// one breaks a rule, or that cannot be established, all of them are stopped.
+//
 // A failed up may already have started containers. Cleanup survives caller
 // cancellation, but is bounded and acts only on immutable observed IDs, never
 // through Compose, a mutable definition, a volume or a network.
@@ -290,12 +295,13 @@ func finishFullLocalCompose(ctx context.Context, document *fullLocalComposeDocum
 	if document == nil {
 		return runErr
 	}
-	if runErr == nil {
-		runErr = verifyFullLocalComposeContainers(ctx, document, true)
+	checkCtx, cancelCheck := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	defer cancelCheck()
+	broken := verifyFullLocalComposeContainers(checkCtx, document, runErr == nil)
+	if broken == nil {
+		return runErr
 	}
-	if runErr == nil {
-		return nil
-	}
+	runErr = errors.Join(runErr, broken)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer cancel()
 	containers, err := observeFullLocalComposeContainers(cleanupCtx, document)

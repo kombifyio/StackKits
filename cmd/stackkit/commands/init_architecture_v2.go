@@ -737,8 +737,8 @@ func printArchitectureV2InitSummary(specPath string) {
 	printInfo("Next: validate your choices with stackkit validate --spec %s", shellArgument(specPath))
 	printInfo("Then prepare the deployment with stackkit generate --spec %s", shellArgument(specPath))
 	if profile, err := runtimeprofile.FromBootEnv(); err == nil && profile.FullLocal() {
-		printInfo("While this server is still online, run once: stackkit host security repair --site-kind home --apply")
-		printInfo("It sets up the firewall and the ssh login guard. Without internet they cannot be installed, and Apply stops.")
+		printInfo("If not done yet, run once while this server is online: env -u KOMBIFY_DATA_PROFILE stackkit host security repair --site-kind home --apply")
+		printInfo("It sets up the firewall and the ssh login guard. Full Local downloads nothing, so it cannot install them, and Apply stops without them.")
 	}
 	printInfo("Keep this directory: it holds your configuration and local lifecycle evidence.")
 }

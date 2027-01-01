@@ -209,7 +209,7 @@ func (r *osNativeComposeRuntime) CompleteCompose(ctx context.Context, request Na
 		if _, err := r.basement.completeApply(ctx, request.ComposePath, environment, basementApplyPreparation{
 			originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer,
 		}); err != nil {
-			return err
+			return r.basement.alsoAskLANResolver(ctx, request.Definition, err)
 		}
 		return r.basement.verifyLANResolver(ctx, request.Definition)
 	case isCloudCoreModule(request.Target.ModuleRef):
@@ -222,6 +222,15 @@ func (r *osNativeComposeRuntime) CompleteCompose(ctx context.Context, request Na
 	default:
 		return fmt.Errorf("native Compose runtime does not own module %q", request.Target.ModuleRef)
 	}
+}
+
+// FailedCompose completes the error of a Compose `up` that failed between
+// PrepareCompose and CompleteCompose.
+func (r *osNativeComposeRuntime) FailedCompose(ctx context.Context, request NativeComposeRequest, cause error) error {
+	if r == nil || !isBasementCoreModule(request.Target.ModuleRef) {
+		return cause
+	}
+	return r.basement.alsoAskLANResolver(ctx, request.Definition, cause)
 }
 
 func (r *osNativeComposeRuntime) ObserveCompose(ctx context.Context, request NativeComposeRequest) (NativeComposeObservation, error) {

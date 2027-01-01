@@ -135,6 +135,20 @@ func (o *osBasementCoreOperations) verifyLANResolver(ctx context.Context, defini
 	return awaitLANResolverAnswers(ctx, resolver.ID, names, address, lanResolverStart)
 }
 
+// alsoAskLANResolver adds to a failed start of the core that the name service of
+// this homelab does not answer, if that is so. The rest of the home needs it
+// whichever service failed.
+func (o *osBasementCoreOperations) alsoAskLANResolver(ctx context.Context, definition []byte, cause error) error {
+	if ctx.Err() != nil {
+		return cause
+	}
+	if err := o.verifyLANResolver(ctx, definition); err != nil {
+		// Without wrapped errors: Apply prints only the innermost ones.
+		return errors.Join(cause, fmt.Errorf("the name service of this homelab does not answer as it should: %v", err))
+	}
+	return cause
+}
+
 // holdLimit is how long a step held by holdStop may still take after the first
 // Ctrl-C, its way back included.
 const holdLimit = 2 * time.Minute
@@ -188,12 +202,17 @@ func holdStop(ctx context.Context, step func(ctx, tidy context.Context) error) e
 			running = false
 		}
 	}
+	// A signal that came while the step ended counts, too.
+	signal.Stop(stops)
 	if stopped == nil {
-		return err
+		select {
+		case stopped = <-stops:
+		default:
+			return errors.Join(err, ctx.Err())
+		}
 	}
 	// Without a caller that listens itself, nobody else ends the program.
 	if ctx.Err() == nil {
-		signal.Stop(stops)
 		if self, findErr := os.FindProcess(os.Getpid()); findErr == nil {
 			err = errors.Join(err, self.Signal(stopped))
 		}

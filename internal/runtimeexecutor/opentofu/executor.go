@@ -159,6 +159,11 @@ func (e *Executor) Execute(ctx context.Context, request runtimeexecutor.Executio
 		ComposeProject: e.module.ComposeProject, Root: relative,
 	}
 	if record.tofuRun, err = e.runtime.runRoot(ctx, relative, root, binary, environment); err != nil {
+		if runtime, ok := e.runtime.Native.(interface {
+			FailedCompose(context.Context, nativehost.NativeComposeRequest, error) error
+		}); ok {
+			err = runtime.FailedCompose(ctx, native, err)
+		}
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
 

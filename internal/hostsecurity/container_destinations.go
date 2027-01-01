@@ -117,6 +117,9 @@ func (p ContainerDestinationPolicy) renderChain() string {
 	return strings.Join(chains, "\n")
 }
 
+// ErrFirewallToolMissing reports a Full Local host without nftables.
+var ErrFirewallToolMissing = errors.New("nftables, the firewall of this server, is not installed")
+
 // EnforceContainerDestinations extends the existing Home firewall transaction.
 // It touches only the owned table and exact cohort interfaces, never OUTPUT,
 // daemon DNS, routes, sysctls, foreign bridges or host update timers.
@@ -131,7 +134,7 @@ func (e Engine) EnforceContainerDestinations(ctx context.Context, scope Containe
 		return errors.New("Full Local container admission requires root and existing nftables")
 	}
 	if _, err := e.Host.LookPath("nft"); err != nil {
-		return fmt.Errorf("offline prerequisite nftables is missing: %w", err)
+		return ErrFirewallToolMissing
 	}
 	owner, ok := e.Host.(interface {
 		ValidateContainerBridge(context.Context, string, ContainerBridge) error

@@ -86,6 +86,10 @@ func runModuleModelImport(cmd *cobra.Command, _ []string) error {
 	after := slices.Clone(source)
 	for _, at := range slices.Backward(models) {
 		part := func(i int) string { return string(source[at[2*i]:at[2*i+1]]) }
+		stated := []byte(`"` + part(1) + ":" + part(2) + `", "sha256-` + part(4) + `"`)
+		if bytes.Count(module, stated) != 1 {
+			return fmt.Errorf("%s does not state the recorded weights of %s:%s once", offlineModelModule, part(1), part(2))
+		}
 		if part(5) == architecturev2renderer.OllamaImageDigest {
 			continue
 		}
@@ -104,10 +108,6 @@ func runModuleModelImport(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("import %s:%s with %s: %w", part(1), part(2), architecturev2renderer.OllamaImageRef, err)
 		}
 		output.Info("%s:%s imported weights %s", part(1), part(2), imported)
-		stated := []byte(`"` + part(1) + ":" + part(2) + `", "sha256-` + part(4) + `"`)
-		if bytes.Count(moduleAfter, stated) != 1 {
-			return fmt.Errorf("%s does not state the recorded weights of %s:%s once", offlineModelModule, part(1), part(2))
-		}
 		moduleAfter = bytes.Replace(moduleAfter, stated, []byte(`"`+part(1)+":"+part(2)+`", "sha256-`+imported+`"`), 1)
 		after = slices.Replace(after, at[10], at[11], []byte(architecturev2renderer.OllamaImageDigest)...)
 		after = slices.Replace(after, at[8], at[9], []byte(imported)...)
@@ -116,10 +116,15 @@ func runModuleModelImport(cmd *cobra.Command, _ []string) error {
 		output.Success("The offline model is recorded for the catalog's Ollama")
 		return nil
 	}
-	if err := (imageUpdate{path: modulePath, before: module, after: moduleAfter}).publish(); err != nil {
+	moduleUpdate := imageUpdate{path: modulePath, before: module, after: moduleAfter}
+	if err := moduleUpdate.publish(); err != nil {
 		return err
 	}
-	return imageUpdate{path: path, before: source, after: after}.publish()
+	// One raised file alone would let an offline home expect another hash.
+	if err := (imageUpdate{path: path, before: source, after: after}).publish(); err != nil {
+		return errors.Join(err, moduleUpdate.rollback())
+	}
+	return nil
 }
 
 // ollamaRuntime copies the ollama program of an image and its libraries to

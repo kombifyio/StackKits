@@ -113,12 +113,11 @@ func (e *HomeHostSecurityExecutor) Execute(ctx context.Context, request runtimee
 		observation, err = e.operations.Enforce(ctx)
 	}
 	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("enforce the Home host security baseline: %w", err)
+		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("enforce the Home host security baseline: %w", adviseFirewallTool(err))
 	}
 	if err := validateHomeHostSecurityObservation(observation, startedAt, e.clock().UTC()); err != nil {
 		if network != nil {
-			// Full Local installs no package, so the owner does it before.
-			return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("%s. A homelab without internet does not set this up itself: run `stackkit host security repair --site-kind home --apply` once while this server is online, then apply again", err)
+			return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("%s. %s", err, fullLocalHostSecurityAdvice)
 		}
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
@@ -133,6 +132,19 @@ func (e *HomeHostSecurityExecutor) Execute(ctx context.Context, request runtimee
 		Health:  []runtimeexecutor.HealthOutcome{{RequirementID: health.RequirementID, TargetRef: health.TargetRef, Status: runtimeexecutor.HealthStatusHealthy, ObservationRef: "health-observation://home-host-security/" + strings.TrimPrefix(digestString, "sha256:"), ObservationDigest: digestString}},
 	}, nil
 }
+
+// adviseFirewallTool adds the owner's own step to a missing nftables. It keeps
+// no wrapped error, because Apply prints only the innermost one.
+func adviseFirewallTool(err error) error {
+	if errors.Is(err, hostsecurity.ErrFirewallToolMissing) {
+		return errors.New(err.Error() + ". " + fullLocalHostSecurityAdvice)
+	}
+	return err
+}
+
+// fullLocalHostSecurityAdvice names the owner's own step. Full Local installs no
+// package, and refuses to with internet as well, so the step runs without it.
+const fullLocalHostSecurityAdvice = "A Full Local homelab installs nothing on this server itself. While this server is online, run this once: `env -u KOMBIFY_DATA_PROFILE stackkit host security repair --site-kind home --apply`. Then apply again"
 
 // validateHomeHostSecurityObservation refuses anything short of every enforced
 // control being compliant or an owner-approved exception, measured during this

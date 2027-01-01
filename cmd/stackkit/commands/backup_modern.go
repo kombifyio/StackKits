@@ -232,11 +232,24 @@ func init() {
 		if err := rootCmd.PersistentPreRunE(cmd, args); err != nil {
 			return err
 		}
+		if err := admitBackupDataProfile(getWorkDir()); err != nil {
+			return machineAwareCommandError(cmd, err)
+		}
 		if err := guardModernCloudBackupCommand(cmd); err != nil {
 			return machineAwareCommandError(cmd, err)
 		}
 		return nil
 	}
+}
+
+// admitBackupDataProfile refuses a backup command that runs with another data
+// profile than the home has. A StackSpec that cannot be read is left to the
+// command, because a restore starts without one.
+func admitBackupDataProfile(wd string) error {
+	if _, version, handled, err := classifyArchitectureV2ExecutionSpec(wd, specFile); handled && version.IsV2() {
+		return err
+	}
+	return nil
 }
 
 // verifyArchitectureV2LocalBackupState is the owner-bound Verify of the backup

@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
 
 const (
@@ -384,9 +385,18 @@ func validateDockerV2HostConfig(config docker.ContainerHostConfig, source localb
 		config.ConsoleSize != [2]uint{} {
 		return fmt.Errorf("container host attachment differs from the governed runtime")
 	}
-	if config.RestartPolicy.Name != "unless-stopped" ||
-		config.RestartPolicy.MaximumRetryCount != 0 {
-		return fmt.Errorf("container restart policy differs from the governed runtime")
+	// The home's own setting decides which rule applies, never the container. Full
+	// Local starts its containers only behind the network check, so Docker does
+	// not restart them, and gives each the name servers of the home network.
+	fullLocal, restart := runtimeprofile.FullLocal(), "unless-stopped"
+	if fullLocal {
+		restart = "no"
+	}
+	if config.RestartPolicy.Name != restart || config.RestartPolicy.MaximumRetryCount != 0 {
+		if fullLocal {
+			return fmt.Errorf("container restart policy differs from the governed runtime: this runs with the Full Local setting, which needs restart %q, and the container has %q", restart, config.RestartPolicy.Name)
+		}
+		return fmt.Errorf("container restart policy differs from the governed runtime: this runs without the Full Local setting and needs restart %q, and the container has %q", restart, config.RestartPolicy.Name)
 	}
 	if config.PidMode != "" ||
 		config.IpcMode != "private" ||
@@ -411,7 +421,12 @@ func validateDockerV2HostConfig(config docker.ContainerHostConfig, source localb
 		config.Isolation != "" {
 		return fmt.Errorf("container privilege boundary differs from the governed runtime")
 	}
-	if len(config.DNS) != 0 ||
+	if fullLocal {
+		if err := runtimeprofile.ValidateLocalDNS(config.DNS); err != nil {
+			return fmt.Errorf("container host policy differs from the governed runtime: %w", err)
+		}
+	}
+	if len(config.DNS) != 0 && !fullLocal ||
 		len(config.DNSOptions) != 0 ||
 		len(config.DNSSearch) != 0 ||
 		len(config.ExtraHosts) != 0 ||

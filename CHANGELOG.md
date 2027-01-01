@@ -903,6 +903,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.88 (2027-01-01)
+
+### Fixed
+
+* **catalog:** raise installed images to their newest versions
+* **full-local:** the nightly backup works, and an ordinary failed start stops nothing
+* **full-local:** the server is prepared before Full Local is switched on
+
 ## 0.72.87 (2027-01-01)
 
 ### Added

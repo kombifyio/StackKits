@@ -216,6 +216,10 @@ func observeNamespaces(ctx context.Context) *bool {
 		argv = append([]string{"sudo", "-n"}, argv...)
 	}
 	available := exec.CommandContext(bounded, argv[0], argv[1:]...).Run() == nil
+	if !available && bounded.Err() != nil {
+		// A busy server did not answer in time. That says nothing about it.
+		return nil
+	}
 	return &available
 }
 

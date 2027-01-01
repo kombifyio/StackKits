@@ -100,6 +100,9 @@ func runUseCaseGroupRemoval(cmd *cobra.Command, slug string) error {
 	if err != nil {
 		return err
 	}
+	if !advanced && (len(spec.Nodes) > 1 || len(spec.Sites) > 1) {
+		return errors.New("this home has several servers; an app cannot be removed here in one step yet, and nothing was removed")
+	}
 	if advanced || len(spec.Nodes) != 1 || len(spec.Sites) != 1 {
 		return errors.New("managed use-case removal requires --candidate-output and existing Advanced change-set dispatch")
 	}
@@ -116,6 +119,9 @@ func runUseCaseGroupRemoval(cmd *cobra.Command, slug string) error {
 		}
 	}
 	options := removeV2ExecutionOptions
+	if err := defaultOwnerRemovalPlacement(workspace, &options); err != nil {
+		return err
+	}
 	options.context, options.workloadRef, options.workloadRefs = cmd.Context(), selected[0], selected
 	options.dataDisposition = workloadremoval.DataDispositionRetain
 	if removeDeleteData {

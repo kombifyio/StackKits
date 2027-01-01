@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-openhands-runtime",
   "workloadRef": "ai-harness",
   "alternativeRef": "openhands",
-  "release": "1.60.0",
+  "release": "1.60.1",
   "entryComponent": "openhands",
   "capabilities": {
     "required": [
@@ -78,8 +78,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/openhands/agent-canvas:1.60.0",
-        "digest": "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"
+        "ref": "ghcr.io/openhands/agent-canvas:1.60.1",
+        "digest": "sha256:c11e9c29b6cd1a0340866a0f561f1d591edd4948da895e1d7871fc38ef901e82"
       },
       "entrypoint": [
         "/bin/sh",

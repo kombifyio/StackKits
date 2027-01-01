@@ -1,6 +1,6 @@
 {
   "documentHashes": {
-    "catalog.json": "sha256:14d2fcc752bf4358c35be0195a8f33a49ca4d39fdc685df86fb9a9a95a49c2f6",
+    "catalog.json": "sha256:4c8d64b181995b7fe0961e9e1b0a5a58c0c5bb55f8a9b13f262c41ef15e52dc4",
     "compute-tier-fits.json": "sha256:268532bc201330680be379cc7db54e36b62a005727a14a4d06074c42f28ee9ca",
     "definitions/basement-kit.json": "sha256:0dda2f9cd46433b8ec075ecd902cb1641eac78cfe4fe5098cd466ed3bb463900",
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
@@ -36,7 +36,7 @@
     "foundation/architecture_v2_adguard_home.cue": "sha256:f01325ff0fd2bf5e2e4f31893a36c426afe585e52ed3d6132a844ac5858a1851",
     "foundation/architecture_v2_application_choices.cue": "sha256:bef1ee21f902b0c90bdcf6ad7b8741c3cf8bfe2e89a5c6ab9a470bf25750d14c",
     "foundation/architecture_v2_backup.cue": "sha256:b2fd5aa8bf7b97f7e5e8bd46172f87c28ab79ac7fd60fbce98cf9d4b2484a83c",
-    "foundation/architecture_v2_catalog.cue": "sha256:369f19caa64106a67f9b229082004de5d0d3f2070495f9118531cc4c2cd53c45",
+    "foundation/architecture_v2_catalog.cue": "sha256:3df6b8bb7c5305a1af365107d5b287349e21d910824d6ea306ee3fc0f259c40e",
     "foundation/architecture_v2_cloud_core.cue": "sha256:ed3c069d3b564cf51d7ff6a2b2a4f78628bceccb09a579da5a4495ad8cd07705",
     "foundation/architecture_v2_definition_binding.cue": "sha256:a4af8adb34097cbdf1c6f034937ec9b94b8f253aa5ed4e93c8d071e7a6e8c2cd",
     "foundation/architecture_v2_dev_ci.cue": "sha256:1ec5435e013b805ccdfb1e9c6b0adb67f291de8d5a6c66823e73435d28e65cf0",

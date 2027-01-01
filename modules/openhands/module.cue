@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "openhands"
 		type:     "application"
 		image:    "ghcr.io/openhands/agent-canvas"
-		tag:      "1.60.0@sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"
+		tag:      "1.60.1@sha256:c11e9c29b6cd1a0340866a0f561f1d591edd4948da895e1d7871fc38ef901e82"
 		required: false
 		status:   "implemented"
 

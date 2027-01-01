@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
 
 const (
@@ -59,7 +61,7 @@ func RenderWatchService(cfg WatchConfig) string {
 		exec += " --spec " + unitArg(cfg.Spec)
 	}
 	exec += " network rebind --yes --auto"
-	environment := ""
+	environment := runtimeprofile.UnitEnvironment()
 	if strings.TrimSpace(cfg.Home) != "" {
 		environment += "Environment=" + unitArg("HOME="+cfg.Home) + "\n"
 	}

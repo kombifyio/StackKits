@@ -54,7 +54,7 @@ _architectureV2HermesImage: {ref: "docker.io/nousresearch/hermes-agent:v2026.9.2
 // editor run inside this container (agent-server `conversation_runtime:
 // local`), so the container is the sandbox: StackKits runs it under gVisor
 // and never hands it a Docker socket.
-_architectureV2OpenHandsImage: {ref: "ghcr.io/openhands/agent-canvas:1.60.0", digest: "sha256:79aa3f1fc18b0dce1d21f075e57c7530ab8fd790ec9b1d68c5388a9cbdb54d1b"}
+_architectureV2OpenHandsImage: {ref: "ghcr.io/openhands/agent-canvas:1.60.1", digest: "sha256:c11e9c29b6cd1a0340866a0f561f1d591edd4948da895e1d7871fc38ef901e82"}
 
 // Paperclip (MIT) publishes one image with the server and the UI. The release
 // tag is the calver release (GitHub release v2026.916.1, commit d554c47); the
@@ -9417,7 +9417,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/openhands/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:67f306a52ee8d1ffc0c5acaba5ae0f7ddb02ef31c080f679dabfb581ba4c010d"
+			contractHash: "sha256:01a97863271a22337d9c3ae39dfc9e4f573b8860dc9003ad4019deb3fdccb7d6"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

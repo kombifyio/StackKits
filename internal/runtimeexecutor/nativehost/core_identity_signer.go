@@ -15,6 +15,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
 
 // The identity workspace of a core that is its own Authority (the Basement
@@ -166,7 +167,7 @@ func ensureCoreIdentitySigner(workspaceRoot string) error {
 	socket := filepath.Join(root, filepath.FromSlash(CoreIdentitySignerSocketDir), coreIdentitySignerSocketName)
 	unit := "[Unit]\nDescription=StackKits identity signer: the Authority's Owner custody for its core\n" +
 		"After=network-online.target docker.service\nWants=network-online.target\n\n" +
-		"[Service]\nType=simple\nUser=" + strconv.Itoa(uid) + "\nGroup=" + strconv.Itoa(gid) + "\nWorkingDirectory=" + root + "\n" +
+		"[Service]\nType=simple\nUser=" + strconv.Itoa(uid) + "\nGroup=" + strconv.Itoa(gid) + "\nWorkingDirectory=" + root + "\n" + runtimeprofile.UnitEnvironment() +
 		"ExecStart=" + coreIdentitySignerBinary + " --chdir " + root + " device signer --socket " + socket + " --peer-uid " + strconv.Itoa(uid) + "\n" +
 		"Restart=always\nRestartSec=5\nUMask=0077\nNoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=full\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"

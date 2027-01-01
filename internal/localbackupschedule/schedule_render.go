@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
 
 // UnitNamesForWorkspace derives the package-owned unit identity without
@@ -117,7 +118,7 @@ func renderService(names UnitNames, workspace, specPath, cliPath, processUID str
 	// Environment expansion applies only to ExecStart, while specifier
 	// expansion also applies to WorkingDirectory and ConditionPathIsDirectory.
 	execArg := func(value string) string { return strings.ReplaceAll(value, "$", "$$") }
-	service := fmt.Sprintf("%s[Unit]\nDescription=StackKits local backup\nConditionPathIsDirectory=%s\nStartLimitIntervalSec=1h\nStartLimitBurst=3\n\n[Service]\nType=oneshot\nUser=%s\nWorkingDirectory=%s\nExecStart=%s --chdir %s --spec %s backup run --scheduled --json\nTimeoutStartSec=%ds\nRestart=on-failure\nRestartSec=60s\n\n[Install]\nWantedBy=multi-user.target\n", marker, workspaceValue, processUID, workspaceValue, execArg(cliArg), execArg(workspaceArg), execArg(specArg), serviceTimeoutSec)
+	service := fmt.Sprintf("%s[Unit]\nDescription=StackKits local backup\nConditionPathIsDirectory=%s\nStartLimitIntervalSec=1h\nStartLimitBurst=3\n\n[Service]\nType=oneshot\nUser=%s\nWorkingDirectory=%s\n%sExecStart=%s --chdir %s --spec %s backup run --scheduled --json\nTimeoutStartSec=%ds\nRestart=on-failure\nRestartSec=60s\n\n[Install]\nWantedBy=multi-user.target\n", marker, workspaceValue, processUID, workspaceValue, runtimeprofile.UnitEnvironment(), execArg(cliArg), execArg(workspaceArg), execArg(specArg), serviceTimeoutSec)
 	return []byte(service), nil
 }
 
