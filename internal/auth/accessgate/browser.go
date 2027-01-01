@@ -454,7 +454,10 @@ func (g *Gate) homeSession(ctx context.Context, route Route, host, path, method 
 	call := request.HTTP.Clone(ctx)
 	call.URL = &url.URL{Path: PathLAN}
 	request.Method, request.HTTP = method, call
-	principal, ok := g.browserSession(ctx, host, request)
+	principal, ok := g.frameSession(ctx, route, host, method, request)
+	if !ok {
+		principal, ok = g.browserSession(ctx, host, request)
+	}
 	if !ok || route.AdministrationPage(path) && !ownPageRequest(request.Header, method, "https://"+route.Host) {
 		return Decision{}, false
 	}

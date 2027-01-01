@@ -2318,12 +2318,58 @@ async function render() {
   // A slow route read must not delay the Owner's approval queue.
   void renderServices(credential.device, view, passes.length + oidcSessions.length > 0)
     .catch(error => { if (!view.aborted) fail(error); });
-  const { requests, approvableFrom } = await deviceRequest('GET', paths.approvals);
-  $('#approvals-section').hidden = !requests?.length;
-  $('#approvals').replaceChildren(...(requests ?? []).map((request) => item(
-    [approvalText(request) + (approvableFrom ? ' ' + copy.approveFrom + ' ' + new Date(approvableFrom).toLocaleString() : '')],
-    approvableFrom ? [] : [[copy.approve, () => approve(request)]],
-  )));
+  await showApprovals(view);
+}
+
+// A question of the server shows by itself while the Owner looks at the page,
+// and goes when its time is over. view owns the two timers and the one request.
+const approvalsEvery = 15000;
+async function showApprovals(view) {
+  let answer, drawn, expiry, next, looking = false;
+  const read = () => deviceRequest('GET', paths.approvals, undefined, view);
+  // Draws only what changed, so a button somebody is about to use stays in
+  // place. It never waits for a request.
+  const draw = () => {
+    clearTimeout(expiry);
+    if (view.aborted) return;
+    const requests = (answer.requests ?? []).filter((request) => !(Date.parse(request.expiresAt) <= homeNow()));
+    const from = answer.approvableFrom;
+    const now = JSON.stringify([requests.map((request) => request.id), from ?? null]);
+    if (now !== drawn) {
+      drawn = now;
+      $('#approvals-section').hidden = !requests.length;
+      $('#approvals').replaceChildren(...requests.map((request) => item(
+        [approvalText(request) + (from ? ' ' + copy.approveFrom + ' ' + new Date(from).toLocaleString() : '')],
+        from ? [] : [[copy.approve, () => approve(request)]],
+      )));
+    }
+    const ends = requests.map((request) => Date.parse(request.expiresAt) - homeNow()).filter(Number.isFinite);
+    if (ends.length) expiry = setTimeout(draw, Math.min(...ends));
+  };
+  const look = async () => {
+    clearTimeout(next);
+    if (view.aborted || document.hidden || looking) return;
+    looking = true;
+    try {
+      // A look nobody asked for never renews the credential: that could lead to a sign-in.
+      const credential = await stored('credential');
+      if (credential && Date.parse(credential.expiresAt) - homeNow() >= renewBefore) answer = await read();
+    } catch { /* What is still valid stays; the next look answers. */ }
+    looking = false;
+    draw();
+    if (!view.aborted) next = setTimeout(look, approvalsEvery);
+  };
+  view.addEventListener('abort', () => { clearTimeout(expiry); clearTimeout(next); });
+  try {
+    answer = await read();
+  } catch (error) {
+    if (view.aborted) return;
+    throw error;
+  }
+  draw();
+  if (view.aborted || !answer.owner) return;
+  document.addEventListener('visibilitychange', () => { draw(); void look(); }, { signal: view });
+  next = setTimeout(look, approvalsEvery);
 }
 
 // The handlers are attached before anything is awaited, so an early tap is

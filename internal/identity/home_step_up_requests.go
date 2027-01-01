@@ -151,7 +151,8 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 		}
 		// An answered request only waits for its console to act.
 		requests = slices.DeleteFunc(requests, func(request HomeOwnerStepUpRequest) bool { return request.IDToken != "" })
-		answer := map[string]any{"requests": requests}
+		// Only a device of the Owner has to look again for new ones.
+		answer := map[string]any{"requests": requests, "owner": true}
 		from, err := homeApprovableFrom(root, actor, time.Now())
 		if errors.Is(err, ErrHomeAccessDenied) {
 			denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)

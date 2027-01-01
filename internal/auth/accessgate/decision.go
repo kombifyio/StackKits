@@ -143,6 +143,8 @@ type Decision struct {
 	Response http.Header
 	// Reopen asks the refusal page to load its own address again.
 	Reopen bool
+	// Page is a page of the gate that answers in place of the refusal page.
+	Page *denialPage
 }
 
 // Gate decides per route from the compiler-owned table.
@@ -160,6 +162,8 @@ type Gate struct {
 	appHosts        AppHostVerifier
 	appAccess       AppAccessChecker
 	appHostDoor     *appHostDoor
+	frames          FrameSessions
+	pairings        framePairings
 	arrivals        *accessgatetable.Arrivals
 	limiter         *anonymousLimiter
 	now             func() time.Time
@@ -178,6 +182,7 @@ type Options struct {
 	AppSignIns      ApplicationSignIns
 	AppHosts        AppHostVerifier
 	AppAccess       AppAccessChecker
+	Frames          FrameSessions
 	// Arrivals, when set, records which listener an admitted request to a
 	// service used.
 	Arrivals *accessgatetable.Arrivals
@@ -202,7 +207,7 @@ func New(table Table, options Options) (*Gate, error) {
 		kombifySessions: options.KombifySessions, launcher: options.Launcher,
 		kombifyLauncher: options.KombifyLauncher, appPasses: options.AppPasses,
 		appOIDC: options.AppOIDC, agents: agents, appSignIns: options.AppSignIns, arrivals: options.Arrivals, limiter: newAnonymousLimiter(), now: now,
-		appHosts: options.AppHosts, appAccess: options.AppAccess, appHostDoor: newAppHostDoor(),
+		appHosts: options.AppHosts, appAccess: options.AppAccess, appHostDoor: newAppHostDoor(), frames: options.Frames,
 	}, nil
 }
 
@@ -281,6 +286,9 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
 		}
 		return g.completeLaunch(ctx, request, host, remote)
+	}
+	if path == FrameOpenPath || path == FrameClaimPath {
+		return g.frameEndpoint(ctx, request, host, method, path, remote)
 	}
 	if path == KombifyLaunchPath && method == http.MethodGet {
 		if !g.hostTakesKombifySessions(host, remote) {
@@ -367,6 +375,15 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	}
 	marker, _ := singleCookie(request.Header, DeviceLaunchCookie)
 	launches := marker == "1" && route.IngressAuth == IngressForwardAuth
+	// Inside a kombify frame the browser holds none of the sessions below: the
+	// frame's own one admits it, and without one the load shows how to get it.
+	if principal, ok := g.frameSession(ctx, route, host, method, request); ok {
+		return g.admit(route, path, principal, headers, false)
+	}
+	if g.frames != nil && frameRoute(route) && route.BrowserSessionAllowed(path) && kombifyFrame(request.Header, method) &&
+		request.Header.Get("Sec-Fetch-Site") != "same-site" {
+		return g.framePage(request, route, host, remote)
+	}
 	switch authentication {
 	case AuthenticationNone:
 		if privilege != PrivilegeUser {

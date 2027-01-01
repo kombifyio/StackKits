@@ -64,6 +64,7 @@ Contract: foundation.#ModuleContract & {
 
 	presentation: {
 		guideUrl: "https://docs.kombify.io/stackkits/apps/uptime-kuma"
+		embed:    "allowed"
 		vendor: {
 			name:    "Uptime Kuma"
 			website: "https://uptime.kuma.pet"

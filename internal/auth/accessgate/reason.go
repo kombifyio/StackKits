@@ -70,6 +70,10 @@ const (
 	ReasonBrowserSessionUnverified   Reason = "browser_session_unverified"
 	ReasonBrowserSessionCrossSite    Reason = "browser_session_cross_site"
 	ReasonAuthenticationUnknown      Reason = "authentication_unknown"
+	// ReasonFrameSignIn is a frame of kombify that has no session of its own
+	// yet; ReasonFrameRefused is a grant for one that the gate did not accept.
+	ReasonFrameSignIn  Reason = "frame_sign_in"
+	ReasonFrameRefused Reason = "frame_refused"
 )
 
 // ReasonUnclassified is the token a refusal reports when its Decision carries
@@ -134,6 +138,8 @@ var (
 		ReasonBrowserSessionUnverified,
 		ReasonBrowserSessionCrossSite,
 		ReasonAuthenticationUnknown,
+		ReasonFrameSignIn,
+		ReasonFrameRefused,
 	)
 )
 

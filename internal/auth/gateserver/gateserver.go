@@ -60,6 +60,7 @@ func New(baseDir, listen string, table accessgate.Table, arrivals *accessgatetab
 func Options(baseDir string) accessgate.Options {
 	options := accessgate.Options{
 		Devices: identityDeviceVerifier{root: baseDir}, Browsers: identityBrowserSessions{root: baseDir},
+		Frames:   identityFrameSessions{root: baseDir},
 		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir},
 		AppOIDC: identityAppOIDCSessions{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
 		AppSignIns: custodyAppSignIns{directory: applicationSignInDir},
@@ -217,6 +218,39 @@ func (s identityBrowserSessions) VerifyBrowserSession(_ context.Context, host st
 	return withHouseholdGroups(s.root, accessgate.Principal{
 		Subject: session.Account, Device: session.Device, AuthMethod: accessgate.AuthMethodHomelabPasskey, ExpiresAt: session.ExpiresAt,
 		CustodyFrom: verifier.CustodyFrom(session.Device), UserVerifiedAt: session.UserVerifiedAt,
+	}), nil
+}
+
+// identityFrameSessions mints and verifies the session of a page kombify shows
+// in a frame.
+type identityFrameSessions struct{ root string }
+
+func (s identityFrameSessions) IssueFrameSession(_ context.Context, host string, principal accessgate.Principal, home bool) (string, time.Duration, error) {
+	return identity.IssueHomeFrameSession(s.root, principal.Subject, principal.Device, host, home, time.Now())
+}
+
+func (s identityFrameSessions) VerifyFrameSession(_ context.Context, host string, request *http.Request) (accessgate.Principal, error) {
+	var value string
+	count := 0
+	for _, cookie := range request.Cookies() {
+		if cookie.Name == accessgate.FrameSessionCookie {
+			value, count = cookie.Value, count+1
+		}
+	}
+	if count != 1 {
+		return accessgate.Principal{}, identity.ErrHomeAccessDenied
+	}
+	verifier, err := identity.HomeVerifierFor(s.root)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	session, err := verifier.VerifyHomeFrameSession(value, host, request.URL.Path != accessgate.PathLAN)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	return withHouseholdGroups(s.root, accessgate.Principal{
+		Subject: session.Account, Device: session.Device, AuthMethod: accessgate.AuthMethodHomelabPasskey, ExpiresAt: session.ExpiresAt,
+		CustodyFrom: verifier.CustodyFrom(session.Device),
 	}), nil
 }
 

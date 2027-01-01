@@ -131,6 +131,9 @@ func New(cfg Config) (*Scrubber, error) {
 	}
 	addForbidden(accessgate.SessionCookie)
 	addForbidden(accessgate.LaunchStateCookie)
+	addForbidden(accessgate.FrameSessionCookie)
+	addForbidden(accessgate.FramePairCookie)
+	addForbidden(accessgate.FrameOpenCookie)
 	for _, name := range DefaultTinyAuthCookieNames {
 		addForbidden(name)
 	}

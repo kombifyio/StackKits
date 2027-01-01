@@ -60,8 +60,8 @@ type HomeAuthoritySigner interface {
 // ServeHomeAuthoritySigner runs the signer until ctx ends: the background
 // duties and the socket. peerUID is the only account that may call it (the
 // Basement core server's); root is the Authority's workspace with the Owner
-// custody.
-func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peerUID int) error {
+// custody. askAgain is what "Ask again" runs for the paired server.
+func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peerUID int, askAgain func(ctx context.Context, root, serverID string) (bool, error)) error {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -81,7 +81,7 @@ func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peer
 	go keepHomeSignInNameClaimed(ctx, absolute)
 	go keepHomePublicCertificateCurrent(ctx, absolute)
 	go keepRecoveryNoticesPublished(ctx, absolute)
-	go waitHomeAgentLinkOwner(ctx, absolute)
+	go waitHomeAgentLinkOwner(ctx, absolute, func(serverID string) (bool, error) { return askAgain(ctx, absolute, serverID) })
 	server := &http.Server{
 		Handler: homeSignerHandler(absolute), ReadHeaderTimeout: homeSignerReadHeaderTimeout,
 		ReadTimeout: homeSignerRequestTimeout, WriteTimeout: homeSignerRequestTimeout, MaxHeaderBytes: 16 << 10,

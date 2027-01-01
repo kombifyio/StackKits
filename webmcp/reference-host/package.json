@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "Apache-2.0",
-  "packageManager": "pnpm@12.10.1",
+  "packageManager": "pnpm@12.31.0",
   "engines": { "node": ">=24.22.1 <25 || >=26.15.1" },
   "scripts": {
     "prebuild": "node scripts/prebuild.mjs",

@@ -367,6 +367,11 @@ func appModuleResponseHeaderLabels(labels map[string]string, router, name string
 		}
 	}
 	for _, name := range routers {
+		// The gate's own first page sets its framing policy itself; a header of
+		// the router would replace the whole of it.
+		if strings.HasSuffix(name, "-first") && middleware == router+"-embed" {
+			continue
+		}
 		key := "traefik.http.routers." + name + ".middlewares"
 		if chain := labels[key]; chain != "" {
 			labels[key] = chain + "," + middleware + "@docker"

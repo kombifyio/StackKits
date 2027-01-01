@@ -39,7 +39,7 @@ func newDeviceSignerCommand() *cobra.Command {
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return identity.ServeHomeAuthoritySigner(ctx, root, socket, peerUID)
+			return identity.ServeHomeAuthoritySigner(ctx, root, socket, peerUID, askAgentLinkAgain)
 		},
 	}
 	command.Flags().StringVar(&socket, "socket", "", "Unix socket path (default: .stackkit/identity-signer/signer.sock in the workspace)")

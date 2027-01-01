@@ -118,6 +118,11 @@ type RateLimit struct {
 	WindowSeconds int `json:"windowSeconds"`
 }
 
+// ApplicationEmbedFrameAncestors is the Content-Security-Policy a route of an
+// embeddable application answers with: only the application itself and the
+// kombify app may frame it.
+const ApplicationEmbedFrameAncestors = "frame-ancestors 'self' https://kombify.io"
+
 // Route is one compiler-owned route the gate decides for. Host and Path
 // mirror the router rule: an exact host and a Traefik PathPrefix (plain
 // string prefix) or, with ExactPath, a Path rule.
@@ -185,6 +190,10 @@ type Route struct {
 	// gate waives its sign-in there on the LAN listener only and hands on no
 	// identity; away from home every path keeps the sign-in.
 	SignInExceptions []string `json:"signInExceptions,omitempty"`
+	// FrameEmbed marks an application a kombify page may show in a frame
+	// (#ApplicationPresentation embed). The gate then grants such a frame a
+	// session of its own (accessgate.FrameOpenPath).
+	FrameEmbed bool `json:"frameEmbed,omitempty"`
 }
 
 // Table is the complete route table of one server.

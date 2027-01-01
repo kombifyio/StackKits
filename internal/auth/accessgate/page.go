@@ -149,6 +149,61 @@ var denialPageTexts = map[string]map[string]denialPageText{
 	},
 }
 
+// framePageTexts are the pages of a kombify frame and of the window that
+// confirms it (frame.go).
+var framePageButtons = map[string]map[string]string{
+	"frame":   {"en": "Sign in", "de": "Anmelden", "fr": "Se connecter", "es": "Iniciar sesión", "ar": "تسجيل الدخول", "hi": "साइन इन करें", "zh": "登录"},
+	"confirm": {"en": "Show it in kombify", "de": "In kombify anzeigen", "fr": "Afficher dans kombify", "es": "Mostrar en kombify", "ar": "عرضه في kombify", "hi": "kombify में दिखाएँ", "zh": "在 kombify 中显示"},
+}
+
+var framePageTexts = map[string]map[string]denialPageText{
+	"frame": {
+		"en": {"Sign in to your homelab", "A window opens where you sign in. After that the app shows here."},
+		"de": {"Melde dich bei deinem Homelab an", "Es öffnet sich ein Fenster zum Anmelden. Danach erscheint die App hier."},
+		"fr": {"Connectez-vous à votre homelab", "Une fenêtre s’ouvre pour vous connecter. L’application s’affiche ensuite ici."},
+		"es": {"Inicia sesión en tu homelab", "Se abre una ventana para iniciar sesión. Después la app aparece aquí."},
+		"ar": {"سجّل الدخول إلى مختبرك المنزلي", "تُفتح نافذة لتسجيل الدخول. بعد ذلك يظهر التطبيق هنا."},
+		"hi": {"अपने होमलैब में साइन इन करें", "साइन इन के लिए एक विंडो खुलती है। उसके बाद ऐप यहाँ दिखता है।"},
+		"zh": {"登录你的 homelab", "将打开一个窗口供你登录。之后应用会显示在这里。"},
+	},
+	"confirm": {
+		"en": {"Show this app in kombify?", "The kombify page you came from shows it for a few hours with your access."},
+		"de": {"Diese App in kombify anzeigen?", "Die kombify-Seite, von der du kommst, zeigt sie für einige Stunden mit deinem Zugriff."},
+		"fr": {"Afficher cette application dans kombify ?", "La page kombify d’où vous venez l’affiche pendant quelques heures avec votre accès."},
+		"es": {"¿Mostrar esta app en kombify?", "La página de kombify de la que vienes la muestra durante unas horas con tu acceso."},
+		"ar": {"عرض هذا التطبيق في kombify؟", "تعرضه صفحة kombify التي جئت منها لبضع ساعات بصلاحياتك."},
+		"hi": {"इस ऐप को kombify में दिखाएँ?", "जिस kombify पेज से आप आए हैं वह इसे आपकी पहुँच के साथ कुछ घंटों तक दिखाता है।"},
+		"zh": {"在 kombify 中显示此应用？", "你来自的 kombify 页面将以你的访问权限显示它数小时。"},
+	},
+	"done": {
+		"en": {"Done", "Go back to kombify. You can close this window."},
+		"de": {"Erledigt", "Geh zurück zu kombify. Du kannst dieses Fenster schließen."},
+		"fr": {"C’est fait", "Revenez à kombify. Vous pouvez fermer cette fenêtre."},
+		"es": {"Listo", "Vuelve a kombify. Puedes cerrar esta ventana."},
+		"ar": {"تم", "ارجع إلى kombify. يمكنك إغلاق هذه النافذة."},
+		"hi": {"हो गया", "kombify पर वापस जाएँ। आप यह विंडो बंद कर सकते हैं।"},
+		"zh": {"完成", "返回 kombify。你可以关闭此窗口。"},
+	},
+	"device": {
+		"en": {Title: "Homelab sign-in needed", Text: "Showing the app here needs this device's Homelab passkey. Connect this device in your Homelab, then try again."},
+		"de": {Title: "Homelab-Anmeldung nötig", Text: "Damit die App hier erscheint, braucht dieses Gerät deinen Homelab-Passkey. Verbinde das Gerät in deinem Homelab und versuche es erneut."},
+		"fr": {Title: "Connexion au Homelab requise", Text: "Pour afficher l’application ici, cet appareil a besoin de votre clé d’accès Homelab. Connectez l’appareil à votre Homelab puis réessayez."},
+		"es": {Title: "Hace falta iniciar sesión en tu homelab", Text: "Para mostrar la app aquí, este dispositivo necesita tu clave de acceso del homelab. Conéctalo en tu homelab e inténtalo de nuevo."},
+		"ar": {Title: "يلزم تسجيل الدخول إلى Homelab", Text: "لعرض التطبيق هنا يحتاج هذا الجهاز إلى مفتاح مرور Homelab. اربط الجهاز من Homelab ثم أعد المحاولة."},
+		"hi": {Title: "Homelab साइन-इन ज़रूरी है", Text: "ऐप को यहाँ दिखाने के लिए इस डिवाइस पर आपका Homelab पासकी चाहिए। अपने Homelab में डिवाइस जोड़ें और फिर कोशिश करें।"},
+		"zh": {Title: "需要登录 Homelab", Text: "要在此处显示应用，此设备需要你的 Homelab 通行密钥。请在 Homelab 中连接此设备后重试。"},
+	},
+	"expired": {
+		"en": {"Start again from kombify", "This request is no longer open. Press Sign in in kombify once more."},
+		"de": {"Starte noch einmal in kombify", "Diese Anfrage ist nicht mehr offen. Drücke in kombify noch einmal auf Anmelden."},
+		"fr": {"Recommencez depuis kombify", "Cette demande n’est plus ouverte. Appuyez de nouveau sur Se connecter dans kombify."},
+		"es": {"Vuelve a empezar desde kombify", "Esta solicitud ya no está abierta. Pulsa otra vez Iniciar sesión en kombify."},
+		"ar": {"ابدأ من جديد من kombify", "لم يعد هذا الطلب مفتوحًا. اضغط تسجيل الدخول في kombify مرة أخرى."},
+		"hi": {"kombify से फिर शुरू करें", "यह अनुरोध अब खुला नहीं है। kombify में साइन इन करें फिर से दबाएँ।"},
+		"zh": {"请从 kombify 重新开始", "此请求已失效。请在 kombify 中再次点击登录。"},
+	},
+}
+
 // sessionEndedText is what Pocket ID's page tells a person whose session ended
 // while it was open. A page load leads through the Hub and back.
 var sessionEndedText = map[string]string{
@@ -177,6 +232,7 @@ const denialPageStyle = `:root{color-scheme:light dark;--ink:#172e30;--paper:#ef
 main{width:100%;max-width:26rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem}
 h1{margin:0 0 .5rem;font-size:1.35rem;line-height:1.25}p{margin:0 0 1.25rem}
 a{display:inline-block;padding:.65rem 1.1rem;border-radius:9px;background:var(--accent);color:var(--paper);text-decoration:none}
+button{padding:.65rem 1.1rem;border:0;border-radius:9px;background:var(--accent);color:var(--paper);font:inherit;cursor:pointer}
 small{display:block;margin-top:1.25rem;opacity:.65}`
 
 var (
@@ -198,8 +254,9 @@ var (
 <main>
 <h1>{{.Title}}</h1>
 <p>{{.Text}}</p>
-{{if .Hub}}<a href="{{.Hub}}">{{.Button}}</a>
-{{end}}<small dir="ltr">{{.Reason}}</small>
+{{if .Hub}}<a href="{{.Hub}}"{{if .Target}} target="{{.Target}}"{{end}}>{{.Button}}</a>
+{{end}}{{if .Confirm}}<form method="post" action="{{.Confirm}}"><button type="submit">{{.Button}}</button></form>
+{{end}}{{if .Reason}}<small dir="ltr">{{.Reason}}</small>{{end}}
 </main>
 {{if .Script}}<script>{{.Script}}</script>
 {{end}}</body>
@@ -234,6 +291,10 @@ type denialPage struct {
 	Language, Title, Text, Hub, Button, Reason, Reload string
 	Style                                              template.CSS
 	Script                                             template.JS
+	// Target opens the link in a window of its own; Confirm posts the button to
+	// this address; Framed lets a kombify page show the page in a frame.
+	Target, Confirm string
+	Framed          bool
 }
 
 // writePersonPage renders one page of the gate. Its policy admits the page's
@@ -252,7 +313,14 @@ func writePersonPage(w http.ResponseWriter, status int, content denialPage) bool
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", policy+"base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	ancestors, action := "frame-ancestors 'none'", "'none'"
+	if content.Framed {
+		ancestors = framesAllowed
+	}
+	if content.Confirm != "" {
+		action = "'self'"
+	}
+	w.Header().Set("Content-Security-Policy", policy+"base-uri 'none'; "+ancestors+"; form-action "+action)
 	w.WriteHeader(status)
 	_, _ = w.Write(page.Bytes())
 	return true

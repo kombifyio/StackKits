@@ -93,6 +93,9 @@ type homeAgentLinkState struct {
 	// AskedAt is when the Owner was asked, for the last homeAgentLinkAskWithin. A
 	// removal keeps it.
 	AskedAt []time.Time `json:"askedAt,omitempty"`
+	// DeviceSeen is when the Owner device was connected that the question was
+	// last asked again for, so each device asks it once.
+	DeviceSeen time.Time `json:"deviceSeen,omitzero"`
 }
 
 // homeAgentLinkQuestion is exactly what the Owner's passkey approves.
@@ -401,7 +404,8 @@ func askHomeAgentLinkOwner(root string, state homeAgentLinkState, question homeA
 
 // waitHomeAgentLinkOwner is the signer's duty: it answers for every question of
 // this home while it runs. A question from before its start has ended.
-func waitHomeAgentLinkOwner(ctx context.Context, root string) {
+// askAgain is what "Ask again" runs for the paired server.
+func waitHomeAgentLinkOwner(ctx context.Context, root string, askAgain func(serverID string) (bool, error)) {
 	release := func() {}
 	defer func() { release() }()
 	for waiting := false; ; {
@@ -410,6 +414,9 @@ func waitHomeAgentLinkOwner(ctx context.Context, root string) {
 			release, waiting, err = beginHomeAgentLinkWait(root)
 		} else {
 			err = settleHomeAgentLinkQuestion(root, func() (HomeAgentAccounts, error) { return AuthorityHomeAgentAccounts(ctx, root) }, time.Now())
+			if err == nil {
+				err = askHomeAgentLinkForDevice(root, askAgain, time.Now())
+			}
 		}
 		if err != nil {
 			slog.Warn("the agent link question was not settled", "error", err)
@@ -420,6 +427,71 @@ func waitHomeAgentLinkOwner(ctx context.Context, root string) {
 		case <-time.After(homeAgentLinkPoll):
 		}
 	}
+}
+
+// askHomeAgentLinkForDevice asks once more after the Owner connected a device
+// later than the question that ran out unanswered was asked: during the setup of
+// a home nobody can answer it yet. A question that was refused, that a check
+// ended or that was asked too often stays ended, and so does one of a linked home.
+func askHomeAgentLinkForDevice(root string, askAgain func(serverID string) (bool, error), now time.Time) error {
+	waits := func(state homeAgentLinkState) bool {
+		return state.State == homeAgentLinkEnded && state.Ended == "expired" && state.Request != nil && len(state.AskedAt) > 0
+	}
+	state, err := loadHomeAgentLinkState(root)
+	if err != nil || !waits(state) {
+		return err
+	}
+	connected := newestHomeOwnerDevice(root, now)
+	later := func(state homeAgentLinkState) bool {
+		return connected.After(state.AskedAt[len(state.AskedAt)-1]) && connected.After(state.DeviceSeen)
+	}
+	if !later(state) {
+		return nil
+	}
+	release, err := lockHomeAgentLink(root)
+	if err != nil {
+		return err
+	}
+	if state, err = loadHomeAgentLinkState(root); err != nil || !waits(state) || !later(state) {
+		release()
+		return err
+	}
+	// Noted first: if asking fails now, the Owner can still ask, as always.
+	state.DeviceSeen = connected
+	err = saveHomeAgentLinkState(root, state)
+	release()
+	if err != nil {
+		return err
+	}
+	_, err = askAgain(state.Request.ServerID)
+	return err
+}
+
+// newestHomeOwnerDevice returns when the Owner last connected a device that is
+// still in use. Without a readable register or a current trust nobody could
+// answer: then it is the zero time, and the next look decides.
+func newestHomeOwnerDevice(root string, now time.Time) (newest time.Time) {
+	registry, err := loadHomeDeviceRegistry(root)
+	if err != nil || len(registry.Devices) == 0 {
+		return newest
+	}
+	trust, err := loadCurrentHomeTrust(root, now)
+	if err != nil {
+		return newest
+	}
+	for _, device := range registry.Devices {
+		if device.AccountSubject != trust.PocketID.Subject || !device.Active(now) {
+			continue
+		}
+		connected := device.EnrolledAt
+		if at := device.Approval.At; at != nil && at.After(connected) {
+			connected = *at
+		}
+		if connected.After(newest) {
+			newest = connected
+		}
+	}
+	return newest
 }
 
 // beginHomeAgentLinkWait shows every command that somebody waits and ends the

@@ -75,6 +75,7 @@ Contract: foundation.#ModuleContract & {
 
 	presentation: {
 		guideUrl: "https://docs.kombify.io/stackkits/apps/jellyfin"
+		embed:    "allowed"
 		clients: [{
 			platform: "android"
 			kind:     "store"

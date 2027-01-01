@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,21 +135,31 @@ func runIdentityAgentLinkAsk(cmd *cobra.Command, _ []string) error {
 	if err := decoder.Decode(&paired); err != nil {
 		return errors.New("agent-link ask reads the paired server from its input")
 	}
-	accounts, err := identity.AuthorityHomeAgentAccounts(cmd.Context(), root)
-	if err != nil {
-		return actionableerror.WithDiagnostic("agent_link_authority_unavailable", err)
-	}
-	rights, allows, err := declaredAgentRights()
+	asked, err := askAgentLinkAgain(cmd.Context(), root, paired.ServerID)
 	if err != nil {
 		return err
 	}
-	asked, err := identity.AskHomeAgentLinkAgain(root, paired.ServerID, accounts, rights, func(request identity.HomeAgentLinkRequest) string {
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"asked": asked})
+}
+
+// askAgentLinkAgain opens the question of the newest request again, for the
+// paired host and for the identity signer once the Owner connected a device.
+func askAgentLinkAgain(ctx context.Context, root, serverID string) (bool, error) {
+	accounts, err := identity.AuthorityHomeAgentAccounts(ctx, root)
+	if err != nil {
+		return false, actionableerror.WithDiagnostic("agent_link_authority_unavailable", err)
+	}
+	rights, allows, err := declaredAgentRights()
+	if err != nil {
+		return false, err
+	}
+	asked, err := identity.AskHomeAgentLinkAgain(root, serverID, accounts, rights, func(request identity.HomeAgentLinkRequest) string {
 		return agentLinkSummary(request, allows)
 	}, time.Now())
 	if err != nil {
-		return agentLinkRefusal(err)
+		return false, agentLinkRefusal(err)
 	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{"asked": asked})
+	return asked, nil
 }
 
 func runIdentityAgentLinkInstall(cmd *cobra.Command, _ []string) error {

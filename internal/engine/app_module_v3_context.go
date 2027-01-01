@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"strings"
 )
 
@@ -37,9 +38,9 @@ type AppModuleRoute struct {
 }
 
 // ApplicationEmbedFrameAncestors is the Content-Security-Policy a route of an
-// embeddable application answers with: only the application itself and
-// kombify.io dashboards may frame it.
-const ApplicationEmbedFrameAncestors = "frame-ancestors 'self' https://kombify.io https://*.kombify.io"
+// embeddable application answers with: only the application itself and the
+// kombify app may frame it.
+const ApplicationEmbedFrameAncestors = accessgatetable.ApplicationEmbedFrameAncestors
 
 // AppModuleRenderContext is the plan-bound input of one render. It carries
 // no workspace path and no secret material.

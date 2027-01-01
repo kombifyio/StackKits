@@ -109,7 +109,7 @@ func ownRouteDescriptor(a ownapplication.Application, i ownapplication.Installat
 		// a one-address application local as a whole).
 		i.Exposure = accessgatetable.ExposureLocalOnly
 	}
-	return ApplicationDeliveryRouteDescriptor{CoreModuleRef: i.CoreModuleRef, ID: ref, ServiceRef: ref, ModuleRef: ownapplication.ModuleRef, Exposure: i.Exposure, Protocol: "https", UpstreamProtocol: "http", HealthGateRef: ref, BackendPoolRef: ref, Host: route.Hostname, Path: "/", Port: 443, TargetPort: route.Port, TLSRequired: true, TLSMode: "terminate", TLSMinVersion: "1.2", TLSProfileRef: i.TLSProfileRef, TLSIssuerRef: i.TLSIssuerRef, IngressAuth: auth}
+	return ApplicationDeliveryRouteDescriptor{CoreModuleRef: i.CoreModuleRef, ID: ref, ServiceRef: ref, ModuleRef: ownapplication.ModuleRef, Exposure: i.Exposure, Protocol: "https", UpstreamProtocol: "http", HealthGateRef: ref, BackendPoolRef: ref, Host: route.Hostname, Path: "/", Port: 443, TargetPort: route.Port, TLSRequired: true, TLSMode: "terminate", TLSMinVersion: "1.2", TLSProfileRef: i.TLSProfileRef, TLSIssuerRef: i.TLSIssuerRef, IngressAuth: auth, Embed: route.Protected() && ownRouteEmbeds(a, route)}
 }
 
 func ownEgressTargets(a ownapplication.Application) []ApplicationDeliveryOwnEgressTarget {
@@ -135,6 +135,7 @@ func OwnApplicationAccessRoutes(b ownapplication.Bundle) []accessgatetable.Route
 			r.IngressAuth = accessgatetable.IngressNative
 			r.Groups = []string{"owners", "admins", "household"}
 			r.SignInExceptions = route.SignInExceptions
+			r.FrameEmbed = ownRouteEmbeds(b.Application, route)
 		} else {
 			r.Exposure = accessgatetable.ExposureLocalOnly
 		}

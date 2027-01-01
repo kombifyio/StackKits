@@ -38,7 +38,7 @@ func (p firstPages) page(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	writeFirstPage(w, r, firstPage{Name: "Media", Home: mediaHome, Person: p.person(r)})
+	writeFirstPage(w, r, firstPage{Name: "Media", Home: mediaHome, Person: p.person(r), Framed: route.FrameEmbed})
 }
 
 // person is the Pocket ID subject behind the request. A LAN router replaced
@@ -70,8 +70,13 @@ func (p firstPages) person(r *http.Request) string {
 }
 
 // firstPage is what the page needs to know. Person is who signed in at the
-// home, or "" where that is not known.
-type firstPage struct{ Name, Home, Person, Nonce string }
+// home, or "" where that is not known. Framed is an application the kombify app
+// may show in a frame.
+type firstPage struct {
+	Name, Home, Person, Nonce string
+	Framed                    bool
+	Language, SignIn          string
+}
 
 func writeFirstPage(w http.ResponseWriter, r *http.Request, page firstPage) {
 	nonce := make([]byte, 16)
@@ -80,10 +85,16 @@ func writeFirstPage(w http.ResponseWriter, r *http.Request, page firstPage) {
 		return
 	}
 	page.Nonce = base64.RawURLEncoding.EncodeToString(nonce)
+	page.Language, page.SignIn = accessgate.FrameSignInButton(r.Header.Get("Accept-Language"))
+	// The router adds no framing policy of its own to this page.
+	ancestors := "frame-ancestors 'self'"
+	if page.Framed {
+		ancestors = accessgatetable.ApplicationEmbedFrameAncestors
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+page.Nonce+"'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+page.Nonce+"'; style-src 'nonce-"+page.Nonce+"'; connect-src 'self'; base-uri 'none'; form-action 'none'; "+ancestors)
 	_ = firstPageTemplate.Execute(w, page)
 }
 
@@ -94,14 +105,41 @@ func writeFirstPage(w http.ResponseWriter, r *http.Request, page firstPage) {
 // name the person of the home, so the page notes who opened Media last
 // (localStorage "stackkit_media_person") and drops the session for anybody else.
 var firstPageTemplate = template.Must(template.New("first-page").Parse(`<!doctype html>
-<html lang="en">
+<html lang="{{.Language}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <meta name="color-scheme" content="light dark">
 <title>{{.Name}}</title>
+<style nonce="{{.Nonce}}">body{margin:0;min-height:100vh;display:grid;place-items:center}button{padding:.65rem 1.1rem;border:0;border-radius:9px;background:#14655c;color:#fff;font:16px system-ui,sans-serif;cursor:pointer}</style>
 <noscript><a href="{{.Home}}">{{.Name}}</a></noscript>
 <script nonce="{{.Nonce}}">
 const stored = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+// No sign-in page renders in a frame. There a window of this application signs
+// in, and the frame takes that session over; only this origin can read it.
+const signedInBeside = () => new Promise(done => {
+  const button = document.createElement('button');
+  let beside, wait;
+  button.textContent = {{.SignIn}};
+  button.onclick = () => {
+    if (beside && !beside.closed) return beside.focus();
+    clearInterval(wait);
+    beside = window.open('/', '_blank');
+    wait = setInterval(() => {
+      if (!beside || beside.closed) return clearInterval(wait);
+      try {
+        const theirs = beside.localStorage.getItem('jellyfin_credentials');
+        if (!beside.location.pathname.startsWith({{.Home}}) || !(JSON.parse(theirs).Servers || []).some(server => server.AccessToken)) return;
+        localStorage.setItem('jellyfin_credentials', theirs);
+        const device = beside.localStorage.getItem('_deviceId2');
+        if (device) localStorage.setItem('_deviceId2', device);
+        clearInterval(wait);
+        beside.close();
+        done();
+      } catch {}
+    }, 500);
+  };
+  document.body.append(button);
+});
 const media = async () => {
   const person = {{.Person}}, credentials = stored('jellyfin_credentials'), servers = credentials.Servers || [];
   if (person && localStorage.getItem('stackkit_media_person') !== person) {
@@ -112,7 +150,9 @@ const media = async () => {
   const kept = servers.find(server => server.AccessToken);
   if (kept && (await fetch('/Users/Me', { headers: { Authorization: 'MediaBrowser Token="' + kept.AccessToken + '"' } })).ok) return;
   const providers = await (await fetch('/sso/OID/GetNames')).json();
-  if (providers.includes('pocketid')) return '/sso/OID/start/pocketid';
+  if (!providers.includes('pocketid')) return;
+  if (window.top === window.self) return '/sso/OID/start/pocketid';
+  await signedInBeside();
 };
 media().catch(() => {}).then(next => location.replace(next || {{.Home}}));
 </script>

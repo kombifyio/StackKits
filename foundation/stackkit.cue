@@ -188,7 +188,8 @@ package foundation
 	// only for an application that works framed: no frame-busting, and a
 	// sign-in that completes inside a cross-site frame. Its route then
 	// answers `Content-Security-Policy: frame-ancestors 'self'
-	// https://kombify.io https://*.kombify.io` without `X-Frame-Options`.
+	// https://kombify.io` without `X-Frame-Options`. Behind the Homelab sign-in
+	// the frame asks once for a sign-in confirmed in its own window.
 	embed?: "allowed" | "blocked"
 }
 

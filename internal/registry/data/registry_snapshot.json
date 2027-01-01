@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2027-01-01T16:06:43Z",
+  "generated_at": "2027-01-01T16:46:33Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -1348,7 +1348,8 @@
             "url": "https://opencollective.com/jellyfin"
           }
         ]
-      }
+      },
+      "embed": "allowed"
     },
     {
       "tool_name": "kombify-point",
@@ -1591,7 +1592,8 @@
             "url": "https://github.com/sponsors/louislam"
           }
         ]
-      }
+      },
+      "embed": "allowed"
     },
     {
       "tool_name": "vaultwarden",

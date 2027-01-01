@@ -86,6 +86,14 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
+	if decision.Page != nil {
+		for _, cookie := range decision.Cookies {
+			http.SetCookie(w, cookie)
+		}
+		if writePersonPage(w, decision.Status, *decision.Page) {
+			return
+		}
+	}
 	reason := reportedDenialReason(decision)
 	g.logDenial(listener, singleHeader(r.Header, "X-Forwarded-Host"), decision.Status, reason)
 	// A person sees a page with the next step; a program keeps the JSON.
