@@ -29,7 +29,7 @@ services:
         ports:
             - 127.0.0.1::8123
         labels:
-            io.stackkit.config-digest: sha256:a7a17d0538771d85deccb17453b6cc81c70a90a5d7c5c2fc3ec844e63705f828
+            io.stackkit.config-digest: sha256:241c254f3f13f21805921d5ab89a4d4431b98ab16c9a981be178d8be3e034a39
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"

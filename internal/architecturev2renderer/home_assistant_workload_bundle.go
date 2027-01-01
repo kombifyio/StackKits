@@ -158,7 +158,7 @@ func validateHomeAssistantConfigFiles(files []selectedPaaSConfigFile, notify, ma
 		return fail(ErrInvalidPlan, path, "Home Assistant requires the closed /config/configuration.yaml and /config/stackkits-init.sh baseline")
 	}
 	body := files[0].Body
-	if !strings.Contains(body, "name: Homelab") || !strings.Contains(body, "use_x_forwarded_for: true") || !strings.Contains(body, "trusted_proxies:") {
+	if !strings.Contains(body, "name: !env_var "+engine.HomeAssistantHomeNameEnvironment+" Homelab") || !strings.Contains(body, "use_x_forwarded_for: true") || !strings.Contains(body, "trusted_proxies:") {
 		return fail(ErrInvalidPlan, path, "Home Assistant baseline must name Homelab and trust reverse-proxy headers")
 	}
 	if !strings.Contains(body, "\nkombify:\n") || !strings.Contains(body, "\nstackkits:\n") {

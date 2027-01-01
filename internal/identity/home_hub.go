@@ -155,6 +155,7 @@ type HomeHubOptions struct {
 // exchange, and every device-facing identity route on mux.
 func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptions) {
 	assets, _ := fs.Sub(homeHubAssets, "hub")
+	look := new(homeHubLook)
 	registerHomeHubServices(mux, root, options)
 	registerHomeJoinedStateRoute(mux, root)
 	mux.HandleFunc("GET "+homeHubConfigPath, func(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,7 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 			http.NotFound(w, r)
 			return
 		}
-		writeHomeHubAsset(w, root, name, raw)
+		writeHomeHubAsset(w, root, name, look.asset(root, name, raw))
 	})
 	RegisterHomeIdentityRoutes(mux, root)
 	mux.Handle("POST "+HomeEnrollmentPath, HomeEnrollmentHandler(root))

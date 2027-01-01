@@ -5912,7 +5912,12 @@ _cloudCoreRuntimeListeners: [
 	{id: "stackkit-server-direct", componentRef: "stackkit-server", transport: "tcp", bindAddress: "127.0.0.1", port: 8082, targetPort: 8082, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
 ]
 
-_cloudCoreVerificationRuntimeListeners: list.Concat([_cloudCoreRuntimeListeners, [
+// The standalone core's router serves its API inside its own container only, so
+// the node publishes no router-admin port. The joined core still does.
+_cloudCoreVerificationRuntimeListeners: list.Concat([[
+	for listener in _cloudCoreRuntimeListeners
+	if listener.id != "router-admin" {listener},
+], [
 	{id: "hub-health", componentRef: "hub", transport: "tcp", bindAddress: "127.0.0.1", port: 8081, targetPort: 80, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
 ]])
 
@@ -8157,7 +8162,7 @@ _architectureV2Modules: list.Concat([[
 					}
 					// The upstream busybox crontab runs cron.php as www-data every five minutes.
 					// app-address.php: Nextcloud's apps keep their personal server address.
-					entrypoint: ["/bin/sh", "-ec", "echo '<?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)&&!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d->server))return $o; header_remove(\"Content-Length\"); $d->server.=$a; return json_encode($d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"]
+					entrypoint: ["/bin/sh", "-ec", "echo '<?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)&&!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d->server))return $o; header_remove(\"Content-Length\"); $d->server.=$a; return json_encode($d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; if test -s /etc/stackkit/identity/nextcloud.sh; then install -m 0755 /etc/stackkit/identity/nextcloud.sh /docker-entrypoint-hooks.d/before-starting/stackkit-look.sh; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"]
 					dependsOn: ["nextcloud-postgres", "nextcloud-valkey"]
 					networkRefs: ["nextcloud-internal"]
 					environment: {
@@ -10361,7 +10366,7 @@ _architectureV2Modules: list.Concat([[
 					"command": [
 						"/bin/sh",
 						"-ec",
-						"gitea -c \"$GITEA_APP_INI\" migrate && users=$(gitea -c \"$GITEA_APP_INI\" admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec gitea -c \"$GITEA_APP_INI\" web",
+						"(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" && cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' >&2; gitea -c \"$GITEA_APP_INI\" migrate && users=$(gitea -c \"$GITEA_APP_INI\" admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec gitea -c \"$GITEA_APP_INI\" web",
 					]
 					"environment": {
 						"GITEA__database__DB_TYPE":             "sqlite3"
@@ -10519,7 +10524,7 @@ _architectureV2Modules: list.Concat([[
 					"command": [
 						"/bin/sh",
 						"-ec",
-						"forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web",
+						"(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" && cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' >&2; forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web",
 					]
 					"environment": {
 						"FORGEJO__database__DB_TYPE":             "sqlite3"

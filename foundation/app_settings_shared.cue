@@ -40,10 +40,13 @@ _ownerSetting: {
 	instanceName: {
 		id:        "instance-name", type: "string"
 		maxLength: 60
+		household: "home-name"
 		label:     "Name of the app"
 		help:      "The name people see at the top of the page and in the browser tab."
 		...
 	}
+	// The look of the household; never an input of the owner.
+	stackIdentity: {id: "stack-identity", type: "identity"}
 	maxUploadSize: {
 		id:    "max-upload-size", type: "integer"
 		unit:  "MB"

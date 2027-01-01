@@ -5,12 +5,66 @@
       "kombify_unreachable": "kombify cannot be reached right now. Try again in a moment.",
       "reauth_successful": "kombify is connected again. If the connection had been disconnected before, assign your agents again in Companion Studio.",
       "version_unknown": "kombify has not been reviewed for Home Assistant {version} yet. Update kombify, or wait for its next version.",
-      "wrong_account": "This is a different kombify account. Sign in with the account this home is connected to."
+      "wrong_account": "This is a different kombify account. Sign in with the account this home is connected to.",
+      "home_identity_unavailable": "Home Assistant has no valid installation ID, so nothing can be allowed for it. Check Home Assistant's storage.",
+      "local_read_confirmed": "Allowed again. Paste the code into your Homelab if you have not done so yet."
     },
     "progress": {
       "approve": "Open [this link]({link}) or scan the QR code, and check that it shows this code:\n\n**{code}**\n\n{qr_code}\n\nThis page continues by itself."
     },
     "step": {
+      "user": {
+        "title": "What would you like to set up?",
+        "menu_options": {
+          "account": "Connect kombify",
+          "local_read": "Let a Homelab check one automation"
+        },
+        "menu_option_descriptions": {
+          "account": "The Companion becomes the assistant for your home. Needs a kombify account.",
+          "local_read": "Stays in your home and needs no account. The Homelab only learns yes or no."
+        }
+      },
+      "local_read": {
+        "title": "Which automation may be checked?",
+        "description": "After an outage your Homelab can ask whether this automation works again. It cannot switch anything and sees no other device.",
+        "data": {
+          "offer": "Code from your Homelab",
+          "trigger": "What starts it",
+          "automation": "Automation",
+          "device": "Device it changes"
+        },
+        "submit": "Continue"
+      },
+      "local_read_target": {
+        "title": "What should {device} show afterwards?",
+        "description": "This value stays fixed. Your Homelab cannot ask for another one.",
+        "data": {
+          "state": "State",
+          "amount": "Exact value, only if it matters"
+        },
+        "data_description": {
+          "amount": "Brightness from 1 to 255, percent for fans and covers, the target temperature for heating and cooling."
+        },
+        "submit": "Continue"
+      },
+      "local_read_confirm": {
+        "title": "Allow this Homelab to check?",
+        "description": "It may ask one question: did **{automation}**, started by **{trigger}**, bring **{device}** to **{target}** again?\n\nThe answer is yes or no. It can also tell when that happened. Remove this entry to end it at once.",
+        "submit": "Allow"
+      },
+      "local_read_again": {
+        "title": "Allow the check again?",
+        "description": "After a restored backup or a copy, nothing is allowed until you confirm it here. The question stays the same: did **{automation}**, started by **{trigger}**, bring **{device}** to **{target}** again?\n\nCreate a new code in your Homelab. If this is a copy, remove this entry instead.",
+        "data": {
+          "offer": "Code from your Homelab"
+        },
+        "submit": "Allow"
+      },
+      "local_read_code": {
+        "title": "Paste this code into your Homelab",
+        "description": "Copy it first, then continue. It is shown only here and holds no password.\n\n```\n{code}\n```",
+        "submit": "Continue"
+      },
       "confirm": {
         "title": "Connect kombify",
         "description": "The kombify Companion becomes the assistant for your home. You only confirm a code.",
@@ -29,6 +83,11 @@
       "old_sign_in": {
         "title": "The old sign-in has not ended yet",
         "description": "This home was disconnected, and kombify could not end its old sign-in just now. Try again. You do not need to confirm another code.",
+        "submit": "Try again"
+      },
+      "old_device_sign_in": {
+        "title": "The old sign-in has not ended yet",
+        "description": "This home was disconnected, and kombify could not confirm that its old sign-in ended. Try again without confirming another code, or remove this Home Assistant in kombify under Settings > Devices > Signed-in devices.",
         "submit": "Try again"
       },
       "reauth_confirm": {
@@ -51,6 +110,13 @@
           "selectable": "Only where I choose it"
         }
       }
+    },
+    "error": {
+      "offer_invalid": "This code is not valid or has expired. Create a new one in your Homelab.",
+      "offer_used": "This code was used before. Create a new one in your Homelab.",
+      "local_read_parts": "Choose an existing automation, what starts it and another device that it changes.",
+      "local_read_target": "The device cannot stay at this value. Choose another state, or leave the exact value empty.",
+      "local_read_storage": "This could not be saved. Home Assistant may be making a backup, or its storage is full. Try again in a moment."
     }
   },
   "entity": {
@@ -72,6 +138,9 @@
     "kombify_unreachable": {
       "message": "kombify cannot be reached right now. Try again in a moment."
     },
+    "removal_unconfirmed": {
+      "message": "kombify could not confirm that this Home Assistant was signed out. Try again, or remove this Home Assistant in kombify under Settings > Devices > Signed-in devices."
+    },
     "sign_in_needed": {
       "message": "Sign in to kombify again."
     },
@@ -80,6 +149,15 @@
     },
     "voice_unavailable": {
       "message": "The voice is not available right now."
+    },
+    "local_read_confirm": {
+      "message": "Confirm again what your Homelab may check."
+    },
+    "local_read_storage": {
+      "message": "Home Assistant's storage cannot be read right now."
+    },
+    "local_read_version": {
+      "message": "kombify has not been reviewed for this Home Assistant version yet, so your Homelab gets no answer. Update kombify, or wait for its next version."
     }
   },
   "issues": {
@@ -93,11 +171,11 @@
     },
     "home_taken": {
       "title": "kombify already has a connection for this Home Assistant",
-      "description": "A Home Assistant with the same installation ID is already connected to your account. This can be the original if you are using a copy or a restored backup here. kombify does not hand over its connection. If this is a copy, remove kombify here; the other connection stays. If this is the Home Assistant you want to use, disconnect the old connection in Companion Studio under Home Assistant. Then sign in again here and assign your agents again."
+      "description": "A Home Assistant with the same installation ID is already connected to your account. This can be the original if you are using a copy or a restored backup here. kombify does not hand over its connection. If this is a copy, remove kombify here; the other connection stays. If this is the Home Assistant you want to use, disconnect the old connection in Companion Studio under Settings > Integrations > Home Assistant. Then sign in again here and assign your agents again."
     },
     "home_unproven": {
       "title": "Link kombify to this Home Assistant again",
-      "description": "This Home Assistant cannot prove that its earlier kombify connection belongs to it, so kombify does not use it here. That connection and your agents' assignments stay stored in kombify. If this is a copy, remove kombify here; the connection stays. If this is the Home Assistant you want to use, disconnect the old connection in Companion Studio under Home Assistant. Then sign in again here and assign your agents again."
+      "description": "This Home Assistant cannot prove that its earlier kombify connection belongs to it, so kombify does not use it here. That connection and your agents' assignments stay stored in kombify. If this is a copy, remove kombify here; the connection stays. If this is the Home Assistant you want to use, disconnect the old connection in Companion Studio under Settings > Integrations > Home Assistant. Then sign in again here and assign your agents again."
     },
     "home_identity_unavailable": {
       "title": "This home could not be identified",

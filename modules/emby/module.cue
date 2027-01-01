@@ -122,6 +122,35 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode:          "on-demand"
 		setupActionRefs: ["emby-owner-bootstrap"]
+		tailoring: {
+			let _client = "MediaBrowser Client=\"StackKit\", Device=\"StackKit\", DeviceId=\"stackkit-native-setup\", Version=\"1\""
+			installation: {path: "/emby/System/Info/Public", field: "Id"}
+			signIn: {
+				path: "/emby/Users/AuthenticateByName"
+				headers: "X-Emby-Authorization": _client
+				body: {Username: "{username}", Pw: "{password}"}
+				tokenField: "AccessToken"
+				sessionHeaders: {"X-Emby-Authorization": _client, "X-Emby-Token": "{token}"}
+				signOutPath: "/emby/Sessions/Logout"
+			}
+			documents: [{
+				// A new server has no name of its own and shows the container ID.
+				path:        "/emby/System/Configuration"
+				writeMethod: "POST"
+				writeBody:   "document"
+				settings: [
+					{id: "server-name", title: "Name the apps show for this server", field: "ServerName", fact: "home-name", defaults: [null, ""]},
+				]
+			}, {
+				path:        "/emby/System/Configuration/branding"
+				writeMethod: "POST"
+				writeBody:   "document"
+				settings: [
+					{id: "look", title: "Colours, logo and background", field: "CustomCss", fact: "identity", defaults: [null, ""], template: foundation.AppIdentityLooks.emby},
+					{id: "sign-in-message", title: "Name on the sign-in page", field: "LoginDisclaimer", fact: "home-name", defaults: [null, ""]},
+				]
+			}]
+		}
 	}
 	capabilities: {
 		required: ["runtime-paas", "service-catalog", "storage-data-policy", "backup-core"]

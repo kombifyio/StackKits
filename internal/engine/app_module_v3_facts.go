@@ -393,7 +393,7 @@ func validateAppModuleV3Metadata(module AppModuleV3, path string) error {
 		}
 		seenSettings[setting.ID] = setting.Type
 		switch setting.Type {
-		case "boolean", "string", "integer", "enum", "time-zone", "path", "ipv4", "url", "object":
+		case "boolean", "string", "integer", "enum", "time-zone", "path", "ipv4", "url", "object", AppModuleSettingTypeIdentity:
 		default:
 			return fail(ErrInvalidModule, settingPath+".type", "unsupported setting type %q", setting.Type)
 		}

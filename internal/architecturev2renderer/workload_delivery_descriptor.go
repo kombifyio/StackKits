@@ -11,6 +11,10 @@ import (
 // ApplicationDeliveryComponentDescriptor is the complete non-secret
 // container contract consumed by the standalone Compose adapter.
 type ApplicationDeliveryComponentDescriptor struct {
+	// SettingFiles are public files the applied settings mount read-only, by
+	// their path in the container.
+	SettingFiles map[string]string
+
 	ID                string
 	Role              string
 	Lifecycle         string

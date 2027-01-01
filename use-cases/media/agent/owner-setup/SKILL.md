@@ -27,9 +27,10 @@ Tier-2 setup is skipped and the service stays private behind the Access Gate
 until you run setup.
 
 At `tailored`, `apply` also sets Jellyfin up for the household: server name,
-language, metadata language and country, and a library for each folder under
-`/media` named for films, series or music. It takes them from the applied Plan
-(`system.locale`, the homelab's name), so ask the owner for none of them. Values
+language, metadata language and country, the logo, colours and background of its
+Stack Identity, and a library for each folder under `/media` named for films,
+series or music. It takes them from the applied Plan (`system.locale`, the
+homelab's name, the brand projection), so ask the owner for none of them. Values
 and libraries a person changed or removed stay that way. Everybody with access
 to Media sees every library, so a folder of the household's own recordings is
 never added; the owner decides that inside Jellyfin.

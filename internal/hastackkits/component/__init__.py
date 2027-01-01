@@ -7,7 +7,7 @@ It sits on an isolated container network behind the router of the home. Two thin
 - A voice device or speaker is given an address of the container network for its audio, which it cannot reach.
 
 It also tells StackKits on the node which installation it is talking to, so that the rooms of one Home Assistant are
-never taken for those of another.
+never taken for those of another. And it shows the theme of the home until somebody here chooses a theme.
 """
 
 import asyncio
@@ -33,6 +33,8 @@ from homeassistant.setup import async_when_setup
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "stackkits"
+# The theme StackKits makes from the Stack Identity (foundation/app_identity_looks.cue).
+_HOME_THEME = "Homelab"
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 
 # The LAN discovery helper on the host; the directory exists only where it runs.
@@ -57,6 +59,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         lan = _Lan()
         hass.async_create_background_task(lan.async_follow(), "stackkits lan address")
         async_when_setup(hass, "esphome", _audio_over_lan(lan))
+    async_when_setup(hass, "frontend", _async_show_home_theme)
     return True
 
 
@@ -153,6 +156,25 @@ async def _async_keep_router_trusted(hass: HomeAssistant, wanted: dict[str, Any]
         await hass.services.async_call("homeassistant", "restart")
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, restart)
+
+
+async def _async_show_home_theme(hass: HomeAssistant, _: str) -> None:
+    """Make the theme of the home the default one while nobody chose a default.
+
+    Home Assistant stores a default theme as soon as an administrator sets one, also when that is its own. Every person
+    can still choose another theme in their profile.
+    """
+    from homeassistant.components.frontend.helpers import (  # noqa: PLC0415 - loaded only with the frontend
+        DATA_DEFAULT_THEME,
+        DATA_THEMES,
+        DATA_THEMES_STORE,
+    )
+
+    if _HOME_THEME not in hass.data.get(DATA_THEMES, {}):
+        return
+    chosen = await hass.data[DATA_THEMES_STORE].async_load()
+    if not isinstance(chosen, dict) or DATA_DEFAULT_THEME not in chosen:
+        hass.data[DATA_DEFAULT_THEME] = _HOME_THEME
 
 
 class _Lan:

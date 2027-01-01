@@ -8716,6 +8716,9 @@ _otlpTransportPostureV1: {
 			// (#AppModuleV3.components[].settingVariants); no render unit names
 			// them. The rest are inputs of the module's render units.
 			moduleRefs?: [...#ContractID] & list.MinItems(1)
+			// household are settings of the module that the tailored level fills
+			// from the Stack Identity while the owner has set nothing.
+			household?: [#ContractID]: "home-name" | "identity"
 			// Optional Configure UI metadata; only declared public scalar inputs.
 			descriptors: [...#PublicConfigurationSettingV1] | *[]
 			// notApplicable says why an application has nothing an owner can set

@@ -22,6 +22,21 @@
   },
   "settings": [
     {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
+    },
+    {
+      "id": "instance-name",
+      "type": "string",
+      "required": false,
+      "default": "Paperless-ngx",
+      "help": "The name people see at the top of the page and in the browser tab.",
+      "household": "home-name",
+      "label": "Name of the app",
+      "maxLength": 60
+    },
+    {
       "id": "ocr-languages",
       "type": "enum",
       "required": false,
@@ -242,6 +257,23 @@
       },
       "nativeSecretReader": "file-suffix",
       "settingVariants": [
+        {
+          "settingRef": "instance-name",
+          "valueEnvironment": "PAPERLESS_APP_TITLE"
+        },
+        {
+          "settingRef": "stack-identity",
+          "environment": {
+            "PAPERLESS_APP_LOGO": "/logo/stackkit.svg"
+          },
+          "template": {
+            "format": "plain",
+            "parts": [
+              "{logo-svg}"
+            ]
+          },
+          "file": "/usr/src/paperless/media/logo/stackkit.svg"
+        },
         {
           "settingRef": "ocr-languages",
           "valueEnvironment": "PAPERLESS_OCR_LANGUAGE"

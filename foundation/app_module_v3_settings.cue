@@ -19,7 +19,9 @@ import "list"
 #AppModuleV3Setting: {
 	id: #AppModuleV3Slug
 	// time-zone is an IANA name such as Europe/Berlin.
-	type:     "boolean" | "string" | "integer" | "enum" | "time-zone" | "path" | "ipv4" | "url" | "object"
+	// identity is the Stack Identity itself: no owner sets it, the compiler does
+	// at the tailored level, and the variants make the look of the app from it.
+	type:     "boolean" | "string" | "integer" | "enum" | "time-zone" | "path" | "ipv4" | "url" | "object" | "identity"
 	required: bool | *false
 	// default is what the app runs with while the owner has set nothing. The
 	// engine refuses a default that differs from the component's own variable.
@@ -53,6 +55,11 @@ import "list"
 	// components' settingVariants.
 	planInput?: true
 
+	// household names the fact the tailored level fills an unset setting from:
+	// the name of a homelab with a Stack Identity.
+	household?: "home-name"
+
+	if household != _|_ {type: "string"}
 	if type == "enum" {enumValues: [_, ...]}
 	if widens != _|_ {
 		type:    "boolean"
@@ -89,6 +96,15 @@ import "list"
 	secretEnvironment?: [#AppModuleV3EnvName]: #AppModuleV3Slug
 	// egress joins the outbound-only workload bridge.
 	egress?: bool
+	// template makes the text of the variant from an identity setting; one the
+	// identity cannot fill leaves the variant out.
+	template?: #AppModuleV3IdentityTemplate
+	// file mounts that text read-only at this path, readable for the app.
+	file?: =~"^/[^\\x00]*$" & !~"[:$\\r\\n]|//|(^|/)\\.{1,2}(/|$)"
+	if file != _|_ {template: _}
+	// signInConfiguration sets one text field of the JSON file the component's
+	// pocketIDClient trait writes, for an app that reads all settings from it.
+	signInConfiguration?: path: [string & !="", ...string & !=""]
 }
 
 // #AppModuleV3SettingSet projects the module fields into the authoring catalog.
@@ -98,11 +114,15 @@ import "list"
 	// notApplicable says why an application whose fields all belong to the
 	// compiler has nothing its owner can set.
 	notApplicable?: reason: !=""
-	let moduleOwned = [for s in fields if s.planInput == _|_ {s.id}]
+	let moduleOwned = [for s in fields if s.planInput == _|_ && s.type != "identity" {s.id}]
+	let fromHousehold = [for s in fields if s.household != _|_ || s.type == "identity" {s}]
 	inputs: {
-		allowedRefs: [for s in fields {s.id}]
+		allowedRefs: [for s in fields if s.type != "identity" {s.id}]
 		requiredRefs: [for s in fields if s.required {s.id}]
 		if len(moduleOwned) > 0 {moduleRefs: moduleOwned}
+		if len(fromHousehold) > 0 {
+			household: {for s in fromHousehold {(s.id): [if s.household != _|_ {s.household}, "identity"][0]}}
+		}
 		if notApplicable != _|_ {"notApplicable": notApplicable}
 		descriptors: [for s in fields if s.label != _|_ {
 			key:   s.id
@@ -118,4 +138,14 @@ import "list"
 			}
 		}]
 	}
+}
+
+// #AppModuleV3IdentityTemplate is a value made from the Stack Identity. A part
+// names at least one placeholder of internal/resolvedplan/brand_look.go, such
+// as {accent}, {accent-ink}, {logo}, {background-dark} or {home-name}; a part
+// this identity cannot fill, such as a logo it does not have, is left out. The
+// format decides how {home-name} is escaped, and css does not admit it.
+#AppModuleV3IdentityTemplate: {
+	format: "css" | "html" | "json" | "plain"
+	parts: [...(string & =~"\\{[a-z-]+\\}")] & list.MinItems(1)
 }

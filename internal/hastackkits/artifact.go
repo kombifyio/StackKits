@@ -1,7 +1,8 @@
 // Package hastackkits carries the small integration StackKits adds to the Home
 // Assistant it manages: it keeps the home's router trusted, gives voice devices
-// a reachable address for their audio, identifies the installation and verifies
-// its local native backup before the home graph changes.
+// a reachable address for their audio, shows the home's theme until somebody
+// chooses one, identifies the installation and verifies its local native backup
+// before the home graph changes.
 package hastackkits
 
 import (

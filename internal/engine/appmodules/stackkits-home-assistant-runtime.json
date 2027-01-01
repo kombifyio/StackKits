@@ -64,6 +64,21 @@
       "type": "boolean",
       "required": false,
       "planInput": true
+    },
+    {
+      "id": "home-name",
+      "type": "string",
+      "required": false,
+      "default": "Homelab",
+      "help": "Home Assistant shows it as the name of your home.",
+      "household": "home-name",
+      "label": "Name of your home",
+      "maxLength": 60
+    },
+    {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
     }
   ],
   "workloadRef": "smart-home",
@@ -131,6 +146,22 @@
       "entrypoint": [
         "/bin/sh",
         "/config/stackkits-init.sh"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "home-name",
+          "valueEnvironment": "STACKKIT_HOME_NAME"
+        },
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "plain",
+            "parts": [
+              "# The look of this homelab. StackKits writes it from the Stack Identity.\nHomelab:\n  primary-color: \"{accent-strong}\"\n  accent-color: \"{accent}\"\n  text-primary-color: \"#ffffff\"\n  app-header-background-color: \"{accent-strong}\"\n  app-header-text-color: \"#ffffff\"\n  sidebar-selected-icon-color: \"{accent-strong}\"\n  sidebar-selected-text-color: \"{accent-strong}\"\n  modes:\n    light:\n      primary-background-color: \"{ground-light}\"\n      lovelace-background: \"center / cover no-repeat fixed url('{background-light}')\"\n    dark:\n      primary-color: \"{accent-soft}\"\n      text-primary-color: \"{ground-dark}\"\n      app-header-background-color: \"{surface-dark}\"\n      sidebar-selected-icon-color: \"{accent-soft}\"\n      sidebar-selected-text-color: \"{accent-soft}\"\n      primary-background-color: \"{ground-dark}\"\n      card-background-color: \"{surface-dark}\"\n      sidebar-background-color: \"{ground-dark}\"\n      lovelace-background: \"center / cover no-repeat fixed url('{background-dark}')\"\n"
+            ]
+          },
+          "file": "/config/themes/stackkit.yaml"
+        }
       ],
       "dependsOn": [],
       "environment": {},

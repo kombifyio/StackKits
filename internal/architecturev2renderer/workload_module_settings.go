@@ -72,15 +72,20 @@ func applyWorkloadModuleSettings(descriptor *ApplicationDeliveryBundleDescriptor
 			if component.ID != catalog.ID || len(catalog.SettingVariants) == 0 {
 				continue
 			}
+			// The sign-in rights were compared with the declaration before.
 			changed, err := engine.AppModuleWithSettings(engine.AppModuleV3Component{
 				Command: component.Command, Environment: component.Environment, SecretEnvironment: component.SecretEnvironment,
-				Egress: component.Egress, SettingVariants: module.OwnSettingVariants(catalog),
+				Egress: component.Egress, SettingVariants: module.OwnSettingVariants(catalog), Traits: catalog.Traits,
 			}, settings)
 			if err != nil {
 				return wrap(ErrInvalidPlan, path, "application settings of "+component.ID, err)
 			}
 			component.Command, component.Environment, component.SecretEnvironment, component.Egress =
 				changed.Command, changed.Environment, changed.SecretEnvironment, changed.Egress
+			component.SettingFiles = changed.SettingFiles
+			if client := changed.Traits.PocketIDClient; client != nil && client.Configuration != nil && component.PocketIDClient != nil && component.PocketIDClient.Configuration != nil {
+				component.PocketIDClient.Configuration.Body = client.Configuration.Body
+			}
 		}
 	}
 	descriptor.Settings = settings

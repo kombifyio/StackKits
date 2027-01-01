@@ -3,15 +3,66 @@ package engine
 import (
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // AppModuleV3Tailoring says what the tailored level sets in an application and
 // through which part of its API (foundation/app_module_v3.cue).
 type AppModuleV3Tailoring struct {
-	Installation AppModuleV3APIField            `json:"installation"`
-	SignIn       AppModuleV3TailoringSignIn     `json:"signIn"`
-	Documents    []AppModuleV3TailoringDocument `json:"documents,omitempty"`
-	Folders      []AppModuleV3TailoringFolders  `json:"folders,omitempty"`
+	Installation AppModuleV3TailoringInstallation `json:"installation"`
+	Answer       *AppModuleV3TailoringAnswer      `json:"answer,omitempty"`
+	SignIn       AppModuleV3TailoringSignIn       `json:"signIn"`
+	Documents    []AppModuleV3TailoringDocument   `json:"documents,omitempty"`
+	Folders      []AppModuleV3TailoringFolders    `json:"folders,omitempty"`
+	Pictures     []AppModuleV3TailoringPicture    `json:"pictures,omitempty"`
+	// Starter names the adapter for the content of an empty library.
+	Starter string `json:"starter,omitempty"`
+}
+
+// The adapters for starter content (internal/appsetup/tailoring_starter.go).
+const (
+	StarterImmichPhotos   = "immich-photos"
+	StarterCloudreveFiles = "cloudreve-files"
+	// StarterSettingID is its name in a receipt and a record.
+	StarterSettingID = "starter-content"
+)
+
+// AppModuleV3TailoringInstallation is what stays the same for one installation.
+type AppModuleV3TailoringInstallation struct {
+	AppModuleV3APIField
+	SignedIn bool `json:"signedIn,omitempty"`
+}
+
+// AppModuleV3TailoringAnswer is the wrapping of an application that reports
+// success in the body: code 0, and the answer itself in a field.
+type AppModuleV3TailoringAnswer struct {
+	CodeField string `json:"codeField"`
+	DataField string `json:"dataField"`
+}
+
+// AppModuleV3IdentityTemplate makes a value from the Stack Identity
+// (resolvedplan.BrandProjection.FillTemplate).
+type AppModuleV3IdentityTemplate struct {
+	Format string   `json:"format"`
+	Parts  []string `json:"parts"`
+}
+
+// AppModuleV3TailoringPicture is one picture the application keeps as a file.
+type AppModuleV3TailoringPicture struct {
+	ID       string                            `json:"id"`
+	Title    string                            `json:"title"`
+	Picture  string                            `json:"picture"`
+	Path     string                            `json:"path"`
+	Encoding string                            `json:"encoding"`
+	Enabled  AppModuleV3TailoringPictureSwitch `json:"enabled"`
+}
+
+// AppModuleV3TailoringPictureSwitch is the setting that shows the picture.
+type AppModuleV3TailoringPictureSwitch struct {
+	Path        string `json:"path"`
+	WriteMethod string `json:"writeMethod"`
+	Field       string `json:"field"`
 }
 
 // AppModuleV3APIField is one field of the JSON an API path answers.
@@ -28,6 +79,12 @@ type AppModuleV3TailoringSignIn struct {
 	TokenField     string            `json:"tokenField"`
 	SessionHeaders map[string]string `json:"sessionHeaders"`
 	SignOutPath    string            `json:"signOutPath,omitempty"`
+	// SignOutMethod is POST unless the application wants DELETE. Body and
+	// headers may name {refreshToken}, read from RefreshTokenField.
+	SignOutMethod     string            `json:"signOutMethod,omitempty"`
+	RefreshTokenField string            `json:"refreshTokenField,omitempty"`
+	SignOutBody       map[string]string `json:"signOutBody,omitempty"`
+	SignOutHeaders    map[string]string `json:"signOutHeaders,omitempty"`
 }
 
 // AppModuleV3TailoringDocument is one JSON settings document.
@@ -35,17 +92,20 @@ type AppModuleV3TailoringDocument struct {
 	Path        string                        `json:"path"`
 	WriteMethod string                        `json:"writeMethod"`
 	WriteBody   string                        `json:"writeBody"`
+	ReadBody    map[string]any                `json:"readBody,omitempty"`
+	WriteField  string                        `json:"writeField,omitempty"`
 	Settings    []AppModuleV3TailoringSetting `json:"settings"`
 }
 
 // AppModuleV3TailoringSetting binds one field to a household fact.
 type AppModuleV3TailoringSetting struct {
-	ID       string               `json:"id"`
-	Title    string               `json:"title"`
-	Field    string               `json:"field"`
-	Fact     string               `json:"fact"`
-	Defaults []*string            `json:"defaults"`
-	Allowed  *AppModuleV3APIField `json:"allowed,omitempty"`
+	ID       string                       `json:"id"`
+	Title    string                       `json:"title"`
+	Field    string                       `json:"field"`
+	Fact     string                       `json:"fact"`
+	Defaults []*string                    `json:"defaults"`
+	Allowed  *AppModuleV3APIField         `json:"allowed,omitempty"`
+	Template *AppModuleV3IdentityTemplate `json:"template,omitempty"`
 }
 
 // AppModuleV3TailoringFolders turns existing folders into entries.
@@ -96,6 +156,14 @@ const (
 	HouseholdFactLocale   = "locale"
 	HouseholdFactCountry  = "country"
 	HouseholdFactTimeZone = "time-zone"
+	HouseholdFactIdentity = "identity"
+)
+
+// Pictures of the Stack Identity an application may keep as a file.
+const (
+	IdentityPictureLogo            = "logo"
+	IdentityPictureBackgroundDark  = "background-dark"
+	IdentityPictureBackgroundLight = "background-light"
 )
 
 // validateAppModuleV3Tailoring checks what the CUE schema cannot: the
@@ -111,7 +179,7 @@ func validateAppModuleV3Tailoring(lifecycle AppModuleV3Lifecycle, path string) e
 	if len(lifecycle.SetupActionRefs) != 1 {
 		return fail(ErrInvalidModule, path, "tailoring signs in with the owner account of exactly one setup action")
 	}
-	if len(tailoring.Documents) == 0 && len(tailoring.Folders) == 0 {
+	if len(tailoring.Documents) == 0 && len(tailoring.Folders) == 0 && len(tailoring.Pictures) == 0 && tailoring.Starter == "" {
 		return fail(ErrInvalidModule, path, "tailoring declares nothing to set")
 	}
 	paths := []string{tailoring.Installation.Path, tailoring.SignIn.Path}
@@ -135,11 +203,19 @@ func validateAppModuleV3Tailoring(lifecycle AppModuleV3Lifecycle, path string) e
 			if err := once(setting.ID); err != nil {
 				return err
 			}
-			if !slices.Contains([]string{HouseholdFactHomeName, HouseholdFactLanguage, HouseholdFactLocale, HouseholdFactCountry, HouseholdFactTimeZone}, setting.Fact) || len(setting.Defaults) == 0 {
+			if !slices.Contains([]string{HouseholdFactHomeName, HouseholdFactLanguage, HouseholdFactLocale, HouseholdFactCountry, HouseholdFactTimeZone, HouseholdFactIdentity}, setting.Fact) || len(setting.Defaults) == 0 {
 				return fail(ErrInvalidModule, path, "setting %q needs a known household fact and the application's default", setting.ID)
 			}
 			if setting.Allowed != nil {
 				paths = append(paths, setting.Allowed.Path)
+			}
+			if (setting.Template != nil) != (setting.Fact == HouseholdFactIdentity) {
+				return fail(ErrInvalidModule, path, "setting %q: the identity and a template belong together", setting.ID)
+			}
+			if setting.Template != nil {
+				if err := resolvedplan.CheckBrandTemplate(setting.Template.Format, setting.Template.Parts); err != nil {
+					return fail(ErrInvalidModule, path, "setting %q: %v", setting.ID, err)
+				}
 			}
 		}
 	}
@@ -152,6 +228,24 @@ func validateAppModuleV3Tailoring(lifecycle AppModuleV3Lifecycle, path string) e
 			if err := once(folders.ID + "/" + kind.ID); err != nil {
 				return err
 			}
+		}
+	}
+	for _, picture := range tailoring.Pictures {
+		paths = append(paths, picture.Path, picture.Enabled.Path)
+		if err := once(picture.ID); err != nil {
+			return err
+		}
+		if !slices.Contains([]string{IdentityPictureLogo, IdentityPictureBackgroundDark, IdentityPictureBackgroundLight}, picture.Picture) ||
+			picture.Encoding != "raw" && picture.Encoding != "base64" || picture.Enabled.Field == "" {
+			return fail(ErrInvalidModule, path, "picture %q is not fully declared", picture.ID)
+		}
+	}
+	if tailoring.Starter != "" {
+		if !slices.Contains([]string{StarterImmichPhotos, StarterCloudreveFiles}, tailoring.Starter) {
+			return fail(ErrInvalidModule, path, "starter content %q has no adapter", tailoring.Starter)
+		}
+		if err := once(StarterSettingID); err != nil {
+			return err
 		}
 	}
 	for _, apiPath := range paths {

@@ -34,6 +34,7 @@ NextcloudAppSettings: #AppModuleV3SettingSet & {
 		_ownerSetting.sessionDays & {default: 15, min: 1, max: 365},
 		_ownerSetting.scriptMemory & {default: 512, min: 256, max: 4096},
 		_ownerSetting.logLevel & {enumValues: ["error", "warning", "info", "debug"], default: "warning"},
+		_ownerSetting.stackIdentity,
 	]
 }
 
@@ -63,6 +64,8 @@ OpenCloudAppSettings: #AppModuleV3SettingSet & {
 // The image ships the text recognition data of these five languages.
 PaperlessAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
+		_ownerSetting.instanceName & {default: "Paperless-ngx"},
 		_ownerSetting.ocrLanguages & {enumValues: ["eng", "deu", "fra", "spa", "ita", "deu+eng", "fra+eng", "spa+eng", "ita+eng"], default: "eng"},
 		{id: "ocr-mode", type: "enum", enumValues: ["auto", "redo", "force", "off"], default: "auto"
 			enumLabels: {"auto": "When a page has no text", "redo": "Always, and replace earlier recognition", "force": "Always, and turn every page into a picture", "off": "Never"}

@@ -87,6 +87,9 @@ func standaloneComposeReadableConfigFiles(bundle architecturev2renderer.Applicat
 		}
 	}
 	for _, component := range bundle.Components {
+		for target := range component.SettingFiles {
+			readable[architecturev2renderer.StandaloneComposeConfigRelPath(target)] = true
+		}
 		if access := component.HomeIdentityAccess; access != nil {
 			readable[architecturev2renderer.StandaloneComposeConfigRelPath(access.CABundleTarget)] = true
 		}

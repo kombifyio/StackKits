@@ -50,6 +50,9 @@ const (
 	PersonalizeHomepageTailoring   = "personalize/homepage-tailoring"
 	PersonalizeUptimeKumaTailoring = "personalize/uptime-kuma-tailoring"
 	PersonalizeHomarrTailoring     = "personalize/homarr-tailoring"
+	// PersonalizePocketIDBranding gives the sign-in page the household's look;
+	// internal/identity owns it.
+	PersonalizePocketIDBranding = "personalize/pocketid-branding"
 	// PersonalizeApplicationSettings executes the tailoring an application
 	// module declares; internal/appsetup owns it.
 	PersonalizeApplicationSettings = "personalize/application-settings"

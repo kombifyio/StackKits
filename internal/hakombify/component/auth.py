@@ -61,6 +61,9 @@ class SignIn:
 
     subject: str
     refresh_token: str
+    access_token: str = ""
+    expires_in: int = 0
+    client_id: str = AUTH_CLIENT_ID
 
 
 async def _post(session: aiohttp.ClientSession, path: str, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
@@ -72,10 +75,12 @@ async def _post(session: aiohttp.ClientSession, path: str, form: dict[str, str])
         raise KombifyUnavailable("sign_in_unreachable") from err
 
 
-async def async_request_code(session: aiohttp.ClientSession) -> DeviceCode:
+async def async_request_code(
+    session: aiohttp.ClientSession, *, client_id: str = AUTH_CLIENT_ID, scope: str = AUTH_SCOPE
+) -> DeviceCode:
     """Ask for a link and code the person can approve on any device."""
     status, body = await _post(
-        session, "/oauth/device/code", {"client_id": AUTH_CLIENT_ID, "scope": AUTH_SCOPE, "audience": API_ORIGIN}
+        session, "/oauth/device/code", {"client_id": client_id, "scope": scope, "audience": API_ORIGIN}
     )
     try:
         code = DeviceCode(
@@ -94,7 +99,13 @@ async def async_request_code(session: aiohttp.ClientSession) -> DeviceCode:
     return code
 
 
-async def async_wait_for_approval(session: aiohttp.ClientSession, code: DeviceCode) -> SignIn:
+async def async_wait_for_approval(
+    session: aiohttp.ClientSession,
+    code: DeviceCode,
+    *,
+    client_id: str = AUTH_CLIENT_ID,
+    require_refresh_token: bool = True,
+) -> SignIn:
     """Wait until the person approved the code. Raises `KombifySignInNeeded` when it was declined or ran out."""
     interval = code.interval
     while time.monotonic() < code.expires_at:
@@ -106,13 +117,39 @@ async def async_wait_for_approval(session: aiohttp.ClientSession, code: DeviceCo
                 {
                     "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     "device_code": code.device_code,
-                    "client_id": AUTH_CLIENT_ID,
+                    "client_id": client_id,
                 },
             )
         except KombifyUnavailable:
             continue
-        if status == 200 and isinstance(body.get("refresh_token"), str):
-            return SignIn(subject=_subject(body.get("id_token")), refresh_token=body["refresh_token"])
+        if status == 200:
+            raw_refresh = body.get("refresh_token")
+            raw_access = body.get("access_token")
+            raw_expires = body.get("expires_in", 0)
+            expires_in = (
+                raw_expires
+                if isinstance(raw_expires, int) and not isinstance(raw_expires, bool) and raw_expires > 0
+                else 0
+            )
+            if require_refresh_token:
+                if not isinstance(raw_refresh, str) or not raw_refresh:
+                    raise KombifyUnavailable("sign_in_answer_invalid", status)
+                return SignIn(
+                    subject=_subject(body.get("id_token")),
+                    refresh_token=raw_refresh,
+                    access_token=raw_access if isinstance(raw_access, str) else "",
+                    expires_in=expires_in,
+                    client_id=client_id,
+                )
+            if not isinstance(raw_access, str) or not raw_access:
+                raise KombifyUnavailable("sign_in_answer_invalid", status)
+            return SignIn(
+                subject=_subject(body.get("id_token")),
+                refresh_token="",
+                access_token=raw_access,
+                expires_in=expires_in,
+                client_id=client_id,
+            )
         error = body.get("error")
         if error == "slow_down":
             interval += 5
@@ -136,13 +173,27 @@ def _subject(id_token: Any) -> str:
 class KombifyAuth:
     """Access tokens for one signed-in person."""
 
-    def __init__(self, session: aiohttp.ClientSession, refresh_token: str, store: Callable[[str, str], None]) -> None:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        refresh_token: str,
+        store: Callable[[str, str], None],
+        *,
+        client_id: str = AUTH_CLIENT_ID,
+        access_token: str = "",
+        expires_in: int = 0,
+    ) -> None:
         """`store` gets a refresh token that was replaced and the one that replaces it."""
         self._session = session
         self._refresh_token = refresh_token
         self._store = store
-        self._access_token = ""
-        self._expires_at = 0.0
+        self._client_id = client_id
+        self._access_token = access_token
+        self._expires_at = (
+            time.monotonic() + (max(1, expires_in - _EXPIRY_MARGIN) if expires_in > 0 else _EXPIRY_MARGIN)
+            if access_token
+            else 0.0
+        )
         self._renewal: asyncio.Task[None] | None = None
         self._closed = False
 
@@ -193,7 +244,7 @@ class KombifyAuth:
             await asyncio.sleep(delay)
 
     async def _async_revoke(self) -> None:
-        form = {"client_id": AUTH_CLIENT_ID, "token": self._refresh_token}
+        form = {"client_id": self._client_id, "token": self._refresh_token}
         try:
             async with self._session.post(
                 f"{AUTH_ORIGIN}/oauth/revoke", data=form, timeout=_TIMEOUT, allow_redirects=False
@@ -204,7 +255,9 @@ class KombifyAuth:
             raise KombifyUnavailable("sign_in_unreachable") from err
 
     async def _async_exchange(self) -> None:
-        form = {"grant_type": "refresh_token", "client_id": AUTH_CLIENT_ID, "refresh_token": self._refresh_token}
+        if not self._refresh_token:
+            raise KombifySignInNeeded("sign_in_needed")
+        form = {"grant_type": "refresh_token", "client_id": self._client_id, "refresh_token": self._refresh_token}
         try:
             status, body = await _post(self._session, "/oauth/token", form)
         except KombifyUnavailable:

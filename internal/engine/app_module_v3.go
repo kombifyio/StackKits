@@ -72,7 +72,13 @@ type AppModuleV3Setting struct {
 	// renderer interprets. Every other one takes effect only through the
 	// components' SettingVariants.
 	PlanInput bool `json:"planInput,omitempty"`
+	// Household names the fact the tailored level fills an unset setting from.
+	Household string `json:"household,omitempty"`
 }
+
+// AppModuleSettingTypeIdentity is the setting that carries the Stack Identity;
+// only the compiler sets it.
+const AppModuleSettingTypeIdentity = "identity"
 
 // AppModuleV3WorkloadRequirement declares a dependency on another workload and
 // the minimum functional setup depth it must reach.
@@ -301,6 +307,17 @@ type AppModuleV3SettingVariant struct {
 	JSONEnvironment   *AppModuleV3JSONEnvironment `json:"jsonEnvironment,omitempty"`
 	SecretEnvironment map[string]string           `json:"secretEnvironment,omitempty"`
 	Egress            bool                        `json:"egress,omitempty"`
+	// Template makes the variant's text from an identity setting.
+	Template *AppModuleV3IdentityTemplate `json:"template,omitempty"`
+	// File is the path the text is mounted at.
+	File string `json:"file,omitempty"`
+	// SignInConfiguration is a text field of the pocketIDClient trait's file.
+	SignInConfiguration *AppModuleV3SignInField `json:"signInConfiguration,omitempty"`
+}
+
+// AppModuleV3SignInField is the path of a field in the sign-in file.
+type AppModuleV3SignInField struct {
+	Path []string `json:"path"`
 }
 
 // AppModuleV3JSONEnvironment is one field of the JSON object a variable holds.
@@ -483,6 +500,10 @@ func (reader AppModuleV3NativeSecretReader) FileVariable(name string) string {
 
 // AppModuleV3Component is one container.
 type AppModuleV3Component struct {
+	// SettingFiles are the files the applied settings mount, by their path in
+	// the container (AppModuleWithSettings). No declaration holds them.
+	SettingFiles map[string]string `json:"-"`
+
 	ID                 string                        `json:"id"`
 	Role               string                        `json:"role"`
 	Lifecycle          string                        `json:"lifecycle"`

@@ -336,6 +336,24 @@ _tailoring: foundation.#AppModuleV3Tailoring & {
 				allowed: {path: "/Localization/Countries", field: "TwoLetterISORegionName"}
 			},
 		]
+	}, {
+		// Jellyfin keeps one copy per spelling of this key and changes the
+		// lower-case one.
+		path:        "/System/Configuration/branding"
+		writeMethod: "POST"
+		writeBody:   "document"
+		settings: [
+			{id: "look", title: "Colours, logo and background", field: "CustomCss", fact: "identity", defaults: [null, ""], template: foundation.AppIdentityLooks.jellyfin},
+			{id: "sign-in-message", title: "Name on the sign-in page", field: "LoginDisclaimer", fact: "home-name", defaults: [null, ""]},
+		]
+	}]
+	pictures: [{
+		id:       "start-picture"
+		title:    "Start picture of the apps"
+		picture:  "background-dark"
+		path:     "/Branding/Splashscreen"
+		encoding: "base64"
+		enabled: {path: "/System/Configuration/branding", writeMethod: "POST", field: "SplashscreenEnabled"}
 	}]
 	folders: [{
 		id:    "libraries"

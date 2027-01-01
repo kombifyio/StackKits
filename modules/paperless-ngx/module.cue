@@ -303,6 +303,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				PAPERLESS_REDIS: "redis://paperless-valkey:6379"
 			}
 			settingVariants: [
+				{settingRef: "instance-name", valueEnvironment: "PAPERLESS_APP_TITLE"},
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.logoFile, file: "/usr/src/paperless/media/logo/stackkit.svg", environment: PAPERLESS_APP_LOGO: "/logo/stackkit.svg"},
 				{settingRef: "ocr-languages", valueEnvironment: "PAPERLESS_OCR_LANGUAGE"},
 				{settingRef: "ocr-mode", valueEnvironment: "PAPERLESS_OCR_MODE"},
 				{settingRef: "date-order", value: "day-first", environment: {PAPERLESS_DATE_ORDER: "DMY"}},

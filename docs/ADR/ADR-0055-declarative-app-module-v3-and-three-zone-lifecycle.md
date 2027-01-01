@@ -96,28 +96,30 @@ User-facing onboarding exposes three equal axes (compiled over internal policy a
 | --- | --- | --- | --- |
 | **`clean`** | Deploys workloads behind Tier-1 Access Gate without deploying Homepage; links open native app first-run wizards untouched. | Deploys Homepage behind Access Gate with Tier-1 static core links only; **skips Tier-2a/2b app owner setup, live API widgets, and branding projections** (Wizard displays plain-language notice that Homepage starts unconfigured without branding or app widgets). | Cloud native dashboards (`/dashboard/household`, `/dashboard/media`, `/dashboard/monitoring`) connect only to Tier-1 host/lifecycle telemetry; app-level widgets stay setup-pending until operator completes per-app setup. |
 | **`identity`** | Runs eligible Tier-2a owner/OIDC setup preserving all existing trigger/approval prerequisites without Homepage deployment; native app links land signed-in. | Runs Tier-2a owner/OIDC/Access-Gate wiring + static Use-Case tabs (`A0.1`); skips Tier-2b branding and live API/monitor widgets. | Runs Tier-2a owner/OIDC setup so native Household/Media/Monitoring dashboards receive authenticated service links without Tier-2b local branding rewrites. |
-| **`tailored`** | Runs Tier-2a OIDC wiring + Base Hub/TinyAuth (+ later Pocket ID) `StackIdentityV2` branding (`personalize/*`) without Homepage deployment; never overwrites upstream Home Assistant dashboards (`D-2026-12-02-03`). | Runs Tier-2a + Tier-2b `StackIdentityV2`/`brandProjection`, curated Use-Case tabs (`A0.1`), and least-privilege `HOMEPAGE_FILE_*` live widgets / `init-kuma` monitors (`B5`), preserving `/etc/stackkit/homepage/custom/*.yaml` (`overlay-wins`). | Runs Tier-2a + Base Hub/TinyAuth branding and pre-binds Cloud `kombify.dashboard/v1` presets (`compact`/`focus`, later `view_embed`) to installed use cases and verified service endpoints. |
+| **`tailored`** | Runs Tier-2a OIDC wiring + Base Hub/TinyAuth and Pocket ID `StackIdentityV2` branding (`personalize/*`) without Homepage deployment; never overwrites upstream Home Assistant dashboards (`D-2026-12-02-03`). | Runs Tier-2a + Tier-2b `StackIdentityV2`/`brandProjection`, curated Use-Case tabs (`A0.1`), and least-privilege `HOMEPAGE_FILE_*` live widgets / `init-kuma` monitors (`B5`), preserving `/etc/stackkit/homepage/custom/*.yaml` (`overlay-wins`). | Runs Tier-2a + Base Hub/TinyAuth branding and pre-binds Cloud `kombify.dashboard/v1` presets (`compact`/`focus`, later `view_embed`) to installed use cases and verified service endpoints. |
 
 **Binding Cross-Surface Onboarding Order (`D-2026-12-02-07`, `D-2026-12-02-08`, `KOMBIFY-DESIGN-SYSTEM-STANDARD.md` §12.0, post-`#4301`):** (1) **Homelab Self-Disclosure** (paired two-axis card `tech_affinity` × `setup_autonomy` at creation entry, 1-click skip writes nothing per `D-2026-10-08-06`) proposing the initial `bootstrapLevel` default → (2) **Homelab Creation `Access` step** (`dashboard_surface` selection across `tool-native | self-hosted-homepage | kombify-native`, showing the honest `clean + self-hosted-homepage` notice when applicable) → (3) **`aiUse` stays owned exclusively by Cloud Setup** (connected accounts only, `kombify` preselected | `own` | `none`, plus additive non-provisioning MCP discovery panel; standalone `selfhost-oss` / `full-local` Homelabs have no Cloud `aiUse` step and surface only the additive local MCP panel in Settings / post-creation).
 
 ### 3. Hard Three-Tier Lifecycle (`clean` Is Always Secure)
 - **Tier 1 (Mandatory in `clean`, `identity`, and `tailored`):** Core rollout + Required Safety Init (digest-pinned images, private networks, Wallet-delivered secret custody, zero default passwords, closed unsafe registration, PocketID on Authority + Access Gate + joined-node trust bundle, private-by-default routing, host baseline `system.timezone`/`system.locale`, and fail-closed Authority recovery-set readiness reusing `LastSet`/`SetWrittenAt`/`SetIdentityOrigin` cleared by `stackkit break-glass write`). Fails closed on error.
 - **Tier 2a (`identity` and `tailored` — Post-Rollout, fail-isolated per workload):** Eligible declared `internal/appsetup/*` `setup.actionRefs` (Owner account bootstrap, PocketID OIDC client wiring, household sync, API keys) preserving every catalog trigger and approval prerequisite. Skipped in `clean` (app stays private behind Access Gate). Tier-2a failure never fails Core/OpenTofu apply: it records `bootstrap_degraded`, keeps the app private behind Access Gate, and is retryable via `stackkit retry-appsetup` (bound to the applied `ResolvedPlan` alongside `apply`, `advanced change-set apply`, and `drift reconcile --mode advanced`).
-- **Tier 2b (`tailored` only — Post-Rollout, fail-isolated per target):** Optional `personalize/*` adapters (`#AppModuleV3Lifecycle.optionalPersonalizationRef`) with stable IDs, per-target partial-success isolation, verified readback, and ordered cleanup (`StackIdentityV2` branding on Base Hub / TinyAuth, `A0.1`/`B5` Homepage & Uptime Kuma integration, and serialized secret-preserving Pocket ID live branding once pin-proven). Tier-2b failure records `personalization_degraded` without failing Core/OpenTofu apply; downgrading stops future Tier-2b runs without deleting user data or `/etc/stackkit/homepage/custom/*.yaml`.
+- **Tier 2b (`tailored` only — Post-Rollout, fail-isolated per target):** Optional `personalize/*` adapters (`#AppModuleV3Lifecycle.optionalPersonalizationRef`) with stable IDs, per-target partial-success isolation, verified readback, and ordered cleanup (`StackIdentityV2` branding on Base Hub / TinyAuth, `A0.1`/`B5` Homepage & Uptime Kuma integration, and secret-preserving Pocket ID live branding, `personalize/pocketid-branding`). Tier-2b failure records `personalization_degraded` without failing Core/OpenTofu apply; downgrading stops future Tier-2b runs without deleting user data or `/etc/stackkit/homepage/custom/*.yaml`.
 
 ### 4. Setup dependency graph (`kombify-StackKits-skblue.5`)
 The compiler resolves each workload's depth in this order: `bare` clamp, the workload's own `bootstrapLevel`, the explicit level of its use case's primary workload (`group_override`), then `install.bootstrapLevel`. `#AppModuleV3` declares the module's `lifecycle.minFunctionalLevel` and its `capabilities.requiresWorkloads`; setup actions come from the released catalog alternative. The compiler refuses a selection below a minimum, with a missing or unsuitable prerequisite, without a setup action for a required depth, or with a cycle (`setup_conflict`). `stackkit feasibility --json` returns the graph under `setup`: each workload's steps and, per conflict, only edits that were judged again on the whole graph (raise named levels, or leave out optional workloads). It never applies an edit, and `bare` is never raised. `vault-owner-invite` runs at every level and therefore satisfies an identity prerequisite at `clean`. A `tailored` workload whose module has no `personalize/*` adapter reports personalization `unavailable`. Post-apply setup follows the graph order and leaves an add-on untouched until its prerequisite's owner setup is recorded.
 
 ### 5. Setting an application up for its household (`tailored`)
 
-An application's own Tier-2b step is declared, not written in Go. Its module fills `lifecycle.tailoring` and names the one shared adapter `personalize/application-settings`. The next application needs only that declaration. [Jellyfin](../../modules/jellyfin/module.cue) is the first.
+An application's own Tier-2b step is declared, not written in Go. Its module fills `lifecycle.tailoring` and names the one shared adapter `personalize/application-settings`. The next application needs only that declaration. [Jellyfin](../../modules/jellyfin/module.cue) uses every part of it.
 
-The declaration covers two things an application's documented admin API offers:
+The declaration covers what an application's documented admin API offers:
 
 - **`documents`**: a JSON document that is read, changed in named fields and written back, whole or as those fields only. Each setting names its field, the value the application ships with, the household fact it takes and, where the application publishes one, the list of values it accepts.
 - **`folders`**: entries created from folders that exist, such as media libraries. Folder names are matched in every product language.
+- **`pictures`**: the logo or a background of the Stack Identity, uploaded as a file.
+- **`starter`**: example content for a library that is still empty, once (see below).
 
-It also names how to sign in with the account the module's setup action keeps on the node. The known facts are the homelab's name (display name, else the stack name), `system.locale` with its language and country, and `system.timezone`. A setting without a usable fact is reported as `no-source` and left alone. A new fact, or an API that is not JSON over HTTP, needs an engine change.
+It also names how to sign in with the account the module's setup action keeps on the node. The known facts are the homelab's name (display name, else the stack name), `system.locale` with its language and country, `system.timezone`, and the Stack Identity: its colour and the logo and backgrounds StackKits draws from it on the node (`internal/brandpicture`). A `template` puts them into a text or style sheet the application takes. A setting without a usable fact is reported as `no-source` and left alone. A new fact, or an API that is not JSON over HTTP, needs an engine change.
 
 The step runs after each successful owner setup and with `stackkit retry-appsetup <workload>`. `stackkit setup tailor <workload>` previews it (`--dry-run`) or runs it (`--owner-approve`). These rules hold for every application:
 
@@ -126,6 +128,29 @@ The step runs after each successful owner setup and with `stackkit retry-appsetu
 - The receipt names each setting, its state (`set`, `current`, `kept`, `no-source`, or `planned` in a preview) and the fact used, never a value. `.stackkit/setup/tailoring/<workload>.json` (`0600`) remembers earlier values only as keyed digests.
 - An application that does not answer or refuses the account is left alone and recorded as `personalization_degraded`. The apply and the owner setup stay successful.
 - Lowering the level later stops the step and undoes nothing.
+
+An application that takes its name or look only when it starts declares it as a setting instead. The setting `stack-identity` (type `identity`) and a setting with `household: "home-name"` are filled by the compiler at `tailored` only, and only where the owner set nothing. A `settingVariants` entry turns them into an environment value or a file the host mounts. No owner can type an identity into `stack-identity`. Raising or lowering the level therefore changes the plan, and the application starts again with its own look at `clean` and `identity`.
+
+| Application | What the household's identity sets | Declared as |
+| --- | --- | --- |
+| Jellyfin | name, logo, colours, background, sign-in text | `tailoring` |
+| Emby | name, sign-in text, style sheet with logo, colours and background | `tailoring` |
+| Cloudreve | name, logo, colours, background, starter folder | `tailoring`, setting |
+| Immich | style sheet with logo, colours and background, sign-in text, starter album | setting, `tailoring` for the album |
+| Nextcloud | name, logo, colours, background, starter folder | setting (a script before each start) |
+| Home Assistant | name of the home, theme with colours and background, light and dark | setting |
+| Navidrome | sign-in text and background | setting |
+| Audiobookshelf | sign-in text | setting |
+| Paperless-ngx | title and logo; the colour belongs to each person | setting |
+| Gitea, Forgejo | name, logo and browser icon | setting |
+| Pocket ID | name, colour, logo, background | `personalize/pocketid-branding` |
+| Hub | name, logo, colours, icon | read from the applied plan |
+
+Open WebUI keeps its own branding, which its licence protects.
+
+**Starter content.** `immich-photos` puts an album with four example photos, the logo and the wallpapers into an empty photo library. `cloudreve-files` puts a folder with the logo, wallpapers and a letter template into an empty file store. Nextcloud gets the same folder as part of its start folder, because it makes the account of a person at their first sign-in. The photos are AI-generated and the album says so. What a person deletes does not come back.
+
+**Pocket ID** is branded after the owner setup of the applications, by the same rule: the first run changes only a Pocket ID that nobody has branded, and a value a person changed stays. The write keeps Pocket ID's stored mail password.
 
 ## Consequences
 

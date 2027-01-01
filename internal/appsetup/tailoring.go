@@ -1,10 +1,13 @@
 package appsetup
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,7 +22,9 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/kombifyio/stackkits/internal/brandpicture"
 	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // Tailoring executes the tailoring declaration of an application module
@@ -60,8 +65,15 @@ type TailoringRequest struct {
 	OwnerAsked bool
 }
 
-// TailoringFacts are what the applied plan says about the household.
-type TailoringFacts struct{ HomeName, Locale, TimeZone string }
+// TailoringFacts are what the applied plan says about the household. Identity
+// is nil for a homelab without a Stack Identity.
+type TailoringFacts struct {
+	HomeName, Locale, TimeZone string
+	Identity                   *resolvedplan.BrandProjection
+}
+
+// tailoringLook is what a receipt says instead of a long value.
+const tailoringLook = "the look of this homelab"
 
 // TailoringRecords keeps the record of one workload on the node.
 type TailoringRecords interface {
@@ -96,10 +108,13 @@ type tailoringChange struct {
 	field    string
 	value    string
 	before   any
+	picture  *engine.AppModuleV3TailoringPicture
+	content  []byte
 	folders  *engine.AppModuleV3TailoringFolders
 	kind     string
 	name     string
 	location string
+	starter  starterLibrary
 }
 
 // NewTailoring prepares one run. The caller closes it.
@@ -129,20 +144,25 @@ func (t *Tailoring) Plan(ctx context.Context) error {
 	t.settings, t.changes, t.arranged = nil, nil, false
 	declaration := t.request.Declaration
 	if t.session == nil {
-		t.session = newTailoringSession(t.request.Client, t.request.BaseURL)
+		t.session = newTailoringSession(t.request.Client, t.request.BaseURL, declaration.Answer)
 	}
-	var public any
-	if err := t.session.call(ctx, http.MethodGet, declaration.Installation.Path, nil, nil, &public); err != nil {
-		return err
-	}
-	installation, _ := tailoringField(public, declaration.Installation.Field).(string)
-	if strings.TrimSpace(installation) == "" {
-		return errors.New("the application does not name its installation")
+	installation := ""
+	if !declaration.Installation.SignedIn {
+		var err error
+		if installation, err = t.installation(ctx); err != nil {
+			return err
+		}
 	}
 	if err := t.session.signIn(ctx, declaration.SignIn, t.request.Account); errors.Is(err, errTailoringAccount) {
 		return fmt.Errorf("%w in %s; put the working account there", err, t.request.AccountFile)
 	} else if err != nil {
 		return err
+	}
+	if declaration.Installation.SignedIn {
+		var err error
+		if installation, err = t.installation(ctx); err != nil {
+			return err
+		}
 	}
 	if err := t.open(installation); err != nil {
 		return err
@@ -152,8 +172,18 @@ func (t *Tailoring) Plan(ctx context.Context) error {
 			return err
 		}
 	}
+	for index := range declaration.Pictures {
+		if err := t.planPicture(ctx, &declaration.Pictures[index]); err != nil {
+			return err
+		}
+	}
 	for index := range declaration.Folders {
 		if err := t.planFolders(ctx, &declaration.Folders[index]); err != nil {
+			return err
+		}
+	}
+	if declaration.Starter != "" {
+		if err := t.planStarter(ctx); err != nil {
 			return err
 		}
 	}
@@ -164,6 +194,19 @@ func (t *Tailoring) Plan(ctx context.Context) error {
 		t.changes = nil
 	}
 	return nil
+}
+
+func (t *Tailoring) installation(ctx context.Context) (string, error) {
+	declaration := t.request.Declaration.Installation
+	var answer any
+	if err := t.session.call(ctx, http.MethodGet, declaration.Path, nil, nil, &answer); err != nil {
+		return "", err
+	}
+	installation, _ := tailoringField(answer, declaration.Field).(string)
+	if strings.TrimSpace(installation) == "" {
+		return "", errors.New("the application does not name its installation")
+	}
+	return installation, nil
 }
 
 // open loads the record of this installation, or starts one.
@@ -193,9 +236,20 @@ func (t *Tailoring) digest(name string, value any) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (t *Tailoring) planDocument(ctx context.Context, document *engine.AppModuleV3TailoringDocument) error {
+// read answers the current settings of a document.
+func (t *Tailoring) read(ctx context.Context, document *engine.AppModuleV3TailoringDocument) (any, error) {
+	method, body := http.MethodGet, any(nil)
+	if document.ReadBody != nil {
+		method, body = http.MethodPost, document.ReadBody
+	}
 	var current any
-	if err := t.session.call(ctx, http.MethodGet, document.Path, nil, nil, &current); err != nil {
+	err := t.session.call(ctx, method, document.Path, nil, body, &current)
+	return current, err
+}
+
+func (t *Tailoring) planDocument(ctx context.Context, document *engine.AppModuleV3TailoringDocument) error {
+	current, err := t.read(ctx, document)
+	if err != nil {
 		return err
 	}
 	for _, setting := range document.Settings {
@@ -219,6 +273,9 @@ func (t *Tailoring) planDocument(ctx context.Context, document *engine.AppModule
 		ours := entry.Set != "" && entry.Set == found
 		untouched := entry.Set == "" && isDefault
 		receipt := engine.PersonalizedSetting{ID: setting.ID, Title: setting.Title, Fact: setting.Fact, Value: desired}
+		if setting.Template != nil {
+			receipt.Value = tailoringLook
+		}
 		switch {
 		case entry.Released:
 			receipt.State = engine.PersonalizedKept
@@ -262,6 +319,9 @@ func (t *Tailoring) release(key string) {
 // desired turns a household fact into the spelling the application offers. An
 // empty result means that the plan or the application has no such value.
 func (t *Tailoring) desired(ctx context.Context, setting engine.AppModuleV3TailoringSetting) (string, error) {
+	if setting.Template != nil {
+		return t.request.Facts.Identity.FillTemplate(setting.Template.Format, setting.Template.Parts)
+	}
 	candidates := t.request.Facts.candidates(setting.Fact)
 	if len(candidates) == 0 {
 		return "", nil
@@ -308,6 +368,113 @@ func (f TailoringFacts) candidates(fact string) []string {
 		values = []string{strings.TrimSpace(f.TimeZone)}
 	}
 	return slices.DeleteFunc(values, func(value string) bool { return value == "" })
+}
+
+// picture draws what a declaration names. A homelab without an identity, or
+// without a logo, has no such picture.
+func (f TailoringFacts) picture(name string) ([]byte, string, error) {
+	if f.Identity == nil {
+		return nil, "", nil
+	}
+	if name == engine.IdentityPictureLogo {
+		picture, err := brandpicture.Logo(f.Identity, 512)
+		if errors.Is(err, resolvedplan.ErrNoBrandLogo) || errors.Is(err, brandpicture.ErrLetters) {
+			return nil, "", nil
+		}
+		return picture, "image/png", err
+	}
+	picture, err := brandpicture.Background(f.Identity, 1920, 1080, name == engine.IdentityPictureBackgroundDark)
+	if errors.Is(err, brandpicture.ErrLetters) {
+		return nil, "", nil
+	}
+	return picture, "image/jpeg", err
+}
+
+// shown reads the picture the application shows; nil while it shows none.
+func (t *Tailoring) shown(ctx context.Context, picture *engine.AppModuleV3TailoringPicture) (found []byte, enabled bool, err error) {
+	var settings any
+	if err := t.session.call(ctx, http.MethodGet, picture.Enabled.Path, nil, nil, &settings); err != nil {
+		return nil, false, err
+	}
+	value, present := tailoringLookup(settings, picture.Enabled.Field)
+	enabled, known := value.(bool)
+	if present && value != nil && !known {
+		return nil, false, fmt.Errorf("the application does not know the declared setting %q", picture.ID)
+	}
+	if !enabled {
+		return nil, false, nil
+	}
+	found, err = t.session.send(ctx, http.MethodGet, picture.Path, nil, "", nil)
+	var refused *tailoringHTTPError
+	if errors.As(err, &refused) && refused.status == http.StatusNotFound {
+		return nil, true, nil
+	}
+	return found, true, err
+}
+
+func (t *Tailoring) planPicture(ctx context.Context, picture *engine.AppModuleV3TailoringPicture) error {
+	found, enabled, err := t.shown(ctx, picture)
+	if err != nil {
+		return err
+	}
+	desired, _, err := t.request.Facts.picture(picture.Picture)
+	if err != nil {
+		return err
+	}
+	shown, wanted := "", t.digest(picture.ID, desired)
+	if enabled {
+		shown = t.digest(picture.ID, found)
+	}
+	entry := t.settle(picture.ID, shown)
+	receipt := engine.PersonalizedSetting{ID: picture.ID, Title: picture.Title, Fact: engine.HouseholdFactIdentity, Value: tailoringLook}
+	switch {
+	case entry.Released:
+		receipt.State = engine.PersonalizedKept
+	case entry.Set != shown && shown != wanted:
+		// Somebody chose another picture, or switched ours off.
+		receipt.State = engine.PersonalizedKept
+		t.arranged = t.arranged || t.first
+		t.release(picture.ID)
+	case desired == nil:
+		receipt.State = engine.PersonalizedNoSource
+	case shown == wanted:
+		receipt.State = engine.PersonalizedCurrent
+	default:
+		receipt.State = engine.PersonalizedPlanned
+		t.changes = append(t.changes, tailoringChange{key: picture.ID, digest: wanted, receipt: len(t.settings), picture: picture, content: desired})
+	}
+	t.settings = append(t.settings, receipt)
+	return nil
+}
+
+// writePicture stores the picture and then lets the application show it.
+func (t *Tailoring) writePicture(ctx context.Context, change tailoringChange) error {
+	picture := change.picture
+	_, mediaType, err := t.request.Facts.picture(picture.Picture)
+	if err != nil {
+		return err
+	}
+	content := change.content
+	if picture.Encoding == "base64" {
+		content = []byte(base64.StdEncoding.EncodeToString(content))
+	}
+	if _, err := t.session.send(ctx, http.MethodPost, picture.Path, nil, mediaType, content); err != nil {
+		return err
+	}
+	var settings any
+	if err := t.session.call(ctx, http.MethodGet, picture.Enabled.Path, nil, nil, &settings); err != nil {
+		return err
+	}
+	document, ok := settings.(map[string]any)
+	if !ok {
+		return errors.New("the application answered its settings in an unknown form")
+	}
+	if tailoringField(document, picture.Enabled.Field) == true {
+		t.written++
+		return nil
+	}
+	tailoringAssign(document, picture.Enabled.Field, true)
+	return t.write(ctx, picture.Enabled.WriteMethod, picture.Enabled.Path, nil, document, 1)
 }
 
 type tailoringEntry struct {
@@ -441,6 +608,17 @@ func (t *Tailoring) Apply(ctx context.Context, _ any) error {
 		}
 	}
 	for _, change := range t.changes {
+		if change.picture != nil {
+			if err := t.writePicture(ctx, change); err != nil {
+				return t.explain(err)
+			}
+		}
+		if change.starter != nil {
+			if err := change.starter.fill(ctx); err != nil {
+				return t.explain(err)
+			}
+			t.written++
+		}
 		if change.folders == nil {
 			continue
 		}
@@ -478,8 +656,8 @@ func (t *Tailoring) writeDocument(ctx context.Context, document *engine.AppModul
 	}
 	// Read again right before writing: the whole document goes back, and a
 	// person may have saved something since the plan was made.
-	var current any
-	if err := t.session.call(ctx, http.MethodGet, document.Path, nil, nil, &current); err != nil {
+	current, err := t.read(ctx, document)
+	if err != nil {
 		return err
 	}
 	root, ok := current.(map[string]any)
@@ -496,6 +674,11 @@ func (t *Tailoring) writeDocument(ctx context.Context, document *engine.AppModul
 		}
 		tailoringAssign(body, change.field, change.value)
 	}
+	if document.WriteField != "" {
+		wrapped := map[string]any{}
+		tailoringAssign(wrapped, document.WriteField, body)
+		body = wrapped
+	}
 	return t.write(ctx, document.WriteMethod, document.Path, nil, body, len(changes))
 }
 
@@ -507,16 +690,28 @@ func (t *Tailoring) VerifyReadback(ctx context.Context, _ any) error {
 	missing := 0
 	for _, change := range t.changes {
 		confirmed := false
-		if change.document != nil {
+		switch {
+		case change.document != nil:
 			if _, read := documents[change.document]; !read {
-				var current any
-				if err := t.session.call(ctx, http.MethodGet, change.document.Path, nil, nil, &current); err != nil {
+				current, err := t.read(ctx, change.document)
+				if err != nil {
 					return t.explain(err)
 				}
 				documents[change.document] = current
 			}
 			confirmed = tailoringField(documents[change.document], change.field) == change.value
-		} else {
+		case change.picture != nil:
+			found, enabled, err := t.shown(ctx, change.picture)
+			if err != nil {
+				return t.explain(err)
+			}
+			confirmed = enabled && bytes.Equal(found, change.content)
+		case change.starter != nil:
+			var err error
+			if confirmed, err = change.starter.filled(ctx); err != nil {
+				return t.explain(err)
+			}
+		default:
 			if _, read := lists[change.folders]; !read {
 				entries, err := t.entries(ctx, change.folders)
 				if err != nil {
@@ -589,7 +784,7 @@ func (s *tailoringSession) signIn(ctx context.Context, declaration engine.AppMod
 	if err := s.call(ctx, http.MethodPost, declaration.Path, nil, body, &answer); err != nil {
 		s.headers = nil
 		var refused *tailoringHTTPError
-		if errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusForbidden || refused.status == http.StatusBadRequest) {
+		if errors.As(err, &refused) && (refused.status == http.StatusUnauthorized || refused.status == http.StatusForbidden || refused.status == http.StatusBadRequest || refused.code != "") {
 			return errTailoringAccount
 		}
 		return err
@@ -604,6 +799,9 @@ func (s *tailoringSession) signIn(ctx context.Context, declaration engine.AppMod
 		s.headers[name] = strings.ReplaceAll(template, "{token}", token)
 	}
 	s.signedIn = true
+	if declaration.RefreshTokenField != "" {
+		s.refreshToken, _ = tailoringField(answer, declaration.RefreshTokenField).(string)
+	}
 	return nil
 }
 
@@ -614,8 +812,20 @@ func (s *tailoringSession) signOut(ctx context.Context, declaration engine.AppMo
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tailoringSignOutTimeout)
 	defer cancel()
-	err := s.call(ctx, http.MethodPost, declaration.SignOutPath, nil, nil, nil)
-	s.headers, s.signedIn = nil, false
+	method := cmp.Or(declaration.SignOutMethod, http.MethodPost)
+	var body any
+	if len(declaration.SignOutBody) != 0 {
+		fields := map[string]string{}
+		for name, template := range declaration.SignOutBody {
+			fields[name] = strings.ReplaceAll(template, "{refreshToken}", s.refreshToken)
+		}
+		body = fields
+	}
+	for name, template := range declaration.SignOutHeaders {
+		s.headers[name] = strings.ReplaceAll(template, "{refreshToken}", s.refreshToken)
+	}
+	err := s.call(ctx, method, declaration.SignOutPath, nil, body, nil)
+	s.headers, s.signedIn, s.refreshToken = nil, false, ""
 	return err
 }
 
@@ -637,7 +847,7 @@ func tailoringField(document any, field string) any {
 	return value
 }
 
-func tailoringAssign(document map[string]any, field, value string) {
+func tailoringAssign(document map[string]any, field string, value any) {
 	parts := strings.Split(field, ".")
 	for _, part := range parts[:len(parts)-1] {
 		next, ok := document[part].(map[string]any)

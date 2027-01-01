@@ -7,6 +7,20 @@ import "github.com/kombifyio/stackkits/foundation"
 
 _runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-immich-runtime"]
 
+// Immich reads its settings from a file, so its look comes from the setting
+// stack-identity. Through the API it only receives the example photos.
+_tailoring: foundation.#AppModuleV3Tailoring & {
+	installation: {path: "/api/users/me", field: "id", signedIn: true}
+	signIn: {
+		path: "/api/auth/login"
+		body: {email: "{email}", password: "{password}"}
+		tokenField: "accessToken"
+		sessionHeaders: Authorization: "Bearer {token}"
+		signOutPath: "/api/auth/logout"
+	}
+	starter: "immich-photos"
+}
+
 Contract: foundation.#ModuleContract & {
 	placementSupport: {
 		managed_app_fit:  false
@@ -462,6 +476,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		optionalAppsetupRef: "setup/immich-owner-bootstrap"
 		setupMode:           "on-demand"
 		setupActionRefs: ["immich-owner-bootstrap"]
+		tailoring: _tailoring
 	}
 	settings: foundation.ImmichAppSettings.fields
 	capabilities: {
@@ -512,6 +527,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			REDIS_PORT:                  "6379"
 		}
 		settingVariants: [
+			// Immich takes these from its settings file alone while it has one.
+			{settingRef: "stack-identity", template: foundation.AppIdentityLooks.immich, signInConfiguration: path: ["theme", "customCss"]},
+			{settingRef: "stack-identity", template: foundation.AppIdentityLooks.homeName, signInConfiguration: path: ["server", "loginPageMessage"]},
 			{settingRef: "machine-learning", valueEnvironment: "IMMICH_MACHINE_LEARNING_ENABLED"},
 			{settingRef: "process-damaged-images", valueEnvironment: "IMMICH_PROCESS_INVALID_IMAGES"},
 			{settingRef: "time-zone", valueEnvironment: "TZ"},

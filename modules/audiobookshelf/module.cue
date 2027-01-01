@@ -133,6 +133,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		minFunctionalLevel: "clean"
 		setupMode:          "on-demand"
 		setupActionRefs: ["audiobookshelf-owner-bootstrap"]
+		// Audiobookshelf has no colours or logo to set, only this line.
+		tailoring: {
+			installation: {path: "/api/me", field: "id", signedIn: true}
+			signIn: {
+				path: "/login"
+				headers: "X-Return-Tokens": "true"
+				body: {username: "{username}", password: "{password}"}
+				tokenField:        "user.accessToken"
+				refreshTokenField: "user.refreshToken"
+				sessionHeaders: Authorization: "Bearer {token}"
+				signOutPath: "/logout"
+				signOutHeaders: "X-Refresh-Token": "{refreshToken}"
+			}
+			documents: [{
+				path:        "/api/auth-settings"
+				writeMethod: "PATCH"
+				writeBody:   "fields"
+				settings: [
+					{id: "sign-in-message", title: "Name on the sign-in page", field: "authLoginCustomMessage", fact: "identity", defaults: [null, ""], template: foundation.AppIdentityLooks.homeName},
+				]
+			}]
+		}
 	}
 	settings: foundation.AudiobookshelfAppSettings.fields
 	capabilities: {

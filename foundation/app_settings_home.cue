@@ -11,6 +11,7 @@ EntePhotosAppSettings: #AppModuleV3SettingSet & {
 
 ImmichAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
 		{id: "machine-learning", type: "boolean", default: true
 			label: "Faces and smart search"
 			help:  "Recognises faces and finds photos by what is in them; this needs more memory on your server."
@@ -24,6 +25,7 @@ ImmichAppSettings: #AppModuleV3SettingSet & {
 
 ImmichLiteAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
 		_ownerSetting.processDamagedImages & {default: false},
 		_ownerSetting.timeZone & {default: "UTC"},
 		_ownerSetting.logLevel & {enumValues: ["error", "warning", "info", "debug"], default: "info"},
@@ -107,6 +109,7 @@ ImmichKioskAppSettings: #AppModuleV3SettingSet & {
 
 NavidromeAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
 		_ownerSetting.language & {enumValues: ["auto", "en", "de", "fr", "es", "it"], default: "auto"},
 		_ownerSetting.defaultTheme & {enumValues: ["auto", "light", "dark"], default: "dark"},
 		{id: "scan-schedule", type: "enum", enumValues: ["off", "hourly", "daily"], default: "off"
@@ -160,6 +163,11 @@ HomeAssistantAppSettings: #AppModuleV3SettingSet & {
 			help:  "Enter the address of this server in your home network to use your devices in Apple Home, or leave it empty."
 		},
 		{id: "kombify-notify", type: "boolean", planInput: true},
+		{id: "home-name", type: "string", default: "Homelab", maxLength: 60, household: "home-name"
+			label: "Name of your home"
+			help:  "Home Assistant shows it as the name of your home."
+		},
+		_ownerSetting.stackIdentity,
 	]
 }
 

@@ -186,7 +186,7 @@ func applicationTailoringFacts(plan resolvedplan.ResolvedPlan) (appsetup.Tailori
 	}
 	facts.HomeName, _ = plan["stackId"].(string)
 	if brand != nil {
-		facts.HomeName = brand.DisplayName
+		facts.HomeName, facts.Identity = brand.DisplayName, brand
 	}
 	system, _ := plan["system"].(map[string]any)
 	host, _ := system["host"].(map[string]any)
@@ -235,8 +235,8 @@ func newSetupTailorCommand() *cobra.Command {
 		Args:        cobra.ExactArgs(1),
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		Long: `Set what an application needs to fit this household, from what the applied
-plan already says: the name of the homelab, its language and country, and the
-folders that exist. Every apply does this by itself for an application at the
+plan already says: the name of the homelab, its colour, logo and background, its
+language and country, and the folders that exist. Every apply does this by itself for an application at the
 bootstrap level tailored; run it here to see it first, or to fill in an
 application somebody already set up by hand.
 

@@ -5,12 +5,66 @@
       "kombify_unreachable": "目前无法连接 kombify。请稍后再试。",
       "reauth_successful": "kombify 已重新连接。如果之前已断开连接，请在 Companion Studio 中重新分配智能体。",
       "version_unknown": "kombify 尚未针对 Home Assistant {version} 进行审核。请更新 kombify，或等待其下一个版本。",
-      "wrong_account": "这是另一个 kombify 账户。请使用此家庭所连接的账户登录。"
+      "wrong_account": "这是另一个 kombify 账户。请使用此家庭所连接的账户登录。",
+      "home_identity_unavailable": "Home Assistant 没有有效的安装 ID，因此无法授予任何权限。请检查 Home Assistant 的存储。",
+      "local_read_confirmed": "已重新允许。如果尚未操作，请将代码粘贴到你的 Homelab。"
     },
     "progress": {
       "approve": "打开[此链接]({link})或扫描二维码，并确认显示的是以下代码：\n\n**{code}**\n\n{qr_code}\n\n此页面会自动继续。"
     },
     "step": {
+      "user": {
+        "title": "你想设置什么？",
+        "menu_options": {
+          "account": "连接 kombify",
+          "local_read": "允许 Homelab 检查一个自动化"
+        },
+        "menu_option_descriptions": {
+          "account": "Companion 将成为你家的助手。需要 kombify 账户。",
+          "local_read": "仅限家中使用，无需账户。Homelab 只会得知“是”或“否”。"
+        }
+      },
+      "local_read": {
+        "title": "可以检查哪个自动化？",
+        "description": "故障后，你的 Homelab 可以询问此自动化是否恢复正常。它无法控制任何东西，也看不到其他设备。",
+        "data": {
+          "offer": "来自你的 Homelab 的代码",
+          "trigger": "触发源",
+          "automation": "自动化",
+          "device": "它改变的设备"
+        },
+        "submit": "继续"
+      },
+      "local_read_target": {
+        "title": "之后 {device} 应显示什么？",
+        "description": "此值将固定不变。你的 Homelab 无法询问其他值。",
+        "data": {
+          "state": "状态",
+          "amount": "精确值（仅在需要时填写）"
+        },
+        "data_description": {
+          "amount": "亮度为 1 到 255，风扇和窗帘为百分比，供暖和制冷为目标温度。"
+        },
+        "submit": "继续"
+      },
+      "local_read_confirm": {
+        "title": "允许此 Homelab 进行检查？",
+        "description": "它只能问一个问题：由 **{trigger}** 触发的 **{automation}** 是否已让 **{device}** 重新变为 **{target}**？\n\n答案只有“是”或“否”，但也可能由此得知发生的时间。移除此条目即可立即终止。",
+        "submit": "允许"
+      },
+      "local_read_again": {
+        "title": "再次允许检查？",
+        "description": "恢复备份后或在副本中，在你于此确认之前不允许任何访问。问题保持不变：由 **{trigger}** 触发的 **{automation}** 是否已让 **{device}** 重新变为 **{target}**？\n\n请在你的 Homelab 中创建新代码。如果这是副本，请改为移除此条目。",
+        "data": {
+          "offer": "来自你的 Homelab 的代码"
+        },
+        "submit": "允许"
+      },
+      "local_read_code": {
+        "title": "将此代码粘贴到你的 Homelab",
+        "description": "请先复制，然后继续。它只在此处显示，且不含密码。\n\n```\n{code}\n```",
+        "submit": "继续"
+      },
       "confirm": {
         "title": "连接 kombify",
         "description": "kombify Companion 将成为您家中的助手。您只需确认一个代码。",
@@ -29,6 +83,11 @@
       "old_sign_in": {
         "title": "旧的登录尚未结束",
         "description": "此家庭已断开连接，但 kombify 目前无法结束旧的登录。请重试。你无需再确认其他代码。",
+        "submit": "重试"
+      },
+      "old_device_sign_in": {
+        "title": "旧的登录尚未结束",
+        "description": "此家庭已断开连接，但 kombify 无法确认旧的登录已结束。请直接重试（无需确认其他代码），或在 kombify 的“设置 > 设备 > 已登录的设备”中移除此 Home Assistant。",
         "submit": "重试"
       },
       "reauth_confirm": {
@@ -51,6 +110,13 @@
           "selectable": "仅在我选择的设备上"
         }
       }
+    },
+    "error": {
+      "offer_invalid": "此代码无效或已过期。请在你的 Homelab 中创建新代码。",
+      "offer_used": "此代码已被使用过。请在你的 Homelab 中创建新代码。",
+      "local_read_parts": "请选择一个现有的自动化、它的触发源，以及它所改变的另一个设备。",
+      "local_read_target": "设备无法保持在此值。请选择其他状态，或将精确值留空。",
+      "local_read_storage": "无法保存。Home Assistant 可能正在备份，或存储空间已满。请稍后重试。"
     }
   },
   "entity": {
@@ -72,6 +138,9 @@
     "kombify_unreachable": {
       "message": "目前无法连接 kombify。请稍后再试。"
     },
+    "removal_unconfirmed": {
+      "message": "kombify 无法确认此 Home Assistant 已退出登录。请重试，或在 kombify 的“设置 > 设备 > 已登录的设备”中移除此 Home Assistant。"
+    },
     "sign_in_needed": {
       "message": "请重新登录 kombify。"
     },
@@ -80,6 +149,15 @@
     },
     "voice_unavailable": {
       "message": "语音目前不可用。"
+    },
+    "local_read_confirm": {
+      "message": "请再次确认你的 Homelab 可以检查什么。"
+    },
+    "local_read_storage": {
+      "message": "目前无法读取 Home Assistant 的存储。"
+    },
+    "local_read_version": {
+      "message": "kombify 尚未针对此 Home Assistant 版本进行审核，因此你的 Homelab 不会收到回答。请更新 kombify 或等待下一版本。"
     }
   },
   "issues": {
@@ -93,11 +171,11 @@
     },
     "home_taken": {
       "title": "kombify 已有此 Home Assistant 的连接",
-      "description": "具有相同安装 ID 的 Home Assistant 已连接到你的账户。如果你在此使用的是副本或已恢复的备份，那个可能就是原来的 Home Assistant。kombify 不会转交其连接。如果这是副本，请在此处移除 kombify；另一个连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的 Home Assistant 下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
+      "description": "具有相同安装 ID 的 Home Assistant 已连接到你的账户。如果你在此使用的是副本或已恢复的备份，那个可能就是原来的 Home Assistant。kombify 不会转交其连接。如果这是副本，请在此处移除 kombify；另一个连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的“设置 > 集成 > Home Assistant”下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
     },
     "home_unproven": {
       "title": "将 kombify 重新关联到此 Home Assistant",
-      "description": "此 Home Assistant 无法证明之前的 kombify 连接属于它，因此 kombify 不会在此处使用该连接。该连接和你的智能体分配仍保存在 kombify 中。如果这是副本，请在此处移除 kombify；该连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的 Home Assistant 下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
+      "description": "此 Home Assistant 无法证明之前的 kombify 连接属于它，因此 kombify 不会在此处使用该连接。该连接和你的智能体分配仍保存在 kombify 中。如果这是副本，请在此处移除 kombify；该连接会保留。如果你想使用此 Home Assistant，请在 Companion Studio 的“设置 > 集成 > Home Assistant”下断开旧连接，然后在此处重新登录，并重新分配你的智能体。"
     },
     "home_identity_unavailable": {
       "title": "无法识别此家庭",

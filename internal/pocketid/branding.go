@@ -66,7 +66,7 @@ func sensitiveApplicationConfigKey(key string) bool {
 }
 
 // ErrBrandingReadbackMismatch indicates that Pocket ID's stored branding fields
-// differ from the expected BrandingConfiguration during VerifyBranding.
+// differ from the expected configuration after a write.
 var ErrBrandingReadbackMismatch = errors.New("pocketid: branding readback mismatch")
 
 // BrandingConfiguration selects the non-empty branding fields to update.
@@ -200,35 +200,6 @@ func (c *Client) ConfigureBranding(ctx context.Context, branding BrandingConfigu
 		return err
 	}
 	return verifyBrandingConfigurationMap(readback, current)
-}
-
-// VerifyBranding reads Pocket ID's pinned application configuration under the
-// configuration lock and returns ErrBrandingReadbackMismatch when the effective
-// appName or primary appearance color differs from branding.
-func (c *Client) VerifyBranding(ctx context.Context, branding BrandingConfiguration) error {
-	name, accent, err := validateBrandingConfiguration(branding)
-	if err != nil {
-		return err
-	}
-	unlock, err := c.lockConfiguration(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	actual, err := c.readApplicationConfiguration(ctx)
-	if err != nil {
-		return err
-	}
-	if name != "" && actual["appName"] != name {
-		return ErrBrandingReadbackMismatch
-	}
-	if accent != "" {
-		primary, err := appearancePrimary(actual["appearance"])
-		if err != nil || primary != accent {
-			return ErrBrandingReadbackMismatch
-		}
-	}
-	return nil
 }
 
 // appearancePrimary returns the `primary` color of the appearance document, or

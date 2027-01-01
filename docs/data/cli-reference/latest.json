@@ -8195,6 +8195,12 @@
       ],
       "flags": [
         {
+          "name": "expected-plan-hash",
+          "type": "string",
+          "description": "With --measured-facts: the sha256 digest of the saved plan to replace",
+          "required": false
+        },
+        {
           "name": "inventory",
           "type": "string",
           "description": "Architecture v2 observed Inventory (otherwise one conventional inventory file is selected)",
@@ -8210,6 +8216,12 @@
           "name": "local-site",
           "type": "string",
           "description": "Architecture v2 Site explicitly owned by this local generate process",
+          "required": false
+        },
+        {
+          "name": "measured-facts",
+          "type": "bool",
+          "description": "Plan again only for the hardware and address this server measures now; refuses when anything else changed since the last Apply. Requires --expected-plan-hash and prints one JSON result",
           "required": false
         },
         {
@@ -15463,7 +15475,7 @@
       "group": "start",
       "usage": "stackkit setup tailor <workload> [flags]",
       "short": "Set an applied application up for this household",
-      "description": "Set what an application needs to fit this household, from what the applied\nplan already says: the name of the homelab, its language and country, and the\nfolders that exist. Every apply does this by itself for an application at the\nbootstrap level tailored; run it here to see it first, or to fill in an\napplication somebody already set up by hand.\n\nOnly a setting that still has the application's own default, or the value set\nhere before, is changed. What a person changed in the application stays, and a\nlibrary they removed is not added again. The result names the settings and what\nbecame of them, never their values.",
+      "description": "Set what an application needs to fit this household, from what the applied\nplan already says: the name of the homelab, its colour, logo and background, its\nlanguage and country, and the folders that exist. Every apply does this by itself for an application at the\nbootstrap level tailored; run it here to see it first, or to fill in an\napplication somebody already set up by hand.\n\nOnly a setting that still has the application's own default, or the value set\nhere before, is changed. What a person changed in the application stays, and a\nlibrary they removed is not added again. The result names the settings and what\nbecame of them, never their values.",
       "runnable": true,
       "examples": [
         {

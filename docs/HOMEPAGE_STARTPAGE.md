@@ -175,8 +175,10 @@ the same bytes, so readback re-renders and compares.
 
 | Target | Delivery |
 | --- | --- |
-| Pocket ID (`identity.PocketIDBrandingExecutor`, Authority only) | Light and dark login logo and favicon (`PUT /api/application-images/logo` with `light=true` and `light=false`, `PUT /api/application-images/favicon`), uploaded only when the stored bytes differ, each read back with `default=false` |
-| Base Hub (`personalize/base-hub-branding`) | `logo.svg` next to `branding.html`, which names it in `<meta name="stackkit-brand-logo">` |
+| Hub (`internal/identity/home_hub_look.go`) | Logo, icons and manifest of the page people open, read from the applied plan |
+| Pocket ID (`personalize/pocketid-branding`, Authority only) | Light and dark login logo and favicon (`PUT /api/application-images/logo` with `light=true` and `light=false`, `PUT /api/application-images/favicon`), and a background from the same colours. A picture a person uploaded stays |
+| Applications | The logo and backgrounds each module takes, listed in [ADR-0055](ADR/ADR-0055-declarative-app-module-v3-and-three-zone-lifecycle.md#5-setting-an-application-up-for-its-household-tailored) |
+| Base Hub (`personalize/base-hub-branding`) | `logo.svg` next to `branding.html`, which names it in `<meta name="stackkit-brand-logo">`. Nothing reads these files yet |
 | Homepage (`personalize/homepage-tailoring`) | `logo.svg` next to `settings.yaml` and `services.yaml` |
 | Homarr (`personalize/homarr-tailoring`) | `logo.svg` next to `branding.json`, which names it as `logoFile` |
 
@@ -185,7 +187,8 @@ monogram without its wordmark) has no logo. Pocket ID then keeps its current
 images; the managed fragment adapters remove a `logo.svg` an earlier run left
 and report it as drift on readback. TinyAuth has no logo setting at its pin,
 and Uptime Kuma takes only a raster status-page icon, so neither receives the
-file. StackKits produces no PNG.
+file. `internal/brandpicture` draws the same logo as PNG, and backgrounds in
+light and dark, for applications that take no SVG.
 
 ## Live widgets & secret custody
 

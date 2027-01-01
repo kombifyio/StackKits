@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // appModuleSettingPlaceholder stands for the setting's value in the arguments
@@ -77,6 +80,10 @@ func (m AppModuleV3) ModuleSettingValue(id, text string) error {
 		if !slices.Contains(setting.EnumValues, text) {
 			return fmt.Errorf("setting %q takes one of %s", id, strings.Join(setting.EnumValues, ", "))
 		}
+	case AppModuleSettingTypeIdentity:
+		if _, err := resolvedplan.DecodeBrandProjection(text); err != nil {
+			return fmt.Errorf("setting %q holds no Stack Identity", id)
+		}
 	default:
 		if strings.ContainsFunc(text, unicode.IsControl) {
 			return fmt.Errorf("setting %q takes a single line", id)
@@ -107,6 +114,22 @@ func (v AppModuleV3SettingVariant) environmentNames() []string {
 		names = append(names, v.JSONEnvironment.Name)
 	}
 	return names
+}
+
+// withSignInField sets one text in the file the pocketIDClient trait writes.
+// The declaration stays untouched.
+func (traits AppModuleV3Traits) withSignInField(path []string, text string) (AppModuleV3Traits, error) {
+	if traits.PocketIDClient == nil || traits.PocketIDClient.Configuration == nil {
+		return traits, errors.New("the component writes no sign-in file")
+	}
+	client := *traits.PocketIDClient
+	configuration := *client.Configuration
+	body, err := AppModuleV3JSONEnvironment{Name: configuration.Target, Path: path, Value: text}.apply(configuration.Body, text)
+	if err != nil {
+		return traits, err
+	}
+	configuration.Body, client.Configuration, traits.PocketIDClient = body, &configuration, &client
+	return traits, nil
 }
 
 // apply sets the field in the variable's JSON object. Without a declared value
@@ -171,6 +194,31 @@ func AppModuleWithSettings(component AppModuleV3Component, settings map[string]s
 		if err != nil {
 			return component, err
 		}
+		if variant.Template != nil {
+			brand, err := resolvedplan.DecodeBrandProjection(value)
+			if err == nil {
+				text, err = brand.FillTemplate(variant.Template.Format, variant.Template.Parts)
+			}
+			if err != nil {
+				return component, fmt.Errorf("setting %q: %w", variant.SettingRef, err)
+			}
+			if text == "" {
+				continue
+			}
+		}
+		if variant.File != "" {
+			files := maps.Clone(component.SettingFiles)
+			if files == nil {
+				files = map[string]string{}
+			}
+			files[variant.File] = text
+			component.SettingFiles = files
+		}
+		if field := variant.SignInConfiguration; field != nil {
+			if component.Traits, err = component.Traits.withSignInField(field.Path, text); err != nil {
+				return component, fmt.Errorf("setting %q: %w", variant.SettingRef, err)
+			}
+		}
 		for _, argument := range variant.Arguments {
 			command = append(command, strings.ReplaceAll(argument, appModuleSettingPlaceholder, text))
 		}
@@ -215,7 +263,7 @@ func CheckAppModuleV3Settings(module AppModuleV3) error {
 		if err != nil {
 			return fail(ErrInvalidModule, field, "%v", err)
 		}
-		if setting.Default == nil {
+		if setting.Default == nil && setting.Type != AppModuleSettingTypeIdentity {
 			return fail(ErrInvalidModule, field+".default", "setting %q must state the value the app runs with while it is unset", setting.ID)
 		}
 		realized := false
@@ -237,7 +285,8 @@ func CheckAppModuleV3Settings(module AppModuleV3) error {
 				if err != nil {
 					return fail(ErrInvalidModule, field, "%s: %v", component.ID, err)
 				}
-				changes = changes || !reflect.DeepEqual(selected.Environment, unset.Environment) || !slices.Equal(selected.Command, unset.Command)
+				changes = changes || !reflect.DeepEqual(selected.Environment, unset.Environment) || !slices.Equal(selected.Command, unset.Command) ||
+					!reflect.DeepEqual(selected.Traits, unset.Traits) || len(selected.SettingFiles) != 0
 			}
 			if !changes {
 				return fail(ErrInvalidModule, field, "setting %q changes nothing in %s", setting.ID, component.ID)
@@ -305,6 +354,14 @@ func appModuleSettingBindingsFree(setting AppModuleV3Setting, component AppModul
 		if variant.SettingRef != setting.ID {
 			continue
 		}
+		if (variant.Template != nil) != (setting.Type == AppModuleSettingTypeIdentity) {
+			return fmt.Errorf("setting %q: the identity and a template belong together", setting.ID)
+		}
+		if variant.Template != nil {
+			if err := resolvedplan.CheckBrandTemplate(variant.Template.Format, variant.Template.Parts); err != nil {
+				return fmt.Errorf("setting %q: %w", setting.ID, err)
+			}
+		}
 		for _, name := range variant.environmentNames() {
 			if owned[name] {
 				return fmt.Errorf("setting %q writes %s, which another binding owns", setting.ID, name)
@@ -340,6 +397,9 @@ func appModuleSettingSamples(setting AppModuleV3Setting) ([]string, error) {
 		return []string{"value"}, nil
 	case "time-zone":
 		return []string{"Europe/Berlin"}, nil
+	case AppModuleSettingTypeIdentity:
+		// One with a logo, so that every placeholder has something to show.
+		return []string{`{"accentHex":"#00a7c4","color":"teal","displayName":"Home","mark":{"form":"squircle","harmony":"tonal","kind":"symbol","material":"matte","symbol":"home"},"source":"stack_identity.v2"}`}, nil
 	}
 	return nil, fmt.Errorf("setting %q of type %s needs the compiler (planInput)", setting.ID, setting.Type)
 }
@@ -348,6 +408,9 @@ func appModuleSettingSamples(setting AppModuleV3Setting) ([]string, error) {
 // the component declares. A variable the component leaves to the image is the
 // author's statement about the pinned release.
 func appModuleSettingDefaultHolds(setting AppModuleV3Setting, component, unset AppModuleV3Component) error {
+	if setting.Type == AppModuleSettingTypeIdentity {
+		return nil // It has no default: without an identity the app keeps its own look.
+	}
 	text, err := AppModuleSettingText(setting.Default)
 	if err != nil {
 		return err

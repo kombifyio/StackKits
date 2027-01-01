@@ -34,7 +34,10 @@ from .api import KombifyClient
 from .auth import KombifyAuth, KombifyError, KombifySignInNeeded, KombifyUnavailable
 from .const import (
     API_ORIGIN,
+    AUTH_CLIENT_ID,
+    CONF_CLIENT_ID,
     CONF_CONNECTION_ID,
+    CONF_DEVICE_ID,
     CONF_REFRESH_TOKEN,
     CONNECTION_DISCONNECTED,
     CONNECTION_REMOVED,
@@ -42,6 +45,7 @@ from .const import (
     CONNECTION_UNPROVEN,
     DOMAIN,
 )
+from .device_sign_in import DeviceSignInTransport, device_keys
 from .home import HomeRefusal, async_home_command, check_place, home_camera, home_place, home_state
 from .media import MEDIA_OPERATIONS, Media
 from .support import backup_provider
@@ -167,10 +171,42 @@ async def async_end_disconnected(hass: HomeAssistant, entry: ConfigEntry, keep: 
 
     It is the last chance to finish a disconnect that kombify was interrupted in, so that is tried first, but not for long.
     """
-    if not entry.data[CONF_REFRESH_TOKEN]:
-        return
+    refresh_token = entry.data[CONF_REFRESH_TOKEN]
     session = async_get_clientsession(hass)
-    auth = KombifyAuth(session, entry.data[CONF_REFRESH_TOKEN], keep)
+    client_id = entry.data.get(CONF_CLIENT_ID, AUTH_CLIENT_ID)
+    device_id = entry.data.get(CONF_DEVICE_ID)
+    if device_id or client_id != AUTH_CLIENT_ID:
+        if not device_id:
+            raise KombifyUnavailable("device_id_missing")
+        key = await device_keys(hass).async_get(device_id)
+        if not refresh_token and key is None:
+            return
+        if key is None:
+            # Restored copy without this home's installation-local key: never touch the original home's sign-in.
+            _LOGGER.warning("Skipping remote sign-out because this copy holds no local key for its device record")
+            keep(refresh_token, "")
+            return
+        latest_refresh = refresh_token
+        connection_id = entry.data.get(CONF_CONNECTION_ID)
+        if refresh_token:
+            auth = KombifyAuth(session, refresh_token, keep, client_id=client_id)
+            try:
+                async with asyncio.timeout(_FINISH_TIMEOUT):
+                    if connection_id and (secret := await SetupSecret(hass, entry.entry_id).async_get()):
+                        await KombifyClient(session, auth).async_disconnect_home(connection_id, secret)
+            except (KombifyError, TimeoutError) as err:
+                _LOGGER.info("kombify could not be asked whether the disconnect is complete (%s)", type(err).__name__)
+            finally:
+                await auth.async_close()
+            latest_refresh = auth.refresh_token
+        await DeviceSignInTransport(session, key).async_revoke_self(device_id, key_store=device_keys(hass))
+        await device_keys(hass).async_forget(device_id)
+        if latest_refresh:
+            keep(latest_refresh, "")
+        return
+    if not refresh_token:
+        return
+    auth = KombifyAuth(session, refresh_token, keep, client_id=client_id)
     connection_id = entry.data.get(CONF_CONNECTION_ID)
     try:
         async with asyncio.timeout(_FINISH_TIMEOUT):

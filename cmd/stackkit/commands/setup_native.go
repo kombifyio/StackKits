@@ -399,6 +399,11 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if err != nil {
 				return fail(err)
 			}
+			if setup.ActionRefs[0] == appsetup.NextcloudOwnerLoginAction {
+				if err := offerNextcloudStarter(ctx, current, deployment); err != nil {
+					printWarning("Nextcloud works, but new people do not find the homelab's logo and templates there: %v", err)
+				}
+			}
 			if verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, current, inspectionOptions) != nil {
 				latest, err := inspectAuthority(ctx, workspace, specFile)
 				if err != nil {

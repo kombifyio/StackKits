@@ -427,7 +427,10 @@ func appModuleRenderMatchesBundle(
 		if !rendered || index < 0 {
 			return differs(component.ID, "selection")
 		}
-		declared := module.Components[index]
+		declared, err := engine.AppModuleWithSettings(module.Components[index], bundle.Settings)
+		if err != nil {
+			return err
+		}
 
 		if component.RouteHostLoopback != declared.Traits.RouteHostLoopback || component.ACMETLSALPNPort != declared.Traits.ACMETLSALPNPort ||
 			!slices.Equal(component.HostKernelCapabilities, declared.Traits.HostKernelCapabilities) || component.ImageID != "" {

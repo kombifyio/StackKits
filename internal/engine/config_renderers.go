@@ -297,6 +297,10 @@ chmod 0700 "$svc/run"
 	return b.String()
 }
 
+// HomeAssistantHomeNameEnvironment holds the name of the home; the setting
+// home-name of the Smart Home module fills it.
+const HomeAssistantHomeNameEnvironment = "STACKKIT_HOME_NAME"
+
 // HomeAssistantConfigurationYAML renders the StackKits-owned Home Assistant
 // baseline for a route host and the owner's notify choice.
 func HomeAssistantConfigurationYAML(host string, notify bool) string {
@@ -305,6 +309,9 @@ func HomeAssistantConfigurationYAML(host string, notify bool) string {
 default_config:
 
 auth_oidc: !include stackkit-oidc.yaml
+
+frontend:
+  themes: !include_dir_merge_named themes
 
 automation: !include automations.yaml
 script: !include scripts.yaml
@@ -323,7 +330,7 @@ kombify:
 	}
 	body.WriteString(`
 homeassistant:
-  name: Homelab
+  name: !env_var ` + HomeAssistantHomeNameEnvironment + ` Homelab
 `)
 	if host = strings.TrimSpace(host); host != "" {
 		body.WriteString("  external_url: https://")

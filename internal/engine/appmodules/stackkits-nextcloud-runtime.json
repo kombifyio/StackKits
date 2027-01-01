@@ -154,6 +154,11 @@
       },
       "help": "How much the app writes to its log; choose more detail only while you look for a problem.",
       "label": "Log detail"
+    },
+    {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
     }
   ],
   "route": {
@@ -211,9 +216,31 @@
       "entrypoint": [
         "/bin/sh",
         "-ec",
-        "echo '<?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)&&!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d->server))return $o; header_remove(\"Content-Length\"); $d->server.=$a; return json_encode($d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"
+        "echo '<?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)&&!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d->server))return $o; header_remove(\"Content-Length\"); $d->server.=$a; return json_encode($d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; if test -s /etc/stackkit/identity/nextcloud.sh; then install -m 0755 /etc/stackkit/identity/nextcloud.sh /docker-entrypoint-hooks.d/before-starting/stackkit-look.sh; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"
       ],
       "settingVariants": [
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "plain",
+            "parts": [
+              "#!/usr/bin/env php\n<?php\n// StackKits gives Nextcloud the name, colour, logo and background of this\n// homelab before each start. A value is written only while it is Nextcloud's own\n// default or the one written here last; what an administrator chose stays. A\n// failure never keeps Nextcloud from starting.\nfunction occ(string ...$arguments): ?string {\n\texec('php /var/www/html/occ --no-interaction ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>/dev/null', $lines, $code);\n\treturn $code === 0 ? implode(\"\\n\", $lines) : null;\n}\nfunction values(string $app): ?array {\n\t$listed = json_decode(occ('config:list', '--private', '--output=json', $app) ?? '', true);\n\treturn is_array($listed) ? ($listed['apps'][$app] ?? []) : null;\n}\n// What Nextcloud shows now: nothing of its own, or the digest of the file.\nfunction shown(array $theming, string $key): string {\n\t$file = glob(\"/var/www/html/data/appdata_*/theming/global/images/$key\")[0] ?? '';\n\treturn ($theming[$key . 'Mime'] ?? '') === '' || $file === '' ? '' : hash_file('sha256', $file);\n}\nfunction look(string $color, string $ground, string $background, string $logo): void {\n\t[$theming, $ours] = [values('theming'), values('stackkit')];\n\tif ($theming === null || $ours === null) {\n\t\treturn;\n\t}\n\t$name = trim((string)@file_get_contents('/etc/stackkit/identity/home-name'));\n\tforeach (['name' => $name, 'primary_color' => $color] as $key => $wanted) {\n\t\t[$now, $last] = [$theming[$key] ?? '', $ours[\"theming-$key\"] ?? ''];\n\t\tif ($wanted !== '' && $now !== $wanted && $now === $last && occ('theming:config', $key, $wanted) !== null) {\n\t\t\tocc('config:app:set', 'stackkit', \"theming-$key\", \"--value=$wanted\");\n\t\t}\n\t}\n\tforeach (['logo' => $logo, 'logoheader' => $logo, 'background' => $background] as $key => $uri) {\n\t\t[$source, $last] = [hash('sha256', $uri), explode(' ', $ours[\"theming-$key\"] ?? ' ')];\n\t\tif ($uri === '' || $last[0] === $source || shown($theming, $key) !== $last[1]) {\n\t\t\tcontinue;\n\t\t}\n\t\t$file = \"/tmp/stackkit-$key.svg\";\n\t\tfile_put_contents($file, base64_decode(substr($uri, strpos($uri, ',') + 1)));\n\t\tif (occ('theming:config', $key, $file) !== null) {\n\t\t\tif ($key === 'background') {\n\t\t\t\tocc('theming:config', 'background_color', $ground);\n\t\t\t}\n\t\t\tocc('config:app:set', 'stackkit', \"theming-$key\", \"--value=$source \" . shown(values('theming') ?? [], $key));\n\t\t}\n\t\tunlink($file);\n\t}\n}\n$look = ['{accent-strong}', '{ground-light}', '{background-light}'];",
+              "$logo = '{logo}';",
+              "try {\n\tlook(...$look, logo: $logo ?? '');\n} catch (Throwable) {\n\techo \"The look of this homelab was not set.\\n\"; // {accent}\n}\n"
+            ]
+          },
+          "file": "/etc/stackkit/identity/nextcloud.sh"
+        },
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "plain",
+            "parts": [
+              "{home-name}"
+            ]
+          },
+          "file": "/etc/stackkit/identity/home-name"
+        },
         {
           "settingRef": "language",
           "valueEnvironment": "NC_default_language"

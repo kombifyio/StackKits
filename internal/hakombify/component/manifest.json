@@ -21,6 +21,5 @@
   "requirements": [
     "PyQRCode==1.2.1"
   ],
-  "single_config_entry": true,
-  "version": "0.1.11"
+  "version": "0.1.12"
 }

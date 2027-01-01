@@ -166,6 +166,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ND_MUSICFOLDER: "/music"
 			}
 			settingVariants: [
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.backgroundDark, valueEnvironment: "ND_UILOGINBACKGROUNDURL"},
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.homeName, valueEnvironment: "ND_UIWELCOMEMESSAGE"},
 				{settingRef: "language", value: "auto", environment: {ND_DEFAULTLANGUAGE: ""}},
 				{settingRef: "language", value: "en", environment: {ND_DEFAULTLANGUAGE: "en"}},
 				{settingRef: "language", value: "de", environment: {ND_DEFAULTLANGUAGE: "de"}},

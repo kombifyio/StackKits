@@ -1,6 +1,11 @@
 package resolvedplan
 
-import "github.com/kombifyio/stackkits/internal/usecasecatalog"
+import (
+	"encoding/json"
+	"maps"
+
+	"github.com/kombifyio/stackkits/internal/usecasecatalog"
+)
 
 // An application module realizes most owner settings itself, through the
 // settingVariants of its components. The workload alternative lists them as
@@ -32,6 +37,42 @@ func splitModuleSettings(alternative, settings map[string]any) (module, plan map
 	}
 	return module, plan
 }
+
+// withHouseholdSettings adds what the tailored level fills in by itself: a
+// setting of the module that names a household fact, from the Stack Identity,
+// unless the owner set it. The owner's settings of the plan stay as written.
+func withHouseholdSettings(alternative, module map[string]any, level string, brand map[string]any) (map[string]any, error) {
+	household, _ := workloadSettingsContract(alternative)["household"].(map[string]any)
+	if len(household) == 0 || level != bootstrapLevelTailored || brand == nil {
+		return module, nil
+	}
+	filled := maps.Clone(module)
+	if filled == nil {
+		filled = map[string]any{}
+	}
+	for _, id := range sortedStringMapKeys(household) {
+		if current, set := filled[id]; set && current != "" {
+			continue
+		}
+		switch household[id] {
+		case HouseholdSettingHomeName:
+			filled[id] = brand["displayName"]
+		case HouseholdSettingIdentity:
+			encoded, err := json.Marshal(brand)
+			if err != nil {
+				return nil, err
+			}
+			filled[id] = string(encoded)
+		}
+	}
+	return filled, nil
+}
+
+// Facts a catalog alternative names in inputs.settings.household.
+const (
+	HouseholdSettingHomeName = "home-name"
+	HouseholdSettingIdentity = "identity"
+)
 
 // applyModuleSettings puts the module's own settings into its runtime.
 func applyModuleSettings(settings, runtime map[string]any) error {
@@ -66,6 +107,11 @@ func projectBoundModuleSettings(plan ResolvedPlan, catalog *indexedCatalog, modu
 		}
 		settings, _ := workload["settings"].(map[string]any)
 		moduleSettings, _ := splitModuleSettings(alternative, settings)
+		level, _ := workload["bootstrapLevel"].(string)
+		brand, _ := plan["brandProjection"].(map[string]any)
+		if moduleSettings, err = withHouseholdSettings(alternative, moduleSettings, level, brand); err != nil {
+			return err
+		}
 		return applyModuleSettings(moduleSettings, runtime)
 	}
 	return nil

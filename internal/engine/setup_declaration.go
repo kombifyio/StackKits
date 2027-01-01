@@ -11,8 +11,8 @@ import (
 // declaration. Preview and execution read the same two sources, so a module
 // outside both is shown without personalization and never reported as tailored.
 var personalizationRefsByModule = map[string][]string{
-	"stackkits-basement-core-lite-runtime":    {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding},
-	"stackkits-cloud-core-standalone-runtime": {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding},
+	"stackkits-basement-core-lite-runtime":    {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding, PersonalizePocketIDBranding},
+	"stackkits-cloud-core-standalone-runtime": {PersonalizeBaseHubBranding, PersonalizeTinyAuthBranding, PersonalizePocketIDBranding},
 	"stackkits-homepage-runtime":              {PersonalizeHomepageTailoring},
 	"stackkits-uptime-kuma-runtime":           {PersonalizeUptimeKumaTailoring},
 	"stackkits-homarr-runtime":                {PersonalizeHomarrTailoring},

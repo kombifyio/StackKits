@@ -9,8 +9,12 @@ API_ORIGIN: Final = "https://api.kombify.io"
 # A public OAuth client of the device grant (RFC 8628). It is an identifier, not a secret.
 AUTH_CLIENT_ID: Final = "hnovzaA6thagsgOYb5P2HdJp3mzg6iNg"
 AUTH_SCOPE: Final = "openid profile email offline_access"
+# Dedicated enrollment requests no offline_access so no unattributed bootstrap refresh token is created.
+AUTH_BOOTSTRAP_SCOPE: Final = "openid profile email"
 
 CONF_REFRESH_TOKEN: Final = "refresh_token"
+CONF_CLIENT_ID: Final = "client_id"
+CONF_DEVICE_ID: Final = "device_id"
 CONF_ASSISTANT: Final = "assistant"
 CONF_CONNECTION_ID: Final = "connection_id"
 # Why kombify refused this home's connection. While it is kept, only a new sign-in connects the home.

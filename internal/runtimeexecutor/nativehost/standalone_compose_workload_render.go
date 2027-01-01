@@ -247,6 +247,15 @@ func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
 	if err := applyPocketIDClientEnvironment(o.workspaceRoot, bundle, component, service, secretValues, configFiles); err != nil {
 		return err
 	}
+	if len(component.SettingFiles) != 0 {
+		files := make(map[string][]byte, len(component.SettingFiles))
+		for target, body := range component.SettingFiles {
+			files[target] = []byte(body)
+		}
+		if err := mountServiceFiles(service, configFiles, files, "a file of the household's look shadows another runtime file"); err != nil {
+			return err
+		}
+	}
 	applyApplicationPassword(bundle, component, facts.applicationPassword, service, secretValues)
 	return nil
 }

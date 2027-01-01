@@ -5,12 +5,66 @@
       "kombify_unreachable": "لا يمكن الوصول إلى kombify الآن. حاول مرة أخرى بعد قليل.",
       "reauth_successful": "تم ربط kombify من جديد. إذا كان الاتصال قد فُصل من قبل، فعيّن وكلاءك من جديد في Companion Studio.",
       "version_unknown": "لم تُراجَع kombify بعد مع Home Assistant {version}. حدِّث kombify أو انتظر إصدارها التالي.",
-      "wrong_account": "هذا حساب kombify مختلف. سجِّل الدخول بالحساب المرتبط بهذا المنزل."
+      "wrong_account": "هذا حساب kombify مختلف. سجِّل الدخول بالحساب المرتبط بهذا المنزل.",
+      "home_identity_unavailable": "لا يملك Home Assistant معرّف تثبيت صالحًا، لذلك لا يمكن السماح بشيء. تحقّق من مساحة تخزين Home Assistant.",
+      "local_read_confirmed": "تم السماح من جديد. ألصق الرمز في Homelab إذا لم تفعل ذلك بعد."
     },
     "progress": {
       "approve": "افتح [هذا الرابط]({link}) أو امسح رمز QR ضوئيًا، وتأكد من ظهور هذا الرمز:\n\n**{code}**\n\n{qr_code}\n\nتتابع هذه الصفحة من تلقاء نفسها."
     },
     "step": {
+      "user": {
+        "title": "ماذا تريد أن تُعِدّ؟",
+        "menu_options": {
+          "account": "توصيل kombify",
+          "local_read": "السماح لـ Homelab بفحص أتمتة واحدة"
+        },
+        "menu_option_descriptions": {
+          "account": "يصبح Companion مساعد منزلك. يتطلب حساب kombify.",
+          "local_read": "يبقى داخل منزلك ولا يحتاج إلى حساب. لا يعرف Homelab سوى نعم أو لا."
+        }
+      },
+      "local_read": {
+        "title": "أي أتمتة يُسمح بفحصها؟",
+        "description": "بعد انقطاع، يمكن لـ Homelab أن يسأل هل عادت هذه الأتمتة للعمل. لا يمكنه تشغيل أي شيء ولا يرى أي جهاز آخر.",
+        "data": {
+          "offer": "الرمز من Homelab",
+          "trigger": "ما الذي يشغّلها",
+          "automation": "الأتمتة",
+          "device": "الجهاز الذي تغيّره"
+        },
+        "submit": "متابعة"
+      },
+      "local_read_target": {
+        "title": "ما الذي يجب أن يُظهره {device} بعد ذلك؟",
+        "description": "تبقى هذه القيمة ثابتة. لا يمكن لـ Homelab أن يسأل عن قيمة أخرى.",
+        "data": {
+          "state": "الحالة",
+          "amount": "القيمة الدقيقة، فقط إن كانت مهمة"
+        },
+        "data_description": {
+          "amount": "السطوع من 1 إلى 255، والنسبة المئوية للمراوح والستائر، ودرجة الحرارة المستهدفة للتدفئة والتبريد."
+        },
+        "submit": "متابعة"
+      },
+      "local_read_confirm": {
+        "title": "هل تسمح لـ Homelab هذا بالفحص؟",
+        "description": "يمكنه طرح سؤال واحد: هل أعادت **{automation}**، التي شغّلها **{trigger}**، الجهاز **{device}** إلى **{target}**؟\n\nالجواب نعم أو لا. وقد يكشف أيضًا متى حدث ذلك. أزل هذا الإدخال لإنهاء ذلك فورًا.",
+        "submit": "السماح"
+      },
+      "local_read_again": {
+        "title": "هل تسمح بالفحص من جديد؟",
+        "description": "بعد استعادة نسخة احتياطية أو في نسخة مكررة، لا يُسمح بشيء حتى تؤكده هنا. يبقى السؤال نفسه: هل أعادت **{automation}**، التي شغّلها **{trigger}**، الجهاز **{device}** إلى **{target}**؟\n\nأنشئ رمزًا جديدًا في Homelab. إذا كانت هذه نسخة مكررة، فأزل هذا الإدخال بدلًا من ذلك.",
+        "data": {
+          "offer": "الرمز من Homelab"
+        },
+        "submit": "السماح"
+      },
+      "local_read_code": {
+        "title": "ألصق هذا الرمز في Homelab",
+        "description": "انسخه أولًا ثم تابع. يظهر هنا فقط ولا يحتوي على كلمة مرور.\n\n```\n{code}\n```",
+        "submit": "متابعة"
+      },
       "confirm": {
         "title": "ربط kombify",
         "description": "يصبح Companion من kombify المساعد في منزلك. كل ما عليك هو تأكيد رمز.",
@@ -29,6 +83,11 @@
       "old_sign_in": {
         "title": "لم ينتهِ تسجيل الدخول القديم بعد",
         "description": "فُصل هذا البيت، لكن تعذّر على kombify إنهاء تسجيل الدخول القديم الآن. حاول مجددًا. لا تحتاج إلى تأكيد رمز آخر.",
+        "submit": "حاول مجددًا"
+      },
+      "old_device_sign_in": {
+        "title": "لم ينتهِ تسجيل الدخول القديم بعد",
+        "description": "فُصل هذا البيت، لكن تعذّر على kombify تأكيد انتهاء تسجيل الدخول القديم. حاول مجددًا دون تأكيد رمز آخر، أو أزِل Home Assistant هذا في kombify ضمن «الإعدادات > الأجهزة > الأجهزة المسجّل دخولها».",
         "submit": "حاول مجددًا"
       },
       "reauth_confirm": {
@@ -51,6 +110,13 @@
           "selectable": "فقط حيث أختاره"
         }
       }
+    },
+    "error": {
+      "offer_invalid": "هذا الرمز غير صالح أو انتهت صلاحيته. أنشئ رمزًا جديدًا في Homelab.",
+      "offer_used": "سبق استخدام هذا الرمز. أنشئ رمزًا جديدًا في Homelab.",
+      "local_read_parts": "اختر أتمتة موجودة وما يشغّلها وجهازًا آخر تغيّره.",
+      "local_read_target": "لا يمكن للجهاز البقاء على هذه القيمة. اختر حالة أخرى أو اترك القيمة الدقيقة فارغة.",
+      "local_read_storage": "تعذّر الحفظ. قد يكون Home Assistant ينشئ نسخة احتياطية أو أن مساحة تخزينه ممتلئة. حاول مرة أخرى بعد قليل."
     }
   },
   "entity": {
@@ -72,6 +138,9 @@
     "kombify_unreachable": {
       "message": "لا يمكن الوصول إلى kombify الآن. حاول مرة أخرى بعد قليل."
     },
+    "removal_unconfirmed": {
+      "message": "تعذّر على kombify تأكيد تسجيل خروج Home Assistant هذا. حاول مرة أخرى أو أزِل Home Assistant هذا في kombify ضمن «الإعدادات > الأجهزة > الأجهزة المسجّل دخولها»."
+    },
     "sign_in_needed": {
       "message": "سجِّل الدخول إلى kombify من جديد."
     },
@@ -80,6 +149,15 @@
     },
     "voice_unavailable": {
       "message": "الصوت غير متاح الآن."
+    },
+    "local_read_confirm": {
+      "message": "أكّد من جديد ما يُسمح لـ Homelab بفحصه."
+    },
+    "local_read_storage": {
+      "message": "لا يمكن قراءة مساحة تخزين Home Assistant الآن."
+    },
+    "local_read_version": {
+      "message": "لم تتم مراجعة kombify لهذا الإصدار من Home Assistant بعد، لذلك لا يحصل Homelab على جواب. حدّث kombify أو انتظر إصداره التالي."
     }
   },
   "issues": {
@@ -93,11 +171,11 @@
     },
     "home_taken": {
       "title": "لدى kombify اتصال بالفعل لهذا الـ Home Assistant",
-      "description": "يوجد Home Assistant بمعرّف التثبيت نفسه متصل بحسابك بالفعل. قد يكون هو الأصل إذا كنت تستخدم هنا نسخة أو نسخة احتياطية مستعادة. لا ينقل kombify اتصاله إلى تثبيت آخر. إذا كانت هذه نسخة، فأزِل kombify من هنا، وسيبقى الاتصال الآخر قائمًا. إذا أردت استخدام Home Assistant هذا، فافصل الاتصال القديم في Companion Studio ضمن Home Assistant. ثم سجّل الدخول هنا من جديد وعيّن وكلاءك مرة أخرى."
+      "description": "يوجد Home Assistant بمعرّف التثبيت نفسه متصل بحسابك بالفعل. قد يكون هو الأصل إذا كنت تستخدم هنا نسخة أو نسخة احتياطية مستعادة. لا ينقل kombify اتصاله إلى تثبيت آخر. إذا كانت هذه نسخة، فأزِل kombify من هنا، وسيبقى الاتصال الآخر قائمًا. إذا أردت استخدام Home Assistant هذا، فافصل الاتصال القديم في Companion Studio ضمن «الإعدادات > التكاملات > Home Assistant». ثم سجّل الدخول هنا من جديد وعيّن وكلاءك مرة أخرى."
     },
     "home_unproven": {
       "title": "أعد ربط kombify بـ Home Assistant هذا",
-      "description": "لا يستطيع Home Assistant هذا إثبات أن اتصال kombify السابق يخصّه، لذلك لا يستخدمه kombify هنا. يبقى ذلك الاتصال وتعيينات وكلائك محفوظة في kombify. إذا كانت هذه نسخة، فأزِل kombify من هنا، وسيبقى الاتصال قائمًا. إذا أردت استخدام Home Assistant هذا، فافصل الاتصال القديم في Companion Studio ضمن Home Assistant. ثم سجّل الدخول هنا من جديد وعيّن وكلاءك مرة أخرى."
+      "description": "لا يستطيع Home Assistant هذا إثبات أن اتصال kombify السابق يخصّه، لذلك لا يستخدمه kombify هنا. يبقى ذلك الاتصال وتعيينات وكلائك محفوظة في kombify. إذا كانت هذه نسخة، فأزِل kombify من هنا، وسيبقى الاتصال قائمًا. إذا أردت استخدام Home Assistant هذا، فافصل الاتصال القديم في Companion Studio ضمن «الإعدادات > التكاملات > Home Assistant». ثم سجّل الدخول هنا من جديد وعيّن وكلاءك مرة أخرى."
     },
     "home_identity_unavailable": {
       "title": "تعذّر تحديد هذا المنزل",

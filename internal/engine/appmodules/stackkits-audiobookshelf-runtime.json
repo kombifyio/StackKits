@@ -15,10 +15,62 @@
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
+    "optionalPersonalizationRef": "personalize/application-settings",
     "setupMode": "on-demand",
     "setupActionRefs": [
       "audiobookshelf-owner-bootstrap"
-    ]
+    ],
+    "tailoring": {
+      "installation": {
+        "path": "/api/me",
+        "field": "id",
+        "signedIn": true
+      },
+      "signIn": {
+        "path": "/login",
+        "headers": {
+          "X-Return-Tokens": "true"
+        },
+        "body": {
+          "username": "{username}",
+          "password": "{password}"
+        },
+        "tokenField": "user.accessToken",
+        "sessionHeaders": {
+          "Authorization": "Bearer {token}"
+        },
+        "signOutPath": "/logout",
+        "refreshTokenField": "user.refreshToken",
+        "signOutHeaders": {
+          "X-Refresh-Token": "{refreshToken}"
+        }
+      },
+      "documents": [
+        {
+          "path": "/api/auth-settings",
+          "writeMethod": "PATCH",
+          "writeBody": "fields",
+          "settings": [
+            {
+              "id": "sign-in-message",
+              "title": "Name on the sign-in page",
+              "field": "authLoginCustomMessage",
+              "fact": "identity",
+              "defaults": [
+                null,
+                ""
+              ],
+              "template": {
+                "format": "html",
+                "parts": [
+                  "{home-name}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
   },
   "settings": [
     {

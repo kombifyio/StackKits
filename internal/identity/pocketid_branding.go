@@ -1,123 +1,231 @@
 package identity
 
 import (
+	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
+	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/pocketid"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
-var ErrPocketIDBrandingAuthorityOnly = errors.New("identity: Pocket ID branding requires the Authority")
+// pocketIDBrandingRecord names Pocket ID among the records of what StackKits
+// set in an application.
+const pocketIDBrandingRecord = "pocket-id"
 
-type PocketIDBrandingInput struct {
-	Workspace      string
-	BootstrapLevel engine.PersonalizationBootstrapLevel
-	Projection     *resolvedplan.BrandProjection
-	Client         *pocketid.Client
+// PocketIDBranding gives the sign-in page of this homelab the household's name,
+// accent, logo and background (engine.PersonalizePocketIDBranding). It writes
+// only what Pocket ID shipped with or what it wrote last. What a person chose in
+// Pocket ID stays, and so does all of it when somebody had given Pocket ID a
+// look before StackKits first came by. Only the Authority has a Pocket ID; on a
+// joined server there is nothing to do.
+type PocketIDBranding struct {
+	Workspace string
+	Brand     *resolvedplan.BrandProjection
+	// Client is Pocket ID's admin API; without it the local one is used.
+	Client *pocketid.Client
+
+	settings []engine.PersonalizedSetting
 }
 
-// pocketIDBranding is the resolved live branding: the app name and accent,
-// and the Stack Identity logo (nil when the projection has none).
-type pocketIDBranding struct {
-	configuration pocketid.BrandingConfiguration
-	logo          []byte
+// pocketIDLook is one part of the look.
+type pocketIDLook struct {
+	id, title string
+	current   func(pocketid.BrandingState) []byte
+	// want is nil when the identity has nothing for it.
+	want []byte
+	set  func(context.Context, *pocketid.Client) error
 }
 
-func brandingClient(input PocketIDBrandingInput) (*pocketid.Client, pocketIDBranding, bool, error) {
-	if input.Workspace == "" || homeJoined(input.Workspace) {
-		return nil, pocketIDBranding{}, false, ErrPocketIDBrandingAuthorityOnly
-	}
-	switch input.BootstrapLevel {
-	case engine.PersonalizationBootstrapClean, engine.PersonalizationBootstrapIdentity:
-		return nil, pocketIDBranding{}, true, nil
-	case engine.PersonalizationBootstrapTailored:
-	default:
-		return nil, pocketIDBranding{}, false, errors.New("identity: invalid bootstrap level")
-	}
-	owner, err := localevidence.LoadOwnerCustody(input.Workspace)
-	if err != nil {
-		return nil, pocketIDBranding{}, false, fmt.Errorf("%w: %v", ErrPocketIDBrandingAuthorityOnly, err)
-	}
-	key, err := localevidence.LoadOwnerKey(input.Workspace)
-	if err != nil || key.OwnerRef != owner.OwnerRef || key.KeyID != owner.KeyID {
-		return nil, pocketIDBranding{}, false, ErrPocketIDBrandingAuthorityOnly
-	}
-	if input.Projection == nil || input.Client == nil {
-		return nil, pocketIDBranding{}, false, errors.New("identity: branding projection and Pocket ID client are required")
-	}
-	name, err := resolvedplan.NormalizeBrandText(input.Projection.DisplayName, resolvedplan.BrandDisplayNameMaxRunes)
-	if err != nil {
-		return nil, pocketIDBranding{}, false, err
-	}
-	color, err := input.Projection.CSSColor()
-	if err != nil {
-		return nil, pocketIDBranding{}, false, err
-	}
-	// A projection without a renderable mark has no logo: Pocket ID keeps
-	// whatever logo and favicon it has.
-	logo, err := input.Projection.LogoSVG()
-	if errors.Is(err, resolvedplan.ErrNoBrandLogo) {
-		logo, err = nil, nil
-	}
-	if err != nil {
-		return nil, pocketIDBranding{}, false, err
-	}
-	client := *input.Client
-	client.AuthorityLock = localevidence.PocketIDConfigurationLock(input.Workspace)
-	return &client, pocketIDBranding{configuration: pocketid.BrandingConfiguration{AppName: name, AccentColor: color}, logo: logo}, false, nil
-}
+// Settings is the receipt of the last run.
+func (b *PocketIDBranding) Settings() []engine.PersonalizedSetting { return b.settings }
 
-func ApplyAuthorityPocketIDBranding(ctx context.Context, input PocketIDBrandingInput) error {
-	client, branding, skip, err := brandingClient(input)
-	if err != nil || skip {
-		return err
-	}
-	if err := client.ConfigureBranding(ctx, branding.configuration); err != nil {
-		return err
-	}
-	if branding.logo == nil {
+func (b *PocketIDBranding) Apply(ctx context.Context, _ any) error {
+	b.settings = nil
+	if homeJoined(b.Workspace) {
 		return nil
 	}
-	return client.ConfigureLogo(ctx, branding.logo)
-}
-
-// PocketIDBrandingExecutor adapts Authority-only Pocket ID live branding (app
-// name, accent and, when the projection has a mark, the Stack Identity logo as
-// login logo and favicon) to engine.PersonalizationExecutor. Cleanup intentionally refuses automatic
-// revert because Pocket ID branding replacement must be explicit.
-type PocketIDBrandingExecutor struct{}
-
-func (PocketIDBrandingExecutor) Apply(ctx context.Context, value any) error {
-	input, ok := value.(PocketIDBrandingInput)
-	if !ok {
-		return errors.New("identity: invalid Pocket ID branding input")
-	}
-	return ApplyAuthorityPocketIDBranding(ctx, input)
-}
-
-func (PocketIDBrandingExecutor) VerifyReadback(ctx context.Context, value any) error {
-	input, ok := value.(PocketIDBrandingInput)
-	if !ok {
-		return errors.New("identity: invalid Pocket ID branding input")
-	}
-	client, branding, skip, err := brandingClient(input)
-	if err != nil || skip {
+	client, parts, err := b.prepare()
+	if err != nil {
 		return err
 	}
-	err = client.VerifyBranding(ctx, branding.configuration)
-	if err == nil && branding.logo != nil {
-		err = client.VerifyLogo(ctx, branding.logo)
+	before, err := client.Branding(ctx)
+	if err != nil {
+		return err
 	}
-	if errors.Is(err, pocketid.ErrBrandingReadbackMismatch) {
-		return fmt.Errorf("%w: %w", engine.ErrReadbackMismatch, err)
+	file := appsetup.TailoringRecordFile{Workspace: b.Workspace, Workload: pocketIDBrandingRecord}
+	record, err := file.Load()
+	if err != nil {
+		return err
 	}
-	return err
+	if record.Key == "" {
+		if !before.Untouched() && !wearsLook(before, parts) {
+			for _, part := range parts {
+				b.report(part, engine.PersonalizedKept)
+			}
+			return nil
+		}
+		if record, err = newPocketIDBrandingRecord(before, parts); err != nil {
+			return err
+		}
+	}
+	for _, part := range parts {
+		if part.want == nil {
+			b.report(part, engine.PersonalizedNoSource)
+			continue
+		}
+		entry, now := record.Entries[part.id], brandingDigest(record, part.id, part.current(before))
+		// The logo is three uploads: one that was cut off is completed.
+		unfinished := part.id == "logo" && entry.Intent != ""
+		switch {
+		case now != entry.Set && now != entry.Intent && !unfinished:
+			b.report(part, engine.PersonalizedKept)
+			continue
+		case bytes.Equal(part.current(before), part.want):
+			b.report(part, engine.PersonalizedCurrent)
+			continue
+		}
+		// The intent comes first: an interrupted run knows its own value again.
+		entry.Set, entry.Intent = now, brandingDigest(record, part.id, part.want)
+		record.Entries[part.id] = entry
+		if err := file.Save(record); err != nil {
+			return err
+		}
+		if err := part.set(ctx, client); err != nil {
+			return err
+		}
+		entry.Set, entry.Intent = entry.Intent, ""
+		record.Entries[part.id] = entry
+		if err := file.Save(record); err != nil {
+			return err
+		}
+		b.report(part, engine.PersonalizedSet)
+	}
+	return nil
 }
 
-func (PocketIDBrandingExecutor) Cleanup(context.Context, any) error {
-	return errors.New("identity: Pocket ID branding cleanup requires an explicit replacement")
+// VerifyReadback confirms that every part StackKits set is what Pocket ID shows.
+func (b *PocketIDBranding) VerifyReadback(ctx context.Context, _ any) error {
+	if len(b.settings) == 0 {
+		return nil
+	}
+	client, parts, err := b.prepare()
+	if err != nil {
+		return err
+	}
+	after, err := client.Branding(ctx)
+	if err != nil {
+		return err
+	}
+	for i, part := range parts {
+		if b.settings[i].State == engine.PersonalizedSet && !bytes.Equal(part.current(after), part.want) {
+			return fmt.Errorf("%w: Pocket ID does not show the %s it was given", engine.ErrReadbackMismatch, part.title)
+		}
+	}
+	return nil
+}
+
+// Cleanup leaves the look in place: another one replaces it, or a person does.
+func (*PocketIDBranding) Cleanup(context.Context, any) error {
+	return errors.New("identity: the look of Pocket ID stays until another one replaces it")
+}
+
+func (b *PocketIDBranding) report(part pocketIDLook, state string) {
+	b.settings = append(b.settings, engine.PersonalizedSetting{ID: part.id, Title: part.title, State: state, Fact: engine.HouseholdFactIdentity})
+}
+
+func (b *PocketIDBranding) prepare() (*pocketid.Client, []pocketIDLook, error) {
+	if b.Brand == nil {
+		return nil, nil, errors.New("identity: Pocket ID needs a household identity to show")
+	}
+	name, err := resolvedplan.NormalizeBrandText(b.Brand.DisplayName, resolvedplan.BrandDisplayNameMaxRunes)
+	if err != nil {
+		return nil, nil, err
+	}
+	accent, err := b.Brand.CSSColor()
+	if err != nil {
+		return nil, nil, err
+	}
+	logo, err := b.Brand.LogoSVG()
+	if err != nil && !errors.Is(err, resolvedplan.ErrNoBrandLogo) {
+		return nil, nil, err
+	}
+	// Pocket ID shows one background in light and in dark mode, in an upright
+	// pane next to the sign-in.
+	background, err := b.Brand.BackgroundSVG(1200, 1440, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	client := b.Client
+	if client == nil {
+		key, err := localevidence.ReadBasementRuntimePocketIDAdminKey(b.Workspace)
+		if err != nil {
+			return nil, nil, err
+		}
+		client = pocketid.NewClient(localowner.PocketIDLocalAPI(), key)
+	}
+	locked := *client
+	locked.AuthorityLock = localevidence.PocketIDConfigurationLock(b.Workspace)
+	logos := bytes.Repeat(logo, 3)
+	if logo == nil {
+		logos = nil
+	}
+	return &locked, []pocketIDLook{
+		{id: "name", title: "Name on the sign-in page", want: []byte(name),
+			current: func(state pocketid.BrandingState) []byte { return []byte(state.AppName) },
+			set: func(ctx context.Context, client *pocketid.Client) error {
+				return client.ConfigureBranding(ctx, pocketid.BrandingConfiguration{AppName: name})
+			}},
+		{id: "accent", title: "Colour", want: []byte(accent),
+			current: func(state pocketid.BrandingState) []byte { return []byte(state.AccentColor) },
+			set: func(ctx context.Context, client *pocketid.Client) error {
+				return client.ConfigureBranding(ctx, pocketid.BrandingConfiguration{AccentColor: accent})
+			}},
+		{id: "logo", title: "Logo", want: logos,
+			current: func(state pocketid.BrandingState) []byte { return bytes.Join(state.Logo, nil) },
+			set:     func(ctx context.Context, client *pocketid.Client) error { return client.ConfigureLogo(ctx, logo) }},
+		{id: "background", title: "Background of the sign-in page", want: background,
+			current: func(state pocketid.BrandingState) []byte { return state.Background },
+			set: func(ctx context.Context, client *pocketid.Client) error {
+				return client.ConfigureBackground(ctx, background)
+			}},
+	}, nil
+}
+
+// wearsLook reports whether Pocket ID already shows exactly this look, as it
+// does on a server whose record was lost.
+func wearsLook(state pocketid.BrandingState, parts []pocketIDLook) bool {
+	for _, part := range parts {
+		if part.want != nil && !bytes.Equal(part.current(state), part.want) {
+			return false
+		}
+	}
+	return true
+}
+
+func newPocketIDBrandingRecord(state pocketid.BrandingState, parts []pocketIDLook) (appsetup.TailoringRecord, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return appsetup.TailoringRecord{}, err
+	}
+	record := appsetup.TailoringRecord{APIVersion: appsetup.TailoringRecordAPIVersion, Key: hex.EncodeToString(key), Entries: map[string]appsetup.TailoringRecordEntry{}}
+	for _, part := range parts {
+		record.Entries[part.id] = appsetup.TailoringRecordEntry{Set: brandingDigest(record, part.id, part.current(state))}
+	}
+	return record, nil
+}
+
+func brandingDigest(record appsetup.TailoringRecord, id string, value []byte) string {
+	mac := hmac.New(sha256.New, []byte(record.Key))
+	_, _ = mac.Write(append([]byte(id+"\x00"), value...))
+	return hex.EncodeToString(mac.Sum(nil))
 }

@@ -194,7 +194,8 @@ import "list"
 // #AppModuleV3HouseholdFact is something the applied plan already says about
 // the household: the name of the homelab, and the language, country and time
 // zone of system.locale and system.timezone. language is "de", locale "de-DE".
-#AppModuleV3HouseholdFact: "home-name" | "language" | "locale" | "country" | "time-zone"
+// identity is the look of the Stack Identity: its colour, logo and background.
+#AppModuleV3HouseholdFact: "home-name" | "language" | "locale" | "country" | "time-zone" | "identity"
 
 // #AppModuleV3Tailoring sets an application up for the household it runs in,
 // after its owner setup and only at the tailored level. It uses the
@@ -204,9 +205,12 @@ import "list"
 // application's own default or the value StackKits set last, a value a person
 // changed is theirs for good, and the receipt names settings, never values.
 #AppModuleV3Tailoring: {
-	// installation is readable without signing in and stays the same for one
-	// installation. A new installation starts a new record.
-	installation: {path: #AppModuleV3ApiPath, field: #AppModuleV3ApiField}
+	// installation stays the same for one installation; a new one starts a new
+	// record. It is readable without signing in unless signedIn says otherwise.
+	installation: {path: #AppModuleV3ApiPath, field: #AppModuleV3ApiField, signedIn?: true}
+	// answer is set for an application that wraps every answer and reports an
+	// error in codeField (0 is success) instead of the HTTP status.
+	answer?: {codeField: #AppModuleV3ApiField, dataField: #AppModuleV3ApiField}
 	// signIn exchanges the owner account for a session. A value may hold
 	// {username}, {email} or {password}, a session header {token}.
 	signIn: {
@@ -215,19 +219,48 @@ import "list"
 		body: [string]:     string
 		tokenField: #AppModuleV3ApiField
 		sessionHeaders: [string]: string
-		signOutPath?: #AppModuleV3ApiPath
+		// signOutPath ends the session. An application that wants its refresh
+		// token for that names it here as {refreshToken}.
+		signOutPath?:       #AppModuleV3ApiPath
+		signOutMethod?:     "DELETE"
+		refreshTokenField?: #AppModuleV3ApiField
+		signOutBody?: [string]:    string
+		signOutHeaders?: [string]: string
 	}
 	documents?: [...#AppModuleV3TailoringDocument] & list.MinItems(1)
 	folders?: [...#AppModuleV3TailoringFolders] & list.MinItems(1)
+	pictures?: [...#AppModuleV3TailoringPicture] & list.MinItems(1)
+	// starter names the adapter that puts example content into a library that
+	// is still empty, once: photos and the household's pictures, or its logo,
+	// wallpapers and letter template. What a person deletes does not come back.
+	starter?: "immich-photos" | "cloudreve-files"
+}
+
+// #AppModuleV3TailoringPicture is one picture of the Stack Identity the
+// application keeps as a file. GET path answers the picture it shows now, POST
+// path replaces it; enabled is the setting that shows it, off by default.
+#AppModuleV3TailoringPicture: {
+	id:       #AppModuleV3Slug
+	title:    string & !=""
+	picture:  "logo" | "background-dark" | "background-light"
+	path:     #AppModuleV3ApiPath
+	encoding: "raw" | "base64"
+	enabled: {path: #AppModuleV3ApiPath, writeMethod: "POST" | "PUT" | "PATCH", field: #AppModuleV3ApiField}
 }
 
 // #AppModuleV3TailoringDocument is one JSON settings document. writeBody
 // "document" returns the whole document with only the declared fields changed;
-// "fields" sends the changed fields alone.
+// "fields" sends the changed fields alone, inside writeField if it is set.
+// readBody is set for an application that answers its settings to a POST.
 #AppModuleV3TailoringDocument: {
 	path:        #AppModuleV3ApiPath
 	writeMethod: "POST" | "PUT" | "PATCH"
 	writeBody:   "document" | "fields"
+	readBody?: {...}
+	writeField?: #AppModuleV3ApiField
+	if writeField != _|_ {
+		writeBody: "fields"
+	}
 	settings: [...{
 		id: #AppModuleV3Slug
 		// title is what the receipt and the preview call the setting.
@@ -239,6 +272,14 @@ import "list"
 		// allowed lists the values the application offers, as objects with
 		// that field. A fact it does not offer sets nothing.
 		allowed?: {path: #AppModuleV3ApiPath, field: #AppModuleV3ApiField}
+		// template makes the value from the Stack Identity.
+		template?: #AppModuleV3IdentityTemplate
+		if fact == "identity" {
+			template: _
+		}
+		if template != _|_ {
+			fact: "identity"
+		}
 	}] & list.MinItems(1)
 }
 

@@ -1,18 +1,19 @@
 package pocketid
 
-// Login logo and favicon (Pocket ID v3.0.0 application assets):
+// Login logo, favicon and login background (Pocket ID application assets):
 //
-//   - PUT /api/admin/application-assets/logo?light=true|false and
-//     PUT /api/admin/application-assets/favicon take a multipart "file"; the file
-//     name's extension selects the type. An SVG is stored unchanged: metadata
-//     stripping only rewrites JPEG, PNG and WebP.
+//   - PUT /api/admin/application-assets/logo?light=true|false, .../favicon and
+//     .../background take a multipart "file"; the file name's extension selects
+//     the type. An SVG is stored unchanged: metadata stripping only rewrites
+//     JPEG, PNG and WebP.
 //   - GET /api/application-assets/logo?light=...&default=false returns the
 //     stored bytes, or 404 when no custom logo is set (default=true would fall
-//     back to the bundled Pocket ID logo). The favicon has no bundled default.
+//     back to the bundled Pocket ID logo). The favicon and the background answer
+//     their bundled picture while no other one is stored.
 //
-// The SVG is the Stack Identity logo StackKits renders on the node from the
-// closed brand projection (resolvedplan.BrandProjection.LogoSVG); this client
-// never accepts a URL or a person-authored file.
+// The SVGs are the Stack Identity logo and background StackKits renders on the
+// node from the closed brand projection (resolvedplan.BrandProjection.LogoSVG
+// and BackgroundSVG); this client never accepts a URL or a person-authored file.
 
 import (
 	"bytes"
@@ -46,6 +47,11 @@ var brandingLogoImages = []brandingImage{
 	{put: "/api/admin/application-assets/favicon", get: "/api/application-assets/favicon?default=false"},
 }
 
+// brandingBackgroundImages is the picture behind the sign-in.
+var brandingBackgroundImages = []brandingImage{
+	{put: "/api/admin/application-assets/background", get: "/api/application-assets/background"},
+}
+
 func validateBrandingLogo(svg []byte) error {
 	if len(svg) == 0 || len(svg) > maxBrandingLogoSize || !utf8.Valid(svg) ||
 		!bytes.HasPrefix(svg, []byte("<svg ")) || !bytes.HasSuffix(bytes.TrimRight(svg, "\n"), []byte("</svg>")) {
@@ -58,6 +64,15 @@ func validateBrandingLogo(svg []byte) error {
 // favicon under the configuration lock. Only images whose stored bytes differ
 // are uploaded, and every upload is read back.
 func (c *Client) ConfigureLogo(ctx context.Context, svg []byte) error {
+	return c.configureImages(ctx, "logo", brandingLogoImages, svg)
+}
+
+// ConfigureBackground sets svg as the picture behind Pocket ID's sign-in.
+func (c *Client) ConfigureBackground(ctx context.Context, svg []byte) error {
+	return c.configureImages(ctx, "background", brandingBackgroundImages, svg)
+}
+
+func (c *Client) configureImages(ctx context.Context, what string, images []brandingImage, svg []byte) error {
 	if err := validateBrandingLogo(svg); err != nil {
 		return err
 	}
@@ -66,50 +81,74 @@ func (c *Client) ConfigureLogo(ctx context.Context, svg []byte) error {
 		return err
 	}
 	defer unlock()
-	for _, image := range brandingLogoImages {
+	for _, image := range images {
 		current, err := c.readApplicationImage(ctx, image.get)
 		if err != nil {
-			return fmt.Errorf("configure logo: %w", err)
+			return fmt.Errorf("configure %s: %w", what, err)
 		}
 		if bytes.Equal(current, svg) {
 			continue
 		}
 		if err := c.uploadApplicationImage(ctx, image.put, svg); err != nil {
-			return fmt.Errorf("configure logo: %w", err)
+			return fmt.Errorf("configure %s: %w", what, err)
 		}
 		readback, err := c.readApplicationImage(ctx, image.get)
 		if err != nil {
-			return fmt.Errorf("configure logo: %w", err)
+			return fmt.Errorf("configure %s: %w", what, err)
 		}
 		if !bytes.Equal(readback, svg) {
-			return fmt.Errorf("configure logo: %s: %w", image.get, ErrBrandingReadbackMismatch)
+			return fmt.Errorf("configure %s: %s: %w", what, image.get, ErrBrandingReadbackMismatch)
 		}
 	}
 	return nil
 }
 
-// VerifyLogo reads the light and dark login logo and the favicon under the
-// configuration lock and returns ErrBrandingReadbackMismatch when one of them
-// is not svg.
-func (c *Client) VerifyLogo(ctx context.Context, svg []byte) error {
-	if err := validateBrandingLogo(svg); err != nil {
-		return err
-	}
+// BrandingState is what Pocket ID shows now. The pictures are what it serves: a
+// missing logo is nil, the favicon and the background are its own while nobody
+// stored another one.
+type BrandingState struct {
+	AppName     string
+	AccentColor string
+	// Logo holds the light and the dark login logo and the favicon.
+	Logo       [][]byte
+	Background []byte
+}
+
+// DefaultAppName is the name Pocket ID carries until somebody gives it one.
+const DefaultAppName = "Pocket ID"
+
+// Untouched reports whether nobody has given Pocket ID a look of its own.
+func (s BrandingState) Untouched() bool {
+	return s.AppName == DefaultAppName && s.AccentColor == "" && s.Logo[0] == nil && s.Logo[1] == nil
+}
+
+// Branding reads the current look under the configuration lock.
+func (c *Client) Branding(ctx context.Context) (BrandingState, error) {
+	var state BrandingState
 	unlock, err := c.lockConfiguration(ctx)
 	if err != nil {
-		return err
+		return state, err
 	}
 	defer unlock()
-	for _, image := range brandingLogoImages {
-		actual, err := c.readApplicationImage(ctx, image.get)
-		if err != nil {
-			return fmt.Errorf("verify logo: %w", err)
-		}
-		if !bytes.Equal(actual, svg) {
-			return fmt.Errorf("verify logo: %s: %w", image.get, ErrBrandingReadbackMismatch)
-		}
+	configuration, err := c.readApplicationConfiguration(ctx)
+	if err != nil {
+		return state, err
 	}
-	return nil
+	state.AppName = configuration["appName"]
+	if state.AccentColor, err = appearancePrimary(configuration["appearance"]); err != nil {
+		return state, err
+	}
+	for _, image := range brandingLogoImages {
+		content, err := c.readApplicationImage(ctx, image.get)
+		if err != nil {
+			return state, fmt.Errorf("read logo: %w", err)
+		}
+		state.Logo = append(state.Logo, content)
+	}
+	if state.Background, err = c.readApplicationImage(ctx, brandingBackgroundImages[0].get); err != nil {
+		return state, fmt.Errorf("read background: %w", err)
+	}
+	return state, nil
 }
 
 // readApplicationImage returns the stored image bytes, or nil when Pocket ID

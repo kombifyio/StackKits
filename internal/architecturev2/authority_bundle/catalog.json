@@ -26061,17 +26061,6 @@
             },
             {
               "bindAddress": "127.0.0.1",
-              "componentRef": "router",
-              "exposure": "remote-private",
-              "id": "router-admin",
-              "port": 8080,
-              "sharing": "exclusive",
-              "sourceServiceRefs": [],
-              "targetPort": 8080,
-              "transport": "tcp"
-            },
-            {
-              "bindAddress": "127.0.0.1",
               "componentRef": "pocketid",
               "exposure": "remote-private",
               "id": "pocketid-direct",
@@ -26235,17 +26224,6 @@
               "sharing": "virtual-host",
               "sourceServiceRefs": [],
               "targetPort": 443,
-              "transport": "tcp"
-            },
-            {
-              "bindAddress": "127.0.0.1",
-              "componentRef": "router",
-              "exposure": "remote-private",
-              "id": "router-admin",
-              "port": 8080,
-              "sharing": "exclusive",
-              "sourceServiceRefs": [],
-              "targetPort": 8080,
               "transport": "tcp"
             },
             {
@@ -26414,17 +26392,6 @@
               "sharing": "virtual-host",
               "sourceServiceRefs": [],
               "targetPort": 443,
-              "transport": "tcp"
-            },
-            {
-              "bindAddress": "127.0.0.1",
-              "componentRef": "router",
-              "exposure": "remote-private",
-              "id": "router-admin",
-              "port": 8080,
-              "sharing": "exclusive",
-              "sourceServiceRefs": [],
-              "targetPort": 8080,
               "transport": "tcp"
             },
             {
@@ -31501,7 +31468,7 @@
             "entrypoint": [
               "/bin/sh",
               "-ec",
-              "echo '\u003c?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)\u0026\u0026!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d-\u003eserver))return $o; header_remove(\"Content-Length\"); $d-\u003eserver.=$a; return json_encode($d);});}}' \u003e /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php \u003e /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem \u003e\u003e /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout \u0026\u0026 exec /entrypoint.sh apache2-foreground"
+              "echo '\u003c?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)\u0026\u0026!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d-\u003eserver))return $o; header_remove(\"Content-Length\"); $d-\u003eserver.=$a; return json_encode($d);});}}' \u003e /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php \u003e /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem \u003e\u003e /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; if test -s /etc/stackkit/identity/nextcloud.sh; then install -m 0755 /etc/stackkit/identity/nextcloud.sh /docker-entrypoint-hooks.d/before-starting/stackkit-look.sh; fi; busybox crond -L /dev/stdout \u0026\u0026 exec /entrypoint.sh apache2-foreground"
             ],
             "environment": {
               "NEXTCLOUD_ADMIN_USER": "owner",
@@ -39076,7 +39043,7 @@
             "command": [
               "/bin/sh",
               "-ec",
-              "gitea -c \"$GITEA_APP_INI\" migrate \u0026\u0026 users=$(gitea -c \"$GITEA_APP_INI\" admin user list) \u0026\u0026 owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ \u0026\u0026 $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') \u0026\u0026 if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' \u003e\u00262; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' \u003e\u00262; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi \u0026\u0026 exec gitea -c \"$GITEA_APP_INI\" web"
+              "(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" \u0026\u0026 cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' \u003e\u00262; gitea -c \"$GITEA_APP_INI\" migrate \u0026\u0026 users=$(gitea -c \"$GITEA_APP_INI\" admin user list) \u0026\u0026 owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ \u0026\u0026 $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') \u0026\u0026 if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' \u003e\u00262; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' \u003e\u00262; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi \u0026\u0026 exec gitea -c \"$GITEA_APP_INI\" web"
             ],
             "dependsOn": [],
             "environment": {
@@ -39488,7 +39455,7 @@
             "command": [
               "/bin/sh",
               "-ec",
-              "forgejo migrate \u0026\u0026 users=$(forgejo admin user list) \u0026\u0026 owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ \u0026\u0026 $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') \u0026\u0026 if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' \u003e\u00262; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' \u003e\u00262; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi \u0026\u0026 exec forgejo web"
+              "(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" \u0026\u0026 cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' \u003e\u00262; forgejo migrate \u0026\u0026 users=$(forgejo admin user list) \u0026\u0026 owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ \u0026\u0026 $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') \u0026\u0026 if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' \u003e\u00262; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' \u003e\u00262; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi \u0026\u0026 exec forgejo web"
             ],
             "companionEnvironment": [
               {
@@ -65664,6 +65631,9 @@
                   "type": "string"
                 }
               ],
+              "household": {
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "machine-learning",
                 "model-keep-minutes",
@@ -65844,6 +65814,9 @@
                   "type": "string"
                 }
               ],
+              "household": {
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "process-damaged-images",
                 "time-zone",
@@ -66239,6 +66212,9 @@
                   "type": "number"
                 }
               ],
+              "household": {
+                "instance-name": "home-name"
+              },
               "moduleRefs": [
                 "instance-name",
                 "disable-registration",
@@ -66723,6 +66699,9 @@
                   "type": "string"
                 }
               ],
+              "household": {
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "language",
                 "phone-region",
@@ -69440,6 +69419,10 @@
                   "type": "string"
                 }
               ],
+              "household": {
+                "instance-name": "home-name",
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "instance-name",
                 "default-theme",
@@ -69681,6 +69664,10 @@
                   "type": "string"
                 }
               ],
+              "household": {
+                "instance-name": "home-name",
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "instance-name",
                 "default-theme",
@@ -69914,6 +69901,7 @@
             },
             "settings": {
               "allowedRefs": [
+                "instance-name",
                 "ocr-languages",
                 "ocr-mode",
                 "date-order",
@@ -69925,6 +69913,14 @@
                 "parallel-jobs"
               ],
               "descriptors": [
+                {
+                  "default": "Paperless-ngx",
+                  "help": "The name people see at the top of the page and in the browser tab.",
+                  "key": "instance-name",
+                  "label": "Name of the app",
+                  "maxLength": 60,
+                  "type": "string"
+                },
                 {
                   "default": "eng",
                   "help": "Text recognition reads these languages; the choice applies to new documents.",
@@ -70045,7 +70041,12 @@
                   "type": "number"
                 }
               ],
+              "household": {
+                "instance-name": "home-name",
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
+                "instance-name",
                 "ocr-languages",
                 "ocr-mode",
                 "date-order",
@@ -71838,6 +71839,9 @@
                   "type": "boolean"
                 }
               ],
+              "household": {
+                "stack-identity": "identity"
+              },
               "moduleRefs": [
                 "language",
                 "default-theme",
@@ -73368,7 +73372,8 @@
                 "lan-discovery",
                 "matter-server",
                 "homekit-bridge-ip",
-                "kombify-notify"
+                "kombify-notify",
+                "home-name"
               ],
               "descriptors": [
                 {
@@ -73391,7 +73396,22 @@
                   "key": "homekit-bridge-ip",
                   "label": "Private IPv4 address for Apple Home",
                   "type": "string"
+                },
+                {
+                  "default": "Homelab",
+                  "help": "Home Assistant shows it as the name of your home.",
+                  "key": "home-name",
+                  "label": "Name of your home",
+                  "maxLength": 60,
+                  "type": "string"
                 }
+              ],
+              "household": {
+                "home-name": "home-name",
+                "stack-identity": "identity"
+              },
+              "moduleRefs": [
+                "home-name"
               ],
               "requiredRefs": []
             }

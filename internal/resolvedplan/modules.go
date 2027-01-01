@@ -163,6 +163,15 @@ func (c *Compiler) resolveSelectedModule(spec *specView, resolved *resolution, m
 			return nil, nil, nil, err
 		}
 		ownSettings, planSettings := splitModuleSettings(workload.alternative, workload.settings)
+		if workload.runtimeAdapterID == componentReleaseAdapter {
+			brand, err := buildBrandProjection(spec.originalSpec)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if ownSettings, err = withHouseholdSettings(workload.alternative, ownSettings, workload.setupLevel, brand); err != nil {
+				return nil, nil, nil, err
+			}
+		}
 		rawIntent = map[string]any{
 			"enabled":        true,
 			"settings":       planSettings,

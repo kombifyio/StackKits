@@ -5,12 +5,66 @@
       "kombify_unreachable": "No se puede acceder a kombify en este momento. Inténtalo de nuevo en un momento.",
       "reauth_successful": "kombify vuelve a estar conectado. Si antes se había desconectado la conexión, vuelve a asignar tus agentes en Companion Studio.",
       "version_unknown": "kombify aún no se ha revisado para Home Assistant {version}. Actualiza kombify o espera a la próxima versión.",
-      "wrong_account": "Esta es otra cuenta de kombify. Inicia sesión con la cuenta a la que está conectada esta casa."
+      "wrong_account": "Esta es otra cuenta de kombify. Inicia sesión con la cuenta a la que está conectada esta casa.",
+      "home_identity_unavailable": "Home Assistant no tiene un identificador de instalación válido, así que no se puede permitir nada. Revisa el almacenamiento de Home Assistant.",
+      "local_read_confirmed": "Permitido de nuevo. Pega el código en tu Homelab si aún no lo has hecho."
     },
     "progress": {
       "approve": "Abre [este enlace]({link}) o escanea el código QR y comprueba que muestra este código:\n\n**{code}**\n\n{qr_code}\n\nEsta página continúa sola."
     },
     "step": {
+      "user": {
+        "title": "¿Qué quieres configurar?",
+        "menu_options": {
+          "account": "Conectar kombify",
+          "local_read": "Permitir que un Homelab compruebe una automatización"
+        },
+        "menu_option_descriptions": {
+          "account": "El Companion se convierte en el asistente de tu casa. Necesita una cuenta de kombify.",
+          "local_read": "Se queda en tu casa y no necesita cuenta. El Homelab solo sabe si es sí o no."
+        }
+      },
+      "local_read": {
+        "title": "¿Qué automatización se puede comprobar?",
+        "description": "Tras un fallo, tu Homelab puede preguntar si esta automatización vuelve a funcionar. No puede accionar nada ni ve otros dispositivos.",
+        "data": {
+          "offer": "Código de tu Homelab",
+          "trigger": "Qué la inicia",
+          "automation": "Automatización",
+          "device": "Dispositivo que cambia"
+        },
+        "submit": "Continuar"
+      },
+      "local_read_target": {
+        "title": "¿Qué debe mostrar {device} después?",
+        "description": "Este valor queda fijado. Tu Homelab no puede preguntar por otro.",
+        "data": {
+          "state": "Estado",
+          "amount": "Valor exacto, solo si importa"
+        },
+        "data_description": {
+          "amount": "Brillo de 1 a 255, porcentaje en ventiladores y persianas, temperatura objetivo en calefacción y refrigeración."
+        },
+        "submit": "Continuar"
+      },
+      "local_read_confirm": {
+        "title": "¿Permitir que este Homelab lo compruebe?",
+        "description": "Puede hacer una pregunta: ¿**{automation}**, iniciada por **{trigger}**, ha vuelto a poner **{device}** en **{target}**?\n\nLa respuesta es sí o no. También permite saber cuándo ocurrió. Elimina esta entrada para terminarlo de inmediato.",
+        "submit": "Permitir"
+      },
+      "local_read_again": {
+        "title": "¿Permitir de nuevo la comprobación?",
+        "description": "Tras restaurar una copia de seguridad o en una copia, no se permite nada hasta que lo confirmes aquí. La pregunta es la misma: ¿**{automation}**, iniciada por **{trigger}**, ha vuelto a poner **{device}** en **{target}**?\n\nCrea un código nuevo en tu Homelab. Si esto es una copia, elimina esta entrada.",
+        "data": {
+          "offer": "Código de tu Homelab"
+        },
+        "submit": "Permitir"
+      },
+      "local_read_code": {
+        "title": "Pega este código en tu Homelab",
+        "description": "Cópialo primero y luego continúa. Solo se muestra aquí y no contiene ninguna contraseña.\n\n```\n{code}\n```",
+        "submit": "Continuar"
+      },
       "confirm": {
         "title": "Conectar kombify",
         "description": "El Companion de kombify será el asistente de tu casa. Solo tienes que confirmar un código.",
@@ -29,6 +83,11 @@
       "old_sign_in": {
         "title": "La sesión anterior aún no ha terminado",
         "description": "Este hogar se desconectó, pero kombify no ha podido cerrar ahora la sesión anterior. Inténtalo de nuevo. No tienes que confirmar otro código.",
+        "submit": "Reintentar"
+      },
+      "old_device_sign_in": {
+        "title": "La sesión anterior aún no ha terminado",
+        "description": "Este hogar se desconectó, pero kombify no pudo confirmar que se haya cerrado la sesión anterior. Inténtalo de nuevo sin confirmar otro código, o quita este Home Assistant en kombify, en Ajustes > Dispositivos > Dispositivos con sesión iniciada.",
         "submit": "Reintentar"
       },
       "reauth_confirm": {
@@ -51,6 +110,13 @@
           "selectable": "Solo donde yo lo elija"
         }
       }
+    },
+    "error": {
+      "offer_invalid": "Este código no es válido o ha caducado. Crea uno nuevo en tu Homelab.",
+      "offer_used": "Este código ya se ha usado. Crea uno nuevo en tu Homelab.",
+      "local_read_parts": "Elige una automatización existente, lo que la inicia y otro dispositivo que cambie.",
+      "local_read_target": "El dispositivo no puede mantener ese valor. Elige otro estado o deja vacío el valor exacto.",
+      "local_read_storage": "No se ha podido guardar. Puede que Home Assistant esté haciendo una copia de seguridad o que su almacenamiento esté lleno. Inténtalo de nuevo en un momento."
     }
   },
   "entity": {
@@ -72,6 +138,9 @@
     "kombify_unreachable": {
       "message": "No se puede acceder a kombify en este momento. Inténtalo de nuevo en un momento."
     },
+    "removal_unconfirmed": {
+      "message": "kombify no pudo confirmar que se haya cerrado la sesión de este Home Assistant. Inténtalo de nuevo o quita este Home Assistant en kombify, en Ajustes > Dispositivos > Dispositivos con sesión iniciada."
+    },
     "sign_in_needed": {
       "message": "Vuelve a iniciar sesión en kombify."
     },
@@ -80,6 +149,15 @@
     },
     "voice_unavailable": {
       "message": "La voz no está disponible en este momento."
+    },
+    "local_read_confirm": {
+      "message": "Confirma de nuevo qué puede comprobar tu Homelab."
+    },
+    "local_read_storage": {
+      "message": "Ahora mismo no se puede leer el almacenamiento de Home Assistant."
+    },
+    "local_read_version": {
+      "message": "kombify aún no se ha revisado para esta versión de Home Assistant, así que tu Homelab no recibe respuesta. Actualiza kombify o espera a la próxima versión."
     }
   },
   "issues": {
@@ -93,11 +171,11 @@
     },
     "home_taken": {
       "title": "kombify ya tiene una conexión para este Home Assistant",
-      "description": "Un Home Assistant con el mismo identificador de instalación ya está conectado a tu cuenta. Puede ser el original si aquí usas una copia o una copia de seguridad restaurada. kombify no traspasa su conexión. Si esto es una copia, elimina kombify aquí; la otra conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
+      "description": "Un Home Assistant con el mismo identificador de instalación ya está conectado a tu cuenta. Puede ser el original si aquí usas una copia o una copia de seguridad restaurada. kombify no traspasa su conexión. Si esto es una copia, elimina kombify aquí; la otra conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Ajustes > Integraciones > Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
     },
     "home_unproven": {
       "title": "Vuelve a vincular kombify con este Home Assistant",
-      "description": "Este Home Assistant no puede demostrar que su conexión anterior de kombify le pertenece, así que kombify no la usa aquí. Esa conexión y las asignaciones de tus agentes siguen guardadas en kombify. Si esto es una copia, elimina kombify aquí; la conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
+      "description": "Este Home Assistant no puede demostrar que su conexión anterior de kombify le pertenece, así que kombify no la usa aquí. Esa conexión y las asignaciones de tus agentes siguen guardadas en kombify. Si esto es una copia, elimina kombify aquí; la conexión se conserva. Si quieres usar este Home Assistant, desconecta la conexión anterior en Companion Studio, en Ajustes > Integraciones > Home Assistant. Después, inicia sesión aquí de nuevo y vuelve a asignar tus agentes."
     },
     "home_identity_unavailable": {
       "title": "No se pudo identificar este hogar",

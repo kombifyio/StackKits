@@ -164,7 +164,11 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["forgejo"]
-			command: ["/bin/sh", "-ec", "forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web"]
+						// The start puts the logo of a homelab with a Stack Identity where the
+			// application looks for one of its own; a logo a person put there, or took
+			// away, stays as it is. Mounting the file there instead would leave the
+			// application's folder to root.
+			command: ["/bin/sh", "-ec", "(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" && cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' >&2; forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web"]
 			environmentFromRoute: {
 				FORGEJO__server__ROOT_URL: "https-root-url"
 			}
@@ -181,6 +185,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
 			}
 			settingVariants: [
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.logoFile, file: "/etc/stackkit/identity/logo.svg"},
 				{settingRef: "instance-name", valueEnvironment: "FORGEJO____APP_NAME"},
 				{settingRef: "default-theme", value: "auto", environment: {FORGEJO__ui__DEFAULT_THEME: "forgejo-auto"}},
 				{settingRef: "default-theme", value: "light", environment: {FORGEJO__ui__DEFAULT_THEME: "forgejo-light"}},

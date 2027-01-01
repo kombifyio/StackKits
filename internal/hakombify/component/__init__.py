@@ -6,14 +6,24 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform, __version__
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import KombifyClient
-from .auth import KombifyAuth, KombifyError, KombifySignInNeeded
-from .const import CONF_CONNECTION_ID, CONF_CONNECTION_REFUSED, CONF_REFRESH_TOKEN, CONNECTION_DISCONNECTED, DOMAIN
+from .auth import KombifyAuth, KombifyError, KombifySignInNeeded, KombifyUnavailable
+from .const import (
+    AUTH_CLIENT_ID,
+    CONF_CLIENT_ID,
+    CONF_CONNECTION_ID,
+    CONF_CONNECTION_REFUSED,
+    CONF_DEVICE_ID,
+    CONF_REFRESH_TOKEN,
+    CONNECTION_DISCONNECTED,
+    DOMAIN,
+)
+from .device_sign_in import DeviceKey, DeviceSignInTransport, async_reconcile_orphaned_keys, device_keys
 from .home_link import (
     HomeLink,
     SetupSecret,
@@ -22,6 +32,13 @@ from .home_link import (
     async_show_ended,
     async_show_issue,
     token_keeper,
+)
+from .local_read import (
+    async_remove_local_read,
+    async_setup_local_read,
+    async_unload_local_read,
+    async_watch_local_reads,
+    is_local_read,
 )
 from .support import Support, async_support
 
@@ -46,8 +63,13 @@ type KombifyConfigEntry = ConfigEntry[KombifyData]
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Offer the sign-in where StackKits installed the integration, and start looking for devices there."""
+    async_watch_local_reads(hass)
+    hass.async_create_background_task(
+        async_reconcile_orphaned_keys(hass, async_get_clientsession(hass)),
+        "kombify orphaned device cleanup",
+    )
     support = await async_support(hass)
-    connected = bool(hass.config_entries.async_entries(DOMAIN))
+    connected = any(not is_local_read(entry) for entry in hass.config_entries.async_entries(DOMAIN))
     if support is not Support.FULL:
         # A connected home that still reads states is told so by its entry.
         if support is Support.NONE or not connected:
@@ -75,6 +97,8 @@ def _notice(hass: HomeAssistant, name: str, severity: ir.IssueSeverity) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> bool:
     """Start kombify for the signed-in person. On a version nobody has reviewed, only the states are read."""
+    if is_local_read(entry):
+        return await async_setup_local_read(hass, entry)
     if entry.data.get(CONF_CONNECTION_REFUSED) == CONNECTION_DISCONNECTED:
         # Nothing of kombify runs any more. Home Assistant asks again, ever more slowly, until the sign-in has ended.
         try:
@@ -97,12 +121,79 @@ async def async_setup_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> b
         hass.config_entries.async_update_entry(entry, data={**entry.data, **values})
 
     session = async_get_clientsession(hass)
-    auth = KombifyAuth(session, entry.data[CONF_REFRESH_TOKEN], token_keeper(hass, entry))
+    device_id = entry.data.get(CONF_DEVICE_ID)
+    raw_client_id = entry.data.get(CONF_CLIENT_ID)
+    if device_id:
+        device_keys(hass).end_flow(device_id)
+    hass.async_create_background_task(
+        async_reconcile_orphaned_keys(hass, session),
+        "kombify orphaned device cleanup",
+    )
+    if device_id and (not isinstance(raw_client_id, str) or not raw_client_id or raw_client_id == AUTH_CLIENT_ID):
+        raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed")
+    if not device_id and isinstance(raw_client_id, str) and raw_client_id and raw_client_id != AUTH_CLIENT_ID:
+        raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed")
+    client_id = raw_client_id if isinstance(raw_client_id, str) and raw_client_id else AUTH_CLIENT_ID
+    key: DeviceKey | None = None
+    if device_id:
+        try:
+            key = await device_keys(hass).async_get(device_id)
+        except KombifyUnavailable as err:
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="kombify_unreachable") from err
+        if key is None:
+            # A backup or clone carries no private device key; ask for a fresh sign-in without replaying tokens.
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed")
+        try:
+            record_status = await DeviceSignInTransport(session, key).async_check_status(device_id)
+        except KombifySignInNeeded as err:
+            if err.code == "device_revoked":
+                raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed") from err
+            record_status = "unknown"
+        except KombifyError:
+            # Admit in doubt when status cannot be verified; keep the current sign-in intact.
+            record_status = "unknown"
+        if record_status == "revoked":
+            # Its credentials may still be open. The key stays until a removal confirms that none is left.
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed")
+    auth = KombifyAuth(
+        session,
+        entry.data[CONF_REFRESH_TOKEN],
+        token_keeper(hass, entry),
+        client_id=client_id,
+    )
     client = KombifyClient(session, auth)
     try:
         await auth.async_token()
     except KombifySignInNeeded as err:
-        raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed") from err
+        if not device_id or key is None:
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed") from err
+        # A hard restart during token rotation can leave a spent refresh token while this installation's key is valid.
+        # Recover only with an exact server-confirmed bound family; never accept an unbound token.
+        try:
+            bound = await DeviceSignInTransport(session, key).async_sign_in_and_bind(
+                device_id,
+                expected_client_id=client_id,
+                expected_subject=entry.unique_id or None,
+                key_store=device_keys(hass),
+            )
+        except KombifySignInNeeded as recover_err:
+            # Retain the local key even on `device_unknown` (which can reflect idle expiry with pending
+            # cleanup); only an authenticated DELETE confirming zero pending/terminal credentials forgets it.
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed") from recover_err
+        except KombifyUnavailable as recover_err:
+            raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="kombify_unreachable") from recover_err
+        except KombifyError as recover_err:
+            raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="sign_in_needed") from recover_err
+        keep(**{CONF_REFRESH_TOKEN: bound.refresh_token})
+        auth = KombifyAuth(
+            session,
+            bound.refresh_token,
+            token_keeper(hass, entry),
+            client_id=client_id,
+            access_token=bound.access_token,
+            expires_in=bound.expires_in,
+        )
+        client = KombifyClient(session, auth)
     except KombifyError as err:
         raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="kombify_unreachable") from err
 
@@ -158,6 +249,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> b
 
 async def async_unload_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> bool:
     """Stop kombify. The home's connection ends with the entry's background tasks, and so do its notices."""
+    if is_local_read(entry):
+        return await async_unload_local_read(hass, entry)
     async_show_issue(hass, None)
     if not await hass.config_entries.async_unload_platforms(entry, entry.runtime_data.platforms):
         return False
@@ -169,10 +262,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> 
 async def async_remove_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> None:
     """Remove the assistant, take this home out of the person's kombify and end the sign-in.
 
-    A copy of a home has the connection id and the sign-in of its original. Both end only when kombify confirms that the
-    connection was set up with this home's own secret, also when the person disconnected it before. Otherwise the person
-    can disconnect the home in Companion Studio. The sign-in then stays until it expires unused: only this home held it.
+    A copy of a home has the connection id and the sign-in of its original. A dedicated sign-in ends only with this
+    installation's own local device key; otherwise the person can remove it in kombify under Settings > Devices >
+    Signed-in devices and disconnect the home in Companion Studio under Settings > Integrations > Home Assistant. A
+    legacy shared sign-in ends only when kombify confirms this home's setup secret; otherwise the person can disconnect
+    the home in Companion Studio under Settings > Integrations > Home Assistant and the sign-in expires unused.
     """
+    if is_local_read(entry):
+        await async_remove_local_read(hass, entry)
+        return
     ir.async_delete_issue(hass, DOMAIN, _STATES_ISSUE)
     if await async_support(hass) is Support.FULL:
         from .assistant import async_remove_assistant  # noqa: PLC0415
@@ -180,14 +278,53 @@ async def async_remove_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> 
         await async_remove_assistant(hass, entry)
     setup = SetupSecret(hass, entry.entry_id)
     refused = entry.data.get(CONF_CONNECTION_REFUSED)
+    device_id = entry.data.get(CONF_DEVICE_ID)
+    client_id = entry.data.get(CONF_CLIENT_ID, AUTH_CLIENT_ID)
+    if device_id or client_id != AUTH_CLIENT_ID:
+        try:
+            if not device_id:
+                raise KombifyError("device_id_missing")
+            if refused == CONNECTION_DISCONNECTED:
+                await async_end_disconnected(hass, entry, lambda _previous, _token: None)
+                return
+            key = await device_keys(hass).async_get(device_id)
+            if key is None:
+                _LOGGER.warning(
+                    "The connection and the sign-in of this home were left as they are, because this installation"
+                    " holds no local key for its device record and may be a copy. If it is not a copy, remove this"
+                    " Home Assistant in kombify under Settings > Devices > Signed-in devices and disconnect the home"
+                    " in Companion Studio under Settings > Integrations > Home Assistant."
+                )
+                return
+            session = async_get_clientsession(hass)
+            connection_id = entry.data.get(CONF_CONNECTION_ID)
+            if connection_id and not refused:
+                auth = KombifyAuth(
+                    session, entry.data[CONF_REFRESH_TOKEN], lambda _previous, _token: None, client_id=client_id
+                )
+                try:
+                    if secret := await setup.async_get():
+                        await KombifyClient(session, auth).async_disconnect_home(connection_id, secret)
+                except KombifyError as err:
+                    _LOGGER.warning("kombify did not disconnect this home (%s)", err.code)
+                finally:
+                    await auth.async_close()
+            await DeviceSignInTransport(session, key).async_revoke_self(device_id, key_store=device_keys(hass))
+            await device_keys(hass).async_forget(device_id)
+            return
+        except KombifyError as err:
+            _LOGGER.error("kombify could not prove that this home's sign-in was revoked (%s)", err.code)
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="removal_unconfirmed") from err
+        finally:
+            await setup.async_forget()
+    confirmed = False
     try:
         if refused == CONNECTION_DISCONNECTED:
             await async_end_disconnected(hass, entry, lambda _previous, _token: None)
             return
-        confirmed = False
         connection_id = entry.data.get(CONF_CONNECTION_ID)
         session = async_get_clientsession(hass)
-        auth = KombifyAuth(session, entry.data[CONF_REFRESH_TOKEN], lambda _previous, _token: None)
+        auth = KombifyAuth(session, entry.data[CONF_REFRESH_TOKEN], lambda _previous, _token: None, client_id=client_id)
         if connection_id and not refused and (secret := await setup.async_get()):
             await KombifyClient(session, auth).async_disconnect_home(connection_id, secret)
             confirmed = True
@@ -202,5 +339,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: KombifyConfigEntry) -> 
         await setup.async_forget()
     _LOGGER.warning(
         "The connection and the sign-in of this home were left as they are, because they can belong to the home it was"
-        " copied from. If it is not a copy, disconnect it in Companion Studio. The sign-in expires when nothing uses it"
+        " copied from. If it is not a copy, disconnect it in Companion Studio under Settings > Integrations >"
+        " Home Assistant. The sign-in expires when nothing uses it"
     )

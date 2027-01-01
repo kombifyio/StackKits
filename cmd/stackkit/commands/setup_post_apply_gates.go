@@ -11,6 +11,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
@@ -258,10 +259,10 @@ func applyTailoredPersonalization(ctx context.Context, plan resolvedplan.Resolve
 		}
 	}
 	sort.Slice(input.Workloads, func(i, j int) bool { return input.Workloads[i].ID < input.Workloads[j].ID })
-	return runTailoredPersonalization(ctx, refs, input, paths)
+	return runTailoredPersonalization(ctx, refs, input, paths, authority.WorkspaceRoot)
 }
 
-func runTailoredPersonalization(ctx context.Context, refs map[string]bool, input engine.PersonalizationInput, paths engine.PersonalizationPaths) []engine.PersonalizationOutcome {
+func runTailoredPersonalization(ctx context.Context, refs map[string]bool, input engine.PersonalizationInput, paths engine.PersonalizationPaths, workspace string) []engine.PersonalizationOutcome {
 	var targets []engine.PersonalizationTarget
 	var outcomes []engine.PersonalizationOutcome
 	for _, ref := range []string{
@@ -277,6 +278,11 @@ func runTailoredPersonalization(ctx context.Context, refs map[string]bool, input
 			continue
 		}
 		targets = append(targets, engine.PersonalizationTarget{AdapterID: ref, Executor: executor, Input: input})
+	}
+	if refs[engine.PersonalizePocketIDBranding] {
+		targets = append(targets, engine.PersonalizationTarget{
+			AdapterID: engine.PersonalizePocketIDBranding, Executor: &identity.PocketIDBranding{Workspace: workspace, Brand: input.Brand},
+		})
 	}
 	var runner engine.PersonalizationRunner
 	results, err := runner.Run(ctx, engine.PersonalizationBootstrapTailored, targets)

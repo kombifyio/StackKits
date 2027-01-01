@@ -249,6 +249,37 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		optionalAppsetupRef: "setup/cloudreve-owner-bootstrap"
 		setupMode:           "on-demand"
 		setupActionRefs: ["cloudreve-owner-bootstrap"]
+		// The name of the site is the owner setting instance-name.
+		tailoring: {
+			installation: {path: "/api/v4/site/config/basic", field: "instance_id"}
+			answer: {codeField: "code", dataField: "data"}
+			signIn: {
+				path: "/api/v4/session/token"
+				body: {email: "{email}", password: "{password}"}
+				tokenField:        "token.access_token"
+				refreshTokenField: "token.refresh_token"
+				sessionHeaders: Authorization: "Bearer {token}"
+				signOutPath:   "/api/v4/session/token"
+				signOutMethod: "DELETE"
+				signOutBody: refresh_token: "{refreshToken}"
+			}
+			starter: "cloudreve-files"
+			documents: [{
+				path:        "/api/v4/admin/settings"
+				writeMethod: "PATCH"
+				writeBody:   "fields"
+				writeField:  "settings"
+				readBody: keys: ["defaultTheme", "theme_options", "site_logo", "site_logo_light", "pwa_small_icon", "headless_footer_html"]
+				settings: [
+					{id: "accent", title: "Main colour", field: "defaultTheme", fact: "identity", defaults: ["#1976d2"], template: foundation.AppIdentityLooks.accent},
+					{id: "colours", title: "Colours to choose from", field: "theme_options", fact: "identity", defaults: ["{\"#1976d2\":{\"light\":{\"palette\":{\"primary\":{\"main\":\"#1976d2\",\"light\":\"#42a5f5\",\"dark\":\"#1565c0\"},\"secondary\":{\"main\":\"#9c27b0\",\"light\":\"#ba68c8\",\"dark\":\"#7b1fa2\"}}},\"dark\":{\"palette\":{\"primary\":{\"main\":\"#90caf9\",\"light\":\"#e3f2fd\",\"dark\":\"#42a5f5\"},\"secondary\":{\"main\":\"#ce93d8\",\"light\":\"#f3e5f5\",\"dark\":\"#ab47bc\"}}}},\"#3f51b5\":{\"light\":{\"palette\":{\"primary\":{\"main\":\"#3f51b5\"},\"secondary\":{\"main\":\"#f50057\"}}},\"dark\":{\"palette\":{\"primary\":{\"main\":\"#9fa8da\"},\"secondary\":{\"main\":\"#ff4081\"}}}}}"], template: foundation.AppIdentityLooks.cloudreveTheme},
+					{id: "logo", title: "Logo", field: "site_logo", fact: "identity", defaults: ["/static/img/logo.svg"], template: foundation.AppIdentityLooks.logo},
+					{id: "logo-on-dark", title: "Logo on a dark ground", field: "site_logo_light", fact: "identity", defaults: ["/static/img/logo_light.svg"], template: foundation.AppIdentityLooks.logo},
+					{id: "tab-icon", title: "Icon in the browser tab", field: "pwa_small_icon", fact: "identity", defaults: ["/static/img/favicon.ico"], template: foundation.AppIdentityLooks.logo},
+					{id: "sign-in-background", title: "Background of the sign-in page", field: "headless_footer_html", fact: "identity", defaults: [""], template: foundation.AppIdentityLooks.cloudreveSignIn},
+				]
+			}]
+		}
 	}
 	settings: foundation.CloudreveAppSettings.fields
 	capabilities: {

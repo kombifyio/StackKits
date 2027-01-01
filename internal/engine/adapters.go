@@ -46,13 +46,14 @@ var adapters = map[string]Adapter{
 	// Tier-2b managed-fragment executors (personalize_adapters.go): atomic,
 	// idempotent writes with verified readback and ordered cleanup; Homepage
 	// never touches the /etc/stackkit/homepage/custom overlay (A0.1, B5).
-	// personalize/pocketid-branding stays unregistered until its serialized,
-	// secret-preserving Authority write path ships.
 	PersonalizeBaseHubBranding:     {Ref: PersonalizeBaseHubBranding, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeTinyAuthBranding:    {Ref: PersonalizeTinyAuthBranding, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeHomepageTailoring:   {Ref: PersonalizeHomepageTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeUptimeKumaTailoring: {Ref: PersonalizeUptimeKumaTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 	PersonalizeHomarrTailoring:     {Ref: PersonalizeHomarrTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	// Writes the household's look through Pocket ID's admin API: serialized,
+	// secret-preserving and only on the Authority.
+	PersonalizePocketIDBranding: {Ref: PersonalizePocketIDBranding, Kind: AdapterPersonalize, Owner: "internal/identity (pocketid_branding.go)"},
 	// Executes the tailoring declaration of any application module through the
 	// application's own API.
 	PersonalizeApplicationSettings: {Ref: PersonalizeApplicationSettings, Kind: AdapterPersonalize, Owner: "internal/appsetup (tailoring.go)"},

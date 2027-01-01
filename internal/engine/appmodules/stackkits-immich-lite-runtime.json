@@ -18,12 +18,38 @@
       "immich-postgres-init"
     ],
     "optionalAppsetupRef": "setup/immich-owner-bootstrap",
+    "optionalPersonalizationRef": "personalize/application-settings",
     "setupMode": "on-demand",
     "setupActionRefs": [
       "immich-owner-bootstrap"
-    ]
+    ],
+    "tailoring": {
+      "installation": {
+        "path": "/api/users/me",
+        "field": "id",
+        "signedIn": true
+      },
+      "signIn": {
+        "path": "/api/auth/login",
+        "body": {
+          "email": "{email}",
+          "password": "{password}"
+        },
+        "tokenField": "accessToken",
+        "sessionHeaders": {
+          "Authorization": "Bearer {token}"
+        },
+        "signOutPath": "/api/auth/logout"
+      },
+      "starter": "immich-photos"
+    }
   },
   "settings": [
+    {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
+    },
     {
       "id": "process-damaged-images",
       "type": "boolean",
@@ -239,6 +265,39 @@
       },
       "nativeSecretReader": "file-suffix",
       "settingVariants": [
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "css",
+            "parts": [
+              ":root:not(.dark){--immich-primary:{accent-strong-rgb};--immich-ui-primary-50:color-mix(in oklab,{accent-strong} 7%,white);--immich-ui-primary-100:color-mix(in oklab,{accent-strong} 16%,white);--immich-ui-primary-200:color-mix(in oklab,{accent-strong} 34%,white);--immich-ui-primary-300:color-mix(in oklab,{accent-strong} 55%,white);--immich-ui-primary-400:color-mix(in oklab,{accent-strong} 78%,white);--immich-ui-primary-500:{accent-strong};--immich-ui-primary-600:color-mix(in oklab,{accent-strong} 82%,black);--immich-ui-primary-700:color-mix(in oklab,{accent-strong} 66%,black);--immich-ui-primary-800:color-mix(in oklab,{accent-strong} 48%,black);--immich-ui-primary-900:color-mix(in oklab,{accent-strong} 32%,black);--immich-ui-primary-950:color-mix(in oklab,{accent-strong} 20%,black)}\n.dark{--immich-dark-primary:{accent-soft-rgb};--immich-ui-primary-950:color-mix(in oklab,{accent-soft} 10%,white);--immich-ui-primary-900:color-mix(in oklab,{accent-soft} 20%,white);--immich-ui-primary-800:color-mix(in oklab,{accent-soft} 40%,white);--immich-ui-primary-700:color-mix(in oklab,{accent-soft} 60%,white);--immich-ui-primary-600:color-mix(in oklab,{accent-soft} 80%,white);--immich-ui-primary-500:{accent-soft};--immich-ui-primary-400:color-mix(in oklab,{accent-soft} 58%,black);--immich-ui-primary-300:color-mix(in oklab,{accent-soft} 46%,black);--immich-ui-primary-200:color-mix(in oklab,{accent-soft} 35%,black);--immich-ui-primary-100:color-mix(in oklab,{accent-soft} 20%,black);--immich-ui-primary-50:color-mix(in oklab,{accent-soft} 13%,black)}",
+              "section.isolate:has(>.-z-10){background:url(\"{background-light}\") center/cover}\nsection.isolate>.-z-10{display:none}",
+              ".dark section.isolate:has(>.-z-10){background:url(\"{background-dark}\") center/cover}",
+              "img[alt=\"Immich logo\"]{content:url(\"{logo}\");object-fit:contain;object-position:0 50%}"
+            ]
+          },
+          "signInConfiguration": {
+            "path": [
+              "theme",
+              "customCss"
+            ]
+          }
+        },
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "html",
+            "parts": [
+              "{home-name}"
+            ]
+          },
+          "signInConfiguration": {
+            "path": [
+              "server",
+              "loginPageMessage"
+            ]
+          }
+        },
         {
           "settingRef": "process-damaged-images",
           "valueEnvironment": "IMMICH_PROCESS_INVALID_IMAGES"

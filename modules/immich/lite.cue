@@ -20,6 +20,7 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 		optionalAppsetupRef: "setup/immich-owner-bootstrap"
 		setupMode:           "on-demand"
 		setupActionRefs: ["immich-owner-bootstrap"]
+		tailoring: _tailoring
 	}
 	settings: foundation.ImmichLiteAppSettings.fields
 	capabilities: {
@@ -118,6 +119,9 @@ AppModuleV3Lite: foundation.#AppModuleV3 & {
 				REDIS_PORT:                      "6379"
 			}
 			settingVariants: [
+				// Immich takes these from its settings file alone while it has one.
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.immich, signInConfiguration: path: ["theme", "customCss"]},
+				{settingRef: "stack-identity", template: foundation.AppIdentityLooks.homeName, signInConfiguration: path: ["server", "loginPageMessage"]},
 				{settingRef: "process-damaged-images", valueEnvironment: "IMMICH_PROCESS_INVALID_IMAGES"},
 				{settingRef: "time-zone", valueEnvironment: "TZ"},
 				{settingRef: "log-level", value: "error", environment: {IMMICH_LOG_LEVEL: "error"}},

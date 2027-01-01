@@ -22,11 +22,17 @@
   },
   "settings": [
     {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
+    },
+    {
       "id": "instance-name",
       "type": "string",
       "required": false,
       "default": "Gitea: Git with a cup of tea",
       "help": "The name people see at the top of the page and in the browser tab.",
+      "household": "home-name",
       "label": "Name of the app",
       "maxLength": 60
     },
@@ -214,9 +220,19 @@
       "command": [
         "/bin/sh",
         "-ec",
-        "gitea -c \"$GITEA_APP_INI\" migrate && users=$(gitea -c \"$GITEA_APP_INI\" admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec gitea -c \"$GITEA_APP_INI\" web"
+        "(new=/etc/stackkit/identity/logo.svg old=/var/lib/gitea/custom/stackkit-logo.svg; for picture in logo favicon; do shown=/var/lib/gitea/custom/public/assets/img/$picture.svg; if test -e \"$shown\"; then cmp -s \"$shown\" \"$old\" || continue; elif test -e \"$old\"; then continue; fi; rm -f \"$shown\"; if test -s \"$new\"; then mkdir -p \"${shown%/*}\" && cp \"$new\" \"$shown\"; fi; done; rm -f \"$old\"; if test -s \"$new\"; then cp \"$new\" \"$old\"; fi) || echo 'The logo of this homelab was not set' >&2; gitea -c \"$GITEA_APP_INI\" migrate && users=$(gitea -c \"$GITEA_APP_INI\" admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec gitea -c \"$GITEA_APP_INI\" web"
       ],
       "settingVariants": [
+        {
+          "settingRef": "stack-identity",
+          "template": {
+            "format": "plain",
+            "parts": [
+              "{logo-svg}"
+            ]
+          },
+          "file": "/etc/stackkit/identity/logo.svg"
+        },
         {
           "settingRef": "instance-name",
           "valueEnvironment": "GITEA____APP_NAME"

@@ -55,6 +55,7 @@ N8nAppSettings: #AppModuleV3SettingSet & {
 
 GiteaAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
 		_ownerSetting.instanceName & {default: "Gitea: Git with a cup of tea"},
 		_ownerSetting.defaultTheme & {enumValues: ["auto", "light", "dark"], default: "auto"},
 		_ownerSetting.timeZone & {default: "UTC"},
@@ -70,6 +71,7 @@ GiteaAppSettings: #AppModuleV3SettingSet & {
 
 ForgejoAppSettings: #AppModuleV3SettingSet & {
 	fields: [
+		_ownerSetting.stackIdentity,
 		_ownerSetting.instanceName & {default: "Forgejo: Beyond coding. We forge."},
 		_ownerSetting.defaultTheme & {enumValues: ["auto", "light", "dark"], default: "auto"},
 		_ownerSetting.timeZone & {default: "UTC"},

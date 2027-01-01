@@ -139,6 +139,18 @@ func ParseBrandProjection(plan map[string]any) (*BrandProjection, error) {
 	return parseBrandProjectionObject(raw, "resolvedPlan.brandProjection")
 }
 
+// DecodeBrandProjection reads the canonical JSON of a projection, as a workload
+// bundle carries it in its identity setting.
+func DecodeBrandProjection(text string) (*BrandProjection, error) {
+	var raw map[string]any
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, fail(ErrInvalidInput, brandProjectionSpecPath, "brand projection is not JSON: %v", err)
+	}
+	return parseBrandProjectionObject(raw, brandProjectionSpecPath)
+}
+
 func parseBrandProjectionObject(raw map[string]any, path string) (*BrandProjection, error) {
 	encoded, err := json.Marshal(raw)
 	if err != nil {

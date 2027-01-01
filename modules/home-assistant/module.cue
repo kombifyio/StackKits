@@ -303,6 +303,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			}
 			homeAssistantNotify: {settingRef: "kombify-notify", target: "/config/stackkit-notify"}
 		}
+		settingVariants: [
+			{settingRef: "home-name", valueEnvironment: "STACKKIT_HOME_NAME"},
+			{settingRef: "stack-identity", template: foundation.AppIdentityLooks.homeAssistant, file: "/config/themes/stackkit.yaml"},
+		]
 	}, {
 		id:               "matter-socket-init"
 		role:             "database-init"

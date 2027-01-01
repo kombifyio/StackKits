@@ -22,6 +22,11 @@
   },
   "settings": [
     {
+      "id": "stack-identity",
+      "type": "identity",
+      "required": false
+    },
+    {
       "id": "language",
       "type": "enum",
       "required": false,
@@ -183,6 +188,26 @@
         "digest": "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f"
       },
       "settingVariants": [
+        {
+          "settingRef": "stack-identity",
+          "valueEnvironment": "ND_UILOGINBACKGROUNDURL",
+          "template": {
+            "format": "plain",
+            "parts": [
+              "{background-dark}"
+            ]
+          }
+        },
+        {
+          "settingRef": "stack-identity",
+          "valueEnvironment": "ND_UIWELCOMEMESSAGE",
+          "template": {
+            "format": "html",
+            "parts": [
+              "{home-name}"
+            ]
+          }
+        },
         {
           "settingRef": "language",
           "value": "auto",

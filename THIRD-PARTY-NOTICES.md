@@ -129,6 +129,27 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## Fonts in the Stack Identity pictures: Inter and Nunito Sans (SIL Open Font License 1.1)
+
+`internal/brandpicture/inter-800.ttf` (Inter 4.001, "Copyright 2016 The Inter
+Project Authors") and `internal/brandpicture/nunito-sans-900.ttf` (Nunito Sans
+3.101, "Copyright 2016 The Nunito Sans Project Authors") are subsets that hold
+one weight and the letters a monogram may use. They are compiled into the
+StackKits binaries to draw the letters of a logo as a picture. Each file carries
+its copyright and licence in its own name table.
+
+Upstream: [Inter](https://github.com/rsms/inter),
+[Nunito Sans](https://github.com/Fonthausen/NunitoSans),
+[SIL Open Font License 1.1](https://openfontlicense.org).
+
+## Example photos for a new photo library
+
+`internal/startercontent/photos/*.jpg` are four pictures generated for kombify
+with OpenAI image generation (source masters and provenance:
+`assets/product-media-manifest.json` in kombify-Brand). No real person was asked
+for. The files say in their own metadata that they are AI-generated, and are
+compiled into the StackKits binaries.
+
 ## Go browser capacity runtime
 
 The WebMCP build includes Go's unmodified `lib/wasm/wasm_exec.js` and the
