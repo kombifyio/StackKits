@@ -120,6 +120,13 @@ func (s *vpnPeerService) servePeer(w http.ResponseWriter, r *http.Request) {
 		writeVPNError(w, http.StatusUnauthorized, "user_verification_required", "Confirm with your passkey on this device, renew its credential and ask again.")
 		return
 	}
+	// A VPN device arrives on the home listener, so a device that still has to
+	// come home for an app gets no peer before it did. One it already has keeps
+	// its status and confirmation.
+	if len(identity.HomeAppsToActivate(s.root, auth.Subject, auth.Device, now)) != 0 {
+		writeVPNError(w, http.StatusForbidden, "home_visit_required", "Connect this device once in the home network, then ask for its peer.")
+		return
+	}
 	if !s.allow("issue", auth.Device, vpnIssueInterval, now) {
 		writeVPNError(w, http.StatusTooManyRequests, "rate_limited", "This device asked for a peer a moment ago; use the one it received.")
 		return
