@@ -350,15 +350,20 @@ func finishFullLocalCompose(ctx context.Context, document *fullLocalComposeDocum
 	return fmt.Errorf("%w; Full Local containment verified: %d exact owned observed containers stopped with restart disabled, %d foreign observations left untouched", runErr, len(ids), foreign)
 }
 
+// dockerWaitDelay ends the wait for a Docker program that was stopped while one
+// of its helpers still holds the output.
+const dockerWaitDelay = 5 * time.Second
+
 func fullLocalDockerQuery(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "docker", args...)
+	command.WaitDelay = dockerWaitDelay
 	command.Env = []string{"LANG=C", "LC_ALL=C"}
 	output := &standaloneComposeBoundedBuffer{remaining: 4 << 20}
 	command.Stdout, command.Stderr = output, output
 	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("observe Full Local Docker policy: %w: %s", err, boundedBasementCoreProcessDiagnostic(output.Bytes()))
+		return nil, fmt.Errorf("docker %s: %w: %s", strings.Join(args[:min(2, len(args))], " "), err, boundedBasementCoreProcessDiagnostic(output.Bytes()))
 	}
 	if output.exceeded {
 		return nil, errors.New("Full Local Docker observation exceeds bound")

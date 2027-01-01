@@ -156,10 +156,11 @@ type basementApplyPreparation struct {
 // environment (pending until realization binds the issued secret). A joined
 // core has no local Pocket ID and fails closed on owned zones.
 //
-// The resolver reads its zone file only at start, so changed names restart it
-// here. The router asks step-ca for a certificate as soon as a container
-// carries a new host rule; a resolver that does not answer that name yet fails
-// the challenge, and the router does not ask again for this configuration.
+// The resolver reads its zone file only at start, so it is given changed names
+// here, before anything else. The router asks step-ca for a certificate as soon
+// as a container carries a new host rule; a resolver that does not answer that
+// name yet fails the challenge, and the router does not ask again for this
+// configuration.
 func (o *osBasementCoreOperations) prepareSignInZones(ctx context.Context, definition []byte, composePath string, environment []string) error {
 	clients := architecturev2renderer.BasementCoreTinyAuthZoneClients(definition)
 	if basementCoreJoined(o.workspaceRoot) {
@@ -171,78 +172,48 @@ func (o *osBasementCoreOperations) prepareSignInZones(ctx context.Context, defin
 	if err := localevidence.PrepareTinyAuthZoneClientCustody(o.workspaceRoot, tinyAuthZoneCustodyClients(clients)); err != nil {
 		return fmt.Errorf("prepare the owned-zone TinyAuth custody: %w", err)
 	}
-	domain, _, err := localevidence.BasementLANDNSSite(o.workspaceRoot)
+	domain, address, err := localevidence.BasementLANDNSSite(o.workspaceRoot)
 	if err != nil {
 		return fmt.Errorf("read the LAN resolver's own domain: %w", err)
+	}
+	zoneBack, err := localevidence.HoldBasementLANDNSRecords(o.workspaceRoot)
+	if err != nil {
+		return fmt.Errorf("read the LAN resolver's names: %w", err)
 	}
 	names := architecturev2renderer.BasementCoreLANSignInNames(definition, domain)
 	changed, err := localevidence.InstallBasementLANDNSSignInNames(o.workspaceRoot, names)
 	if err != nil {
 		return fmt.Errorf("install the LAN sign-in names: %w", err)
 	}
+	fail := func(err error) error {
+		_, back := zoneBack()
+		return errors.Join(err, back, handCoreCustodyToWorkspaceOwner(o.workspaceRoot))
+	}
 	upstream, err := legacyBasementLANDNSUpstream(o.workspaceRoot)
 	if err != nil {
-		return fmt.Errorf("read LAN DNS upstream forwarders from stack spec: %w", err)
+		return fail(fmt.Errorf("read LAN DNS upstream forwarders from stack spec: %w", err))
 	}
 	upstreamMigrated, err := localevidence.EnsureLegacyBasementLANDNSUpstream(o.workspaceRoot, upstream)
 	if err != nil {
-		return fmt.Errorf("migrate legacy LAN DNS upstream forwarders: %w", err)
+		return fail(fmt.Errorf("migrate legacy LAN DNS upstream forwarders: %w", err))
 	}
 	changed = changed || upstreamMigrated
 	// The signer already runs: root just rewrote runtime custody it reads.
 	if err := handCoreCustodyToWorkspaceOwner(o.workspaceRoot); err != nil {
-		return err
+		return fail(err)
 	}
-	if !changed {
-		return nil
-	}
-	if _, err := os.Lstat(composePath); errors.Is(err, os.ErrNotExist) {
-		return nil // A new core: its first start reads the new file.
-	}
-	if o.lanDNSFileIsForeign(ctx, composePath, environment) {
-		return nil
-	}
-	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "reload-lan-dns"), filepath.Dir(composePath), environment); err != nil {
-		return fmt.Errorf("reload the LAN resolver with the sign-in names: %w", err)
-	}
-	return nil
-}
-
-// lanDNSFileIsForeign proves that the Compose file on disk does not define the
-// resolver container that exists: Compose cannot read it as a definition, or
-// both have a configuration hash and the two differ. An Apply that was broken
-// off leaves such a file; reloading from it would fail or replace the resolver
-// by another one, and the Apply that follows writes it whole. Whatever proves
-// nothing (no container, several, no answer from Docker) is not foreign.
-func (o *osBasementCoreOperations) lanDNSFileIsForeign(ctx context.Context, composePath string, environment []string) bool {
-	directory := filepath.Dir(composePath)
-	output, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "hash-lan-dns"), directory, environment)
-	if err != nil {
-		// Only Compose's own refusal says something about the file.
-		var refused *exec.ExitError
-		return ctx.Err() == nil && errors.As(err, &refused) && refused.ExitCode() > 0
-	}
-	defined, named := strings.CutPrefix(strings.TrimSpace(string(output)), "lan-dns ")
-	if !named || !composeConfigHash.MatchString(defined) {
-		return false
-	}
-	raw, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "ps"), directory, environment)
-	if err != nil {
-		return false
-	}
-	statuses, err := parseStandaloneComposeStatuses(raw)
-	if err != nil {
-		return false
-	}
-	for _, label := range strings.Split(statuses["lan-dns"].Labels, ",") {
-		if running, isHash := strings.CutPrefix(label, "com.docker.compose.config-hash="); isHash {
-			return composeConfigHash.MatchString(running) && running != defined
+	return holdStop(ctx, func(ctx, tidy context.Context) error {
+		if err := refreshLANResolver(ctx, o.workspaceRoot, changed, append([]string{domain}, names...), address); err != nil {
+			after := "it answers as before"
+			if back := o.putLANResolverBack(tidy, zoneBack, err); back != nil {
+				after = back.Error()
+			}
+			// One sentence without wrapped errors: Apply prints only the innermost ones.
+			return errors.Join(ctx.Err(), fmt.Errorf("the name service of this homelab did not get the sign-in names: %v; %s", err, after))
 		}
-	}
-	return false
+		return nil
+	})
 }
-
-var composeConfigHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func tinyAuthZoneCustodyClients(clients []architecturev2renderer.TinyAuthZoneClient) []localevidence.TinyAuthZoneClient {
 	result := make([]localevidence.TinyAuthZoneClient, 0, len(clients))
@@ -679,10 +650,6 @@ func basementCoreComposeArgs(composePath, operation string) []string {
 		return append(prefix, basementCoreRecreateServerArgs...)
 	case "down":
 		return append(prefix, basementCoreDownArgs...)
-	case "hash-lan-dns":
-		return append(prefix, basementCoreHashLANDNSArgs...)
-	case "reload-lan-dns":
-		return append(prefix, basementCoreReloadLANDNSArgs...)
 	case "remove-retired-zones":
 		return append(prefix, basementCoreRemoveRetiredZonesArgs...)
 	}
@@ -690,8 +657,6 @@ func basementCoreComposeArgs(composePath, operation string) []string {
 }
 
 var (
-	basementCoreHashLANDNSArgs   = []string{"config", "--hash", "lan-dns"}
-	basementCoreReloadLANDNSArgs = []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "lan-dns"}
 	// basementCoreRemoveRetiredZonesArgs runs only after the project's
 	// orphans are proven to be retired owned-zone TinyAuth containers.
 	basementCoreRemoveRetiredZonesArgs  = []string{"up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "600"}
@@ -843,8 +808,6 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 			!slices.Equal(args[5:], basementCoreDownArgs) &&
 			!slices.Equal(args[5:], []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "step-ca"}) &&
 			!slices.Equal(args[5:], []string{"stop", "--timeout", "60", "router"}) &&
-			!slices.Equal(args[5:], basementCoreHashLANDNSArgs) &&
-			!slices.Equal(args[5:], basementCoreReloadLANDNSArgs) &&
 			!slices.Equal(args[5:], basementCoreRemoveRetiredZonesArgs) &&
 			!slices.Equal(args[5:], ownApplicationBackupUpArgs) &&
 			!validBrowserCARecreateArgs(args[5:])) {
@@ -862,6 +825,7 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 		}
 	}
 	command := exec.CommandContext(ctx, executable, fullLocalComposeUpArgs(args, operation)...)
+	command.WaitDelay = dockerWaitDelay
 	command.Dir = directory
 	command.Env = append([]string(nil), environment...)
 	output := &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}

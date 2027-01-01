@@ -258,6 +258,21 @@ func validLANDNSSignInNames(domain string, names []string) error {
 	return nil
 }
 
+// HoldBasementLANDNSRecords returns the way back to the resolver file as it is
+// now. It reports whether it had to change the file.
+func HoldBasementLANDNSRecords(workspaceRoot string) (func() (bool, error), error) {
+	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
+		return nil, err
+	}
+	raw, _, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return nil, err
+	}
+	return func() (bool, error) {
+		return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: raw})
+	}, nil
+}
+
 // InstallBasementLANDNSSignInNames replaces the names this node answers for
 // itself beyond its own domain: the sign-in host, owned zones and home-only
 // hosts the rendered core serves. Names under its own domain, which the domain

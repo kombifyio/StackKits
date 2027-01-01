@@ -33,6 +33,8 @@ const (
 	photoImportKeyLeft        appAccessRefusal = "key_not_removed"
 	photoImportReplaced       appAccessRefusal = "import_replaced"
 	photoImportKeysOpen       appAccessRefusal = "too_many_open_keys"
+	// photoImportStuckChanged: the owner confirmed other keys than those stuck now.
+	photoImportStuckChanged appAccessRefusal = "open_keys_changed"
 
 	// photoImportKeyUnanswered is a making Immich never answered. Its key is
 	// looked for until it was found or Photos went with its data.
@@ -40,6 +42,8 @@ const (
 
 	// photoImportAllowed is the outcome of a start or resume that took effect.
 	photoImportAllowed = "allowed"
+	// photoImportCleared is the outcome of a confirmation that took effect.
+	photoImportCleared = "cleared"
 )
 
 type photoImportAnswer struct {
@@ -50,8 +54,10 @@ type photoImportAnswer struct {
 	Origin        string     `json:"origin,omitempty"`
 	Credential    string     `json:"credential,omitempty"`
 	// OpenKeys counts the makings Immich never answered.
-	OpenKeys int              `json:"openKeys,omitempty"`
-	Refusal  appAccessRefusal `json:"refusal,omitempty"`
+	OpenKeys int `json:"openKeys,omitempty"`
+	// Stuck is what only the owner can still settle, with action clear.
+	Stuck   *identity.PhotoImportStuck `json:"stuck,omitempty"`
+	Refusal appAccessRefusal           `json:"refusal,omitempty"`
 }
 
 // runIdentityPhotoImport serves the paired host around one photo import.
@@ -60,13 +66,21 @@ type photoImportAnswer struct {
 // lets the noted import go on after a resume; it makes no key. key hands out the
 // import's own key, just before the photos go into Immich and again after a
 // restart. pause deletes the key and waits for the owner's resume. remove ends
-// the import and deletes the key. Both need neither a receipt nor the link.
+// the import and deletes the key. Both need neither a receipt nor the link, and
+// name what only the owner can still settle. One that names an import which is
+// not noted changes nothing and asks Immich nothing: the page looks that way.
+// settle is the regular look for what is left. clear takes the owner's signed
+// word that exactly those keys are gone from Immich.
 //
 // Everything travels on private pipes: nothing is an argument or a file.
 func runIdentityPhotoImport(cmd *cobra.Command, _ []string) error {
 	if !answersOnPrivatePipe(cmd) {
 		return errors.New("a photo import is answered on a private pipe only")
 	}
+	// The answer is one JSON document on that pipe: no line for people before it.
+	previous := machineOutputCommandActive
+	machineOutputCommandActive = true
+	defer func() { machineOutputCommandActive = previous }()
 	var request struct {
 		Action    string                       `json:"action"`
 		ServerID  string                       `json:"serverId,omitempty"`
@@ -79,7 +93,7 @@ func runIdentityPhotoImport(cmd *cobra.Command, _ []string) error {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(answer)
 		}
 		reason := photoImportRefusal(err)
-		_ = json.NewEncoder(cmd.OutOrStdout()).Encode(photoImportAnswer{SchemaVersion: photoImportAnswerSchema, Action: request.Action, RequestID: answer.RequestID, Refusal: reason})
+		_ = json.NewEncoder(cmd.OutOrStdout()).Encode(photoImportAnswer{SchemaVersion: photoImportAnswerSchema, Action: request.Action, RequestID: answer.RequestID, Stuck: answer.Stuck, Refusal: reason})
 		return reason
 	}
 	decoder := json.NewDecoder(io.LimitReader(cmd.InOrStdin(), 64<<10))
@@ -108,16 +122,43 @@ func runIdentityPhotoImport(cmd *cobra.Command, _ []string) error {
 		}
 	case (request.Action == "remove" || request.Action == "pause" && request.RequestID != "") && request.Start == nil && request.ServerID == "":
 		answer.RequestID = request.RequestID
-		if err := endPhotoImport(ctx, root, request.RequestID, photoImportEnding(request.Action), reachAppliedPhotos(root)); err != nil {
-			return reply(err)
+		ended := endPhotoImport(ctx, root, request.RequestID, photoImportEnding(request.Action), reachAppliedPhotos(root))
+		answer.leftOpen(root)
+		if ended != nil {
+			return reply(ended)
 		}
-		if note, noted, err := identity.LoadPhotoImport(root); err == nil && noted {
-			answer.OpenKeys = len(note.Keys.Open)
+	case request.Action == string(photoImportSettle) && request.Start == nil && request.RequestID == "" && request.ServerID == "":
+		// Only the paired host's timer asks this, also where the home's own one is off.
+		look, stop := context.WithTimeout(ctx, 8*time.Second)
+		settlePhotoImportRegularly(look, root, time.Now())
+		stop()
+		answer.leftOpen(root)
+		if note, noted, err := identity.LoadPhotoImport(root); err != nil || noted && note.Damaged {
+			return reply(photoImportKeyLeft)
+		}
+	case request.Action == "clear" && request.Start != nil && request.RequestID == "" && request.ServerID == "":
+		answer.RequestID = request.Start.RequestID
+		err := clearStuckPhotoImport(ctx, root, *request.Start)
+		// Only read: younger keys in Immich stay with the regular look.
+		answer.leftOpen(root)
+		if err != nil {
+			return reply(err)
 		}
 	default:
 		return reply(appAccessRequestInvalid)
 	}
 	return reply(nil)
+}
+
+// leftOpen says from the note alone how many keys still have to go, and which of
+// them only the owner can settle.
+func (a *photoImportAnswer) leftOpen(root string) {
+	if note, noted, err := identity.LoadPhotoImport(root); err == nil && noted {
+		a.OpenKeys = len(note.Keys.Open)
+		if stuck, is := note.Stuck(time.Now()); is {
+			a.Stuck = &stuck
+		}
+	}
 }
 
 func photoImportRefusal(err error) appAccessRefusal {
@@ -173,7 +214,7 @@ func lockPhotoImport(ctx context.Context, root string) (func(), error) {
 func allowPhotoImport(ctx context.Context, root string, request identity.PhotoImportRequest) (identity.PhotoImport, error) {
 	none := identity.PhotoImport{}
 	ask, err := identity.VerifyPhotoImportRequest(root, request)
-	if err != nil {
+	if err != nil || ask.Clears != "" {
 		return none, photoImportNotAllowed
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -246,6 +287,58 @@ func allowPhotoImport(ctx context.Context, root string, request identity.PhotoIm
 		return none, photoImportRefusal(err)
 	}
 	return note, nil
+}
+
+// clearStuckPhotoImport takes the owner's word that the stuck keys they were
+// shown are gone from Immich, and strikes exactly those off the note. Only the
+// owner's own signed request does that, once. It asks Immich nothing, deletes
+// nothing there and leaves an import that goes on alone.
+func clearStuckPhotoImport(ctx context.Context, root string, request identity.PhotoImportRequest) error {
+	ask, err := identity.VerifyPhotoImportRequest(root, request)
+	if err != nil || ask.Clears == "" {
+		return photoImportNotAllowed
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	release, err := lockPhotoImport(ctx, root)
+	if err != nil {
+		return appAccessNotChecked
+	}
+	defer release()
+	switch outcome, spent, err := ask.Outcome(root); {
+	case err != nil:
+		return appAccessNotChecked
+	case outcome == photoImportCleared:
+		return nil // The answer to this very request got lost.
+	case spent:
+		return photoImportNotAllowed
+	}
+	now := time.Now()
+	home, err := inspectAppliedHome(ctx, root)
+	switch {
+	case !ask.Current(root, now):
+		return photoImportNotAllowed
+	case err != nil:
+		return photoImportRefusal(err)
+	case home.retained.apply.ResultHash != ask.ApplyResultHash || home.account() != ask.Account:
+		return photoImportNotAllowed
+	}
+	note, noted, err := identity.TakePhotoImport(root)
+	if err != nil {
+		return appAccessNotChecked
+	}
+	stuck, is := note.Stuck(now)
+	if !noted || !is || stuck.Ref != ask.Clears {
+		return photoImportStuckChanged
+	}
+	if !ask.Spend(root, now) {
+		return photoImportNotAllowed
+	}
+	if note.Damaged && appsetup.DropPhotoImportKey(root) != nil || note.Confirm(root, stuck, ask.RequestID, now) != nil {
+		return appAccessNotChecked
+	}
+	_ = ask.Settle(root, photoImportCleared)
+	return nil
 }
 
 // notePhotoImport notes the import that begins or goes on, after ending the one

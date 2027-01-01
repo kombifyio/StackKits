@@ -206,10 +206,12 @@ func (r *osNativeComposeRuntime) CompleteCompose(ctx context.Context, request Na
 		if err != nil {
 			return err
 		}
-		_, err = r.basement.completeApply(ctx, request.ComposePath, environment, basementApplyPreparation{
+		if _, err := r.basement.completeApply(ctx, request.ComposePath, environment, basementApplyPreparation{
 			originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer,
-		})
-		return err
+		}); err != nil {
+			return err
+		}
+		return r.basement.verifyLANResolver(ctx, request.Definition)
 	case isCloudCoreModule(request.Target.ModuleRef):
 		operations, project, err := r.cloudProject(request)
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
@@ -22,7 +23,14 @@ const (
 	photoImportKeyRef = "secret://workloads/photos-kombify-connect/immich-import-key"
 	// maxOpenPhotoImportKeys bounds the makings Immich never answered.
 	maxOpenPhotoImportKeys = 20
+	// photoImportKeyPatience is how long the home alone looks for a key that has
+	// to go. After that the owner may say that it is gone.
+	photoImportKeyPatience = 24 * time.Hour
 )
+
+// photoImportKeyEarliest is before any home made such a key. An earlier time
+// comes from a clock that was not set.
+var photoImportKeyEarliest = time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
 
 var (
 	// ErrImmichOwnerNotSignedIn reports an Immich owner that no Homelab account has
@@ -49,6 +57,22 @@ type PhotoImportKey struct {
 	Mark string `json:"mark,omitempty"`
 	// ID is Immich's number of the key, once it is known.
 	ID string `json:"id,omitempty"`
+	// Since is when the key had to go. Lost says that Photos runs with another
+	// database than the one the key was made in, so nothing here can find it.
+	Since time.Time `json:"since,omitzero"`
+	Lost  bool      `json:"lost,omitempty"`
+}
+
+// Stuck reports whether only the owner can still say that this key is gone.
+// Without a believable time it is not overdue: Date sets one first.
+func (k PhotoImportKey) Stuck(now time.Time) bool {
+	return k.Lost || k.dated(now) && now.Sub(k.Since) > photoImportKeyPatience
+}
+
+// dated reports whether Since can be true: set, and not further ahead than a
+// clock set back a little explains.
+func (k PhotoImportKey) dated(now time.Time) bool {
+	return !k.Since.Before(photoImportKeyEarliest) && k.Since.Sub(now) <= photoImportKeyPatience
 }
 
 // PhotoImportKeys are the key an import may use and those that have to go.
@@ -61,10 +85,27 @@ type PhotoImportKeys struct {
 	Open []PhotoImportKey `json:"open,omitempty"`
 }
 
+// Date lets the patience with an open key without a believable time begin now,
+// when it was first seen so. It reports whether anything changed.
+func (k *PhotoImportKeys) Date(now time.Time) bool {
+	if now.Before(photoImportKeyEarliest) || !slices.ContainsFunc(k.Open, func(key PhotoImportKey) bool { return !key.dated(now) }) {
+		return false
+	}
+	k.Open = slices.Clone(k.Open)
+	for i, key := range k.Open {
+		if !key.dated(now) {
+			k.Open[i].Since = now.UTC().Truncate(time.Second)
+		}
+	}
+	return true
+}
+
 // Retire moves the current key to those that have to go.
 func (k *PhotoImportKeys) Retire() {
 	if k.Current.Mark != "" {
+		k.Current.Since = time.Now().UTC().Truncate(time.Second)
 		k.Open = append(slices.Clone(k.Open), k.Current)
+		k.Current.Since = time.Time{}
 		k.Current.Mark, k.Current.ID = "", ""
 	}
 }
@@ -153,6 +194,20 @@ func (s immichOwnerSession) call(ctx context.Context, method, path string, paylo
 func (s immichOwnerSession) removeImportKeys(ctx context.Context, installation string, keys *PhotoImportKeys, keep func(PhotoImportKeys) error) error {
 	ours := func(key PhotoImportKey) bool {
 		return s.account != "" && key.Account == s.account && key.Installation == installation
+	}
+	marked := false
+	open := slices.Clone(keys.Open)
+	for i, key := range open {
+		if s.account != "" {
+			open[i].Lost = !ours(key)
+		}
+		marked = marked || open[i].Lost != key.Lost
+	}
+	if marked {
+		keys.Open = open
+		if err := keep(*keys); err != nil {
+			return err
+		}
 	}
 	for attempt := 0; attempt < 4 && slices.ContainsFunc(keys.Open, ours); attempt++ {
 		var listed []immichNamedKey

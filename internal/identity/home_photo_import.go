@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/appsetup"
@@ -28,14 +30,20 @@ const (
 	// import is over, or its keys went with the data of Photos.
 	photoImportEndedPath = homeVerifierDir + "/photo-import-ended"
 	photoImportGonePath  = homeVerifierDir + "/photo-import-gone"
+	// photoImportConfirmedPath says when the owner confirmed which keys as gone. It
+	// goes along in the home's record.
+	photoImportConfirmedPath = homeVerifierDir + "/photo-import-confirmed.jsonl"
+	photoImportConfirmedMax  = 50
 
 	photoImportSchema = "stackkit.photo-import/v1"
 	photoImportStart  = "photos.import.start"
 	photoImportResume = "photos.import.resume"
+	photoImportClear  = "photos.import.clear"
 )
 
-// PhotoImportRequest is the owner's own start or resume of a photo import, passed
-// on a private pipe by kombify-connect. The receipt signs exactly these values.
+// PhotoImportRequest is the owner's own start or resume of a photo import, or
+// their word that a stuck key is gone, passed on a private pipe by
+// kombify-connect. The receipt signs exactly these values.
 type PhotoImportRequest struct {
 	Receipt    string `json:"receipt"`
 	RequestID  string `json:"requestId"`
@@ -50,6 +58,19 @@ type PhotoImportRequest struct {
 	TotalBytes int64  `json:"totalBytes,omitempty"`
 	// ImportID names the import a resume goes on with.
 	ImportID string `json:"importId,omitempty"`
+	// NoteRef names the PhotoImportStuck the owner has seen and confirms.
+	NoteRef string `json:"noteRef,omitempty"`
+}
+
+// PhotoImportStuck is what this home cannot settle on its own: keys only the
+// owner can still look for in Immich.
+type PhotoImportStuck struct {
+	// Ref stands for exactly these keys. The owner's confirmation names it.
+	Ref string `json:"ref"`
+	// Names are the names of the keys in Immich. With Damaged there is only the
+	// beginning they all share, because the note names none any more.
+	Names   []string `json:"names"`
+	Damaged bool     `json:"damaged,omitempty"`
 }
 
 // PhotoImport is this node's note of the one import its owner allowed. The
@@ -77,16 +98,18 @@ type PhotoImport struct {
 	// earlier imports. Its installation is the Photos the import runs into.
 	Keys appsetup.PhotoImportKeys `json:"keys"`
 	// Damaged is a note nobody can read any more. It names no key, so it never
-	// counts as settled.
-	Damaged bool `json:"-"`
+	// counts as settled. Damage is the digest of exactly this file.
+	Damaged bool   `json:"-"`
+	Damage  string `json:"-"`
 }
 
-// PhotoImportAsk is the owner's signed start or resume, checked but not spent.
+// PhotoImportAsk is the owner's signed request, checked but not spent.
 type PhotoImportAsk struct {
 	PhotoAlbumRead
 	// RequestID is the number of this request, Resumes that of the import it goes
-	// on with. A start resumes nothing.
-	RequestID, Resumes string
+	// on with. A start resumes nothing. Clears names the stuck keys the owner
+	// confirms as gone; such a request starts and resumes nothing.
+	RequestID, Resumes, Clears string
 
 	issued  time.Time
 	linkKey string
@@ -115,7 +138,7 @@ func VerifyPhotoImportRequest(root string, request PhotoImportRequest) (PhotoImp
 		c.Lease != "owner-direct" {
 		return PhotoImportAsk{}, ErrHomeAgentEnvelopeRefused
 	}
-	return PhotoImportAsk{PhotoAlbumRead: photoRead(link, c), RequestID: c.RequestID, Resumes: request.ImportID,
+	return PhotoImportAsk{PhotoAlbumRead: photoRead(link, c), RequestID: c.RequestID, Resumes: request.ImportID, Clears: request.NoteRef,
 		issued: time.Unix(c.Issued, 0), linkKey: homeAgentLinkKeyRef(link)}, nil
 }
 
@@ -157,7 +180,12 @@ func (r PhotoImportRequest) digest() (string, error) {
 	if r.AccessRef != "" {
 		params["accessRef"] = r.AccessRef
 	}
+	if (r.Operation == photoImportClear) != (r.NoteRef != "") {
+		return "", ErrHomeAgentEnvelopeRefused
+	}
 	switch {
+	case r.Operation == photoImportClear && photoImportStuckRef.MatchString(r.NoteRef) && r.FileIDs == "" && r.AccessRef == "" && r.TotalBytes == 0 && r.ImportID == "":
+		params["noteRef"] = r.NoteRef
 	case r.Operation == photoImportStart && r.ImportID == "" && r.FileIDs != "" && r.AccessRef != "" && r.TotalBytes >= 0:
 		params["fileIds"] = r.FileIDs
 		if r.TotalBytes > 0 {
@@ -169,6 +197,68 @@ func (r PhotoImportRequest) digest() (string, error) {
 		return "", ErrHomeAgentEnvelopeRefused
 	}
 	return photosRequestDigest(r.Operation, r.InstanceID, params)
+}
+
+var photoImportStuckRef = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// Stuck returns what only the owner can still settle: a note nobody can read, or
+// open keys of a database that is gone or that stayed open for more than a day.
+func (p PhotoImport) Stuck(now time.Time) (PhotoImportStuck, bool) {
+	stuck := PhotoImportStuck{Damaged: p.Damaged}
+	if p.Damaged {
+		stuck.Names = []string{appsetup.PhotoImportKeyName}
+	}
+	for _, key := range p.Keys.Open {
+		if key.Stuck(now) {
+			stuck.Names = append(stuck.Names, appsetup.PhotoImportKeyName+key.Mark)
+		}
+	}
+	if len(stuck.Names) == 0 {
+		return PhotoImportStuck{}, false
+	}
+	raw, err := json.Marshal([]any{"stackkit.photo-import-stuck/v1", p.RequestID, stuck.Names, stuck.Damaged, p.Damage})
+	hash := sha256.Sum256(raw)
+	stuck.Ref = hex.EncodeToString(hash[:])
+	return stuck, err == nil
+}
+
+// Confirm strikes off the keys the owner confirmed as gone, after writing down
+// when and which. Nothing in Immich is touched, and an import that goes on keeps
+// its key. The caller holds the import's lock.
+func (p PhotoImport) Confirm(root string, stuck PhotoImportStuck, request string, now time.Time) error {
+	if err := recordPhotoImportConfirmed(root, stuck, request, now); err != nil {
+		return err
+	}
+	if p.Damaged {
+		return DropPhotoImport(root)
+	}
+	p.Keys.Open = slices.DeleteFunc(slices.Clone(p.Keys.Open), func(key appsetup.PhotoImportKey) bool {
+		return slices.Contains(stuck.Names, appsetup.PhotoImportKeyName+key.Mark)
+	})
+	if len(p.Keys.Open) == 0 && p.Keys.Current.Mark == "" && !p.Current(root, now) {
+		return DropPhotoImport(root)
+	}
+	return SavePhotoImport(root, p)
+}
+
+// recordPhotoImportConfirmed keeps the last confirmations, the newest one last.
+func recordPhotoImportConfirmed(root string, stuck PhotoImportStuck, request string, now time.Time) error {
+	line, err := json.Marshal(struct {
+		Time    time.Time `json:"time"`
+		By      string    `json:"by"`
+		Request string    `json:"requestId"`
+		Keys    []string  `json:"keys"`
+		Damaged bool      `json:"damagedNote,omitempty"`
+	}{now.UTC().Truncate(time.Second), "owner", request, stuck.Names, stuck.Damaged})
+	if err != nil {
+		return err
+	}
+	earlier, err := readHomePrivate(root, photoImportConfirmedPath, 1<<20)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	lines := append(bytes.SplitAfter(earlier, []byte("\n")), line, []byte("\n"))
+	return replaceHomeServed(root, photoImportConfirmedPath, bytes.Join(lines[max(0, len(lines)-photoImportConfirmedMax):], nil))
 }
 
 // Allowed reports whether the import may have a key now.
@@ -208,9 +298,34 @@ func LoadPhotoImport(root string) (PhotoImport, bool, error) {
 	}
 	var note PhotoImport
 	if err != nil || json.Unmarshal(raw, &note) != nil || note.Schema != photoImportSchema || !homeAgentJTI.MatchString(note.RequestID) {
-		return PhotoImport{Schema: photoImportSchema, Ended: true, Damaged: true}, true, nil
+		damage, err := photoImportDamage(root)
+		return PhotoImport{Schema: photoImportSchema, Ended: true, Damaged: true, Damage: damage}, true, err
 	}
 	return note, true, nil
+}
+
+// photoImportDamage is the digest of the note's file as it lies there, whatever
+// it holds and however long it is.
+func photoImportDamage(root string) (string, error) {
+	workspace, err := confinedfs.Open(root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = workspace.Close() }()
+	view, err := workspace.View(".")
+	if err != nil {
+		return "", err
+	}
+	file, err := view.Open(photoImportPath)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", ErrHomeAccessDenied
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // SavePhotoImport keeps the note. Through sudo an existing one keeps its owner.
@@ -272,7 +387,8 @@ func lookPrivate(root, path string) (os.FileInfo, error) {
 }
 
 // TakePhotoImport is LoadPhotoImport for whoever holds the import's lock. It
-// first brings into the note what EndPhotoImports or ForgetPhotoImports said.
+// first brings into the note what EndPhotoImports or ForgetPhotoImports said, and
+// a time for an open key that has none to believe.
 // When it cannot tell whether they did, it changes nothing.
 func TakePhotoImport(root string) (PhotoImport, bool, error) {
 	gone, err := marked(root, photoImportGonePath)
@@ -287,9 +403,16 @@ func TakePhotoImport(root string) (PhotoImport, bool, error) {
 		return PhotoImport{}, false, err
 	}
 	note, noted, err := LoadPhotoImport(root)
-	if err != nil || !ended {
+	if err != nil {
 		return note, noted, err
 	}
+	if !ended {
+		if noted && note.Keys.Date(time.Now()) {
+			err = SavePhotoImport(root, note)
+		}
+		return note, noted, err
+	}
+	note.Keys.Date(time.Now())
 	if note.Ended = true; noted && !note.Damaged {
 		if err := SavePhotoImport(root, note); err != nil {
 			return note, noted, err
