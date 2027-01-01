@@ -23,11 +23,12 @@ const (
 	timerUnitSuffix      = ".timer"
 	backupUnitPrefix     = "stackkit-local-backup-"
 	// serviceTimeoutSec leaves room for a run that first takes back or finishes
-	// an interrupted change, whose own limits add up to eight and a half hours.
+	// an interrupted change, whose own limits add up to eight and a half hours,
+	// and that waited up to two hours for a running one before.
 	// The backup itself ends after runLimit. A longer limit that is asked for only
 	// when needed (sd_notify) does not hold: such a change reloads systemd, and
 	// that resets it.
-	serviceTimeoutSec = 9 * 60 * 60
+	serviceTimeoutSec = 11 * 60 * 60
 	// runLimit bounds the backup of one timer run.
 	runLimit = 14 * time.Minute
 	// timerFirstRunDelaySec is the one extra run after the timer starts. It

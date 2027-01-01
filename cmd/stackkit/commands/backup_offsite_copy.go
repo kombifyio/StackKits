@@ -18,6 +18,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/backupexec"
@@ -30,6 +32,11 @@ import (
 const (
 	offsiteCopySucceeded = "succeeded"
 	offsiteCopyFailed    = "failed"
+	// A copy that comes with a plan waits: for room or a plan, or for a
+	// measurement and an enforced limit.
+	offsiteCopyPaused     = "paused"
+	offsiteCopyUnverified = "unverified"
+	offsiteAllowanceUsed  = "remote_copy_cap_exceeded"
 
 	offsiteWritersStopped = "writers-stopped"
 	offsiteLive           = "live"
@@ -179,9 +186,6 @@ func boundOffsiteTarget(current nativeV2BackupAuthority) (string, error) {
 func copyBackupOffsite(ctx context.Context, current nativeV2BackupAuthority, operationID string, interrupted error) *offsiteCopyOutcome {
 	bindingHash, err := boundOffsiteTarget(current)
 	if err == nil && bindingHash == "" {
-		if included, ok := nativehost.IncludedOffsite(ctx); ok {
-			return copyIncludedHome(ctx, current, operationID, included)
-		}
 		return nil
 	}
 	failed := func(reason string) *offsiteCopyOutcome {
@@ -457,14 +461,14 @@ func writeOffsiteFile(workspace, path string, value any) error {
 // A pause belongs to the remote copy only. The caller has already anchored
 // the local snapshot; only a succeeded copy suppresses a retry.
 func pausedCopy(outcome offsiteCopyOutcome, err error) offsiteCopyOutcome {
-	outcome.State, outcome.ReasonCode = "unverified", "remote_copy_usage_unavailable"
+	outcome.State, outcome.ReasonCode = offsiteCopyUnverified, "remote_copy_usage_unavailable"
 	reason := hostdrive.ErrOffsiteUnverified
 	switch {
 	case errors.Is(err, hostdrive.ErrOffsiteLimit):
-		outcome.State, outcome.ReasonCode = "paused", "remote_copy_cap_exceeded"
+		outcome.State, outcome.ReasonCode = offsiteCopyPaused, offsiteAllowanceUsed
 		reason = hostdrive.ErrOffsiteLimit
 	case errors.Is(err, hostdrive.ErrOffsiteNotIncluded):
-		outcome.State, outcome.ReasonCode = "paused", "remote_copy_not_included"
+		outcome.State, outcome.ReasonCode = offsiteCopyPaused, "remote_copy_not_included"
 		reason = hostdrive.ErrOffsiteNotIncluded
 	}
 	outcome.Reason = reason.Error() + ". Local backups continue. The next eligible run retries automatically. A second local disk needs no upgrade."
@@ -477,63 +481,43 @@ func settleIncludedCopy(ctx context.Context, m hostdrive.IncludedOffsite, target
 	_, usage, err := m.Check(settle, target)
 	outcome.Usage = usage
 	if outcome.State == offsiteCopyFailed && outcome.ReasonCode != offsiteStoreOtherKey {
+		if m.Refused != nil && m.Refused() != nil {
+			err = m.Refused()
+		}
 		if err != nil {
 			return pausedCopy(outcome, err)
 		}
-		outcome.State, outcome.ReasonCode = "paused", "remote_copy_failed"
+		outcome.ReasonCode = "remote_copy_failed"
 		outcome.Reason += ". Local backups continue. The next eligible run retries automatically."
 	}
 	return outcome
 }
 
-// copyIncludedHome reuses the already attached store and the node's key.
-// The scoped authority must stay with this process, never an unrestricted
-// background command. An own store with another binding is never replaced.
-func copyIncludedHome(ctx context.Context, current nativeV2BackupAuthority, operationID string, m hostdrive.IncludedOffsite) *offsiteCopyOutcome {
-	workspace := current.WorkspaceRoot
+// copyIncluded copies to the attached store of a plan under the authority ctx is
+// bound to. The background process of a run owns that authority itself, so a
+// first copy may take as long as it needs without an unrestricted write.
+func copyIncluded(ctx context.Context, cmd *cobra.Command, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target) offsiteCopyOutcome {
 	outcome := offsiteCopyOutcome{Time: time.Now().UTC()}
-	err := hostdrive.WithOffsiteCopy(workspace, func() error {
-		attached, err := backupcustody.LoadAttachedS3Target(workspace)
-		if err != nil {
-			return hostdrive.ErrOffsiteUnverified
-		}
-		defer backupcustody.Clear(attached.Material.Passphrase)
-		target := hostdrive.OffsiteTarget{BackupTargetRef: attached.BackupTargetRef, CustodyAttestationRef: attached.CustodyAttestationRef, Prefix: attached.Material.Prefix}
-		if m.Target != target {
-			return hostdrive.ErrOffsiteUnverified
-		}
-		var previous offsiteCopyRecord
-		if readOffsiteFile(workspace, offsiteStatePath, &previous) == nil && previous.BindingHash == attached.Digest() && previous.OperationID == operationID && previous.Outcome.State == offsiteCopySucceeded {
-			outcome = *withOffsitePhotos(current, attached, previous.Outcome, false)
-			return nil
-		}
-		run, cancel := context.WithTimeout(ctx, offsiteUploadTimeout)
-		defer cancel()
-		terms, usage, err := m.Check(run, target)
-		outcome.Usage = usage
-		if err == nil {
-			outcome, err = copyIncludedSources(run, current, attached, terms)
-			outcome = settleIncludedCopy(ctx, m, target, outcome)
-		}
-		if err != nil {
-			outcome = pausedCopy(outcome, err)
-		}
-		record := offsiteCopyRecord{OperationID: operationID, BindingHash: attached.Digest(), Outcome: outcome}
-		if err := writeOffsiteFile(workspace, offsiteStatePath, record); err != nil {
-			outcome.Warning = "the off-site result was not recorded; a retry copies again"
-		}
-		if outcome.StoreID != "" {
-			outcome = *withOffsitePhotos(current, attached, outcome, false)
-		}
-		return nil
-	})
+	m, bound := nativehost.IncludedOffsite(ctx)
+	if !bound {
+		return pausedCopy(outcome, hostdrive.ErrOffsiteUnverified)
+	}
+	terms, usage, err := m.Check(ctx, m.Target)
+	outcome.Usage = usage
+	if err == nil {
+		outcome, err = copyIncludedSources(ctx, cmd, current, attached, terms)
+		outcome = settleIncludedCopy(ctx, m, m.Target, outcome)
+	}
 	if err != nil {
 		outcome = pausedCopy(outcome, err)
 	}
-	return &outcome
+	if outcome.ReasonCode == offsiteAllowanceUsed {
+		outcome = maintainIncluded(ctx, cmd, current, attached, outcome)
+	}
+	return outcome
 }
 
-func copyIncludedSources(ctx context.Context, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target, terms hostdrive.OffsiteTerms) (offsiteCopyOutcome, error) {
+func copyIncludedSources(ctx context.Context, cmd *cobra.Command, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target, terms hostdrive.OffsiteTerms) (offsiteCopyOutcome, error) {
 	outcome := offsiteCopyOutcome{Time: time.Now().UTC()}
 	keep := attached.Policy.Retention
 	if terms.Photos != attached.Policy.Photos || terms.Daily != keep.KeepDaily || terms.Weekly != keep.KeepWeekly ||
@@ -556,31 +540,44 @@ func copyIncludedSources(ctx context.Context, current nativeV2BackupAuthority, a
 	if len(paths) == 0 {
 		return outcome, hostdrive.ErrOffsiteUnverified
 	}
-	ctx = hostdrive.WithIncludedSources(ctx, paths)
-	outcome = copyToAttachedTarget(ctx, backupCmd, current, attached)
-	outcome.Bucket = attached.Material.Bucket
-	if outcome.State != offsiteCopySucceeded {
-		return outcome, nil
+	return copyToAttachedTarget(hostdrive.WithIncludedSources(ctx, paths), cmd, current, attached), nil
+}
+
+// includedLibraries accepts only libraries that are classified as photos.
+func includedLibraries(policy localbackuppolicy.Policy, libraries []hostdrive.Library) bool {
+	return !slices.ContainsFunc(libraries, func(library hostdrive.Library) bool {
+		return !nativehost.IncludedSource(policy, localbackuppolicy.SnapshotSource{VolumeName: library.Volume, DataClass: "photos"}, true)
+	})
+}
+
+// settleIncludedPhotos adds to the finished copy of the data what the photos met.
+func settleIncludedPhotos(ctx context.Context, cmd *cobra.Command, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target, outcome offsiteCopyOutcome) offsiteCopyOutcome {
+	m, _ := nativehost.IncludedOffsite(ctx)
+	outcome = settleIncludedCopy(ctx, m, m.Target, outcome)
+	refused := m.Refused()
+	if refused == nil {
+		return outcome
 	}
-	if libraries := separatePhotoLibrariesOf(current.WorkspaceRoot, current.Policy); terms.Photos && len(libraries) != 0 {
-		for _, library := range libraries {
-			if !nativehost.IncludedSource(current.Policy, localbackuppolicy.SnapshotSource{VolumeName: library.Volume, DataClass: "photos"}, true) {
-				return outcome, hostdrive.ErrOffsiteUnverified
-			}
-		}
-		store, clean, err := attachedStore(current.WorkspaceRoot, attached)
-		if err != nil {
-			return outcome, hostdrive.ErrOffsiteUnverified
-		}
-		defer clean()
-		if err := hostdrive.CopyLibrariesOffsite(ctx, current.WorkspaceRoot, store, outcome.StoreID, libraries, kopiaImage(), backupCmd.ErrOrStderr()); err != nil {
-			outcome.State, outcome.Reason = offsiteCopyFailed, "the photo copy did not finish"
-		}
+	told := pausedCopy(offsiteCopyOutcome{}, refused)
+	outcome.ReasonCode, outcome.Reason = told.ReasonCode, "the photos did not all arrive: "+told.Reason
+	if outcome.ReasonCode == offsiteAllowanceUsed {
+		outcome = maintainIncluded(ctx, cmd, current, attached, outcome)
 	}
-	if outcome.State == offsiteCopySucceeded {
-		if err := forgetFormerStoreKey(current.WorkspaceRoot, attached); err != nil {
-			outcome.Warning = "the former store's key record remains on this server"
-		}
+	return outcome
+}
+
+// maintainIncluded frees what unfinished copies left in a full allowance. It
+// removes no copy.
+func maintainIncluded(ctx context.Context, cmd *cobra.Command, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target, outcome offsiteCopyOutcome) offsiteCopyOutcome {
+	ctx, cancel := context.WithTimeout(ctx, offsiteUploadTimeout)
+	defer cancel()
+	store, clean, err := attachedStore(ctx, current.WorkspaceRoot, attached)
+	if err == nil {
+		err = hostdrive.MaintainOffsite(ctx, store, attached.Policy.Photos, kopiaImage(), cmd.ErrOrStderr())
+		clean()
 	}
-	return outcome, nil
+	if err != nil && outcome.Warning == "" {
+		outcome.Warning = "the space of unfinished copies was not freed; the next run tries again"
+	}
+	return outcome
 }

@@ -65,6 +65,9 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	if input.OwnerKey && (copyPolicy == nil || len(material.Passphrase) != 0) {
 		return errors.New("ownerKey needs a copyPolicy and an empty passphrase: this server then makes the key itself")
 	}
+	if material.Included != nil && copyPolicy == nil {
+		return errors.New("a store that comes with a plan needs its copyPolicy")
+	}
 	if copyPolicy != nil {
 		if rebind {
 			return errors.New("an attached backup target is replaced by a new import, not by --rebind")

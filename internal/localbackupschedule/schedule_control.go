@@ -39,6 +39,17 @@ func (s *Scheduler) Disable(ctx context.Context, workspace string) error {
 	return nil
 }
 
+// ClearStarts makes systemd forget how often it started the backup service of
+// the workspace lately. Every change of the server sets the timer up again, and
+// each time that starts one more run; without this, a few changes within an hour
+// use up the starts and the backup that is due does not run. A failure changes
+// nothing about the schedule.
+func (s *Scheduler) ClearStarts(ctx context.Context, workspace string) {
+	if names, err := UnitNamesForWorkspace(workspace); err == nil {
+		_, _ = s.run(ctx, "systemctl", "reset-failed", names.Service)
+	}
+}
+
 // CheckRemoveAccess verifies before destructive teardown whether this process
 // has the host privileges and systemd access needed to remove any existing
 // workspace-owned backup systemd unit files. It returns nil on non-Linux hosts

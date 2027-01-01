@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"strings"
@@ -57,6 +58,17 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 		if backupRunScheduled && cmd.Flags().Changed("operation-id") {
 			return errors.New("scheduled backup operation IDs are derived from the approved UTC slot")
 		}
+		if backupRunScheduled {
+			last, due, err := awaitRunningChange(cmd.Context(), cmd.ErrOrStderr(), getWorkDir())
+			if err != nil {
+				return machineAwareCommandError(cmd, err)
+			}
+			if !due {
+				return emitNativeV2BackupResult(cmd, nativeV2BackupRun, nativeBackupScheduleNoop{
+					APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: "no-snapshot-due", LastExecution: last,
+				})
+			}
+		}
 		if strings.TrimSpace(lifecycleJoinOperation) == "" {
 			returned, err := settleInterruptedChangeBeforeBackup(cmd.Context(), getWorkDir())
 			if err != nil {
@@ -67,7 +79,7 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 			}
 		}
 		if backupRunScheduled {
-			// Settling a change has limits of its own.
+			// Waiting for a change and settling one have limits of their own.
 			localbackupschedule.LimitRun()
 		}
 		// A repository or schedule that did not follow the last Apply or upgrade
@@ -93,6 +105,37 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 		writeScheduledRecoverySet(cmd)
 		followBackupWithCopies(cmd)
 		return nil
+	}
+}
+
+// awaitRunningChange lets a change that runs on this server end before the
+// timer's backup begins. An update or a rollout takes longer than the backup may
+// wait for a lock, and it replaces what the backup would have read before.
+//
+// Without a backup that is due there is nothing to wait for: the run ends, and
+// the change starts the timer anew when it is done. A change that does not end
+// is an error of this run, and systemd starts it again a minute later.
+func awaitRunningChange(ctx context.Context, notes io.Writer, workspace string) (last *localbackupschedule.ScheduledExecution, due bool, err error) {
+	deadline := time.Now().Add(backupScheduledChangeWait)
+	for announced := false; ; announced = true {
+		err := withLifecycleMutation(workspace, "backup run", func() error { return nil })
+		if !errors.Is(err, confinedfs.ErrOutputLockBusy) {
+			return nil, true, nil // Whatever else is wrong, the run says itself.
+		}
+		if !announced {
+			if last, nothingDue := localbackupschedule.NothingDue(workspace); nothingDue {
+				return last, false, nil
+			}
+			_, _ = fmt.Fprintln(notes, "the scheduled backup waits until the running change of this server ends")
+		}
+		if time.Now().After(deadline) {
+			return nil, true, fmt.Errorf("the scheduled backup did not start, because a change of this server has been running for more than %.0f hours; it is tried again in a minute", backupScheduledChangeWait.Hours())
+		}
+		select {
+		case <-ctx.Done():
+			return nil, true, ctx.Err()
+		case <-time.After(backupRunLockPoll):
+		}
 	}
 }
 
@@ -236,6 +279,11 @@ func activateNativeBackupSchedule(
 	}
 	if err := scheduler.Enable(ctx, request); err != nil {
 		return localbackupschedule.Authorization{}, err
+	}
+	if !backupRunScheduled {
+		// A backup that keeps failing must still end after three starts, so a run
+		// of the timer never clears its own count.
+		scheduler.ClearStarts(ctx, request.WorkspacePath)
 	}
 	return localbackupschedule.ActivateAuthorization(current.WorkspaceRoot, binding)
 }

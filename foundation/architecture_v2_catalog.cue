@@ -85,7 +85,7 @@ _architectureV2SpeechKitServerImage: {ref: "ghcr.io/kombifyio/speechkit-server:v
 // Kokoro-FastAPI v0.9.0 CPU build (Apache-2.0) with the Kokoro-82M weights
 // (Apache-2.0) baked in; digest of the v0.9.0 tag. It runs espeak-ng
 // (GPL-3.0) as a separate phonemizer program. Kokoro has no German voice.
-_architectureV2SpeechKitTTSImage: {ref: "ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1", digest: "sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89"}
+_architectureV2SpeechKitTTSImage: {ref: "ghcr.io/remsky/kokoro-fastapi-cpu:v0.12.0", digest: "sha256:59a3840738b8696b2e37937db17f9639bc191e2349df635e5277887b93cc9c78"}
 // Parakeet Ultra int8 in the sherpa-onnx layout (NVIDIA Parakeet TDT 0.6B v3
 // post-trained by Moondream, CC-BY-4.0): the revision and SHA-256 values the
 // SpeechKit download catalog pins for parakeet.ultra-int8. The STT component
@@ -9817,8 +9817,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "searxng", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/searxng/searxng:2026.12.29-66aa12c6f"
-					digest: "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8"
+					ref:    "docker.io/searxng/searxng:2027.1.1-682cdd763"
+					digest: "sha256:3ff41d050c343b737391140544310d7b4f0a99a27a7d6c0ea49e826a06e51efc"
 				}
 				dependsOn: []
 				networkRefs: ["searxng-internal"]
@@ -9844,7 +9844,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/searxng/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:ea45cb990707ee93476343a2d243473209b27a850515406fa248ae741782d58d"
+			contractHash: "sha256:cbed297350ba740ffe6ec66f550008ba5caf06fbdd48350a2fa092c4a4ee0bdd"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12136,8 +12136,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "zigbee2mqtt", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
-					digest: "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
+					ref:    "ghcr.io/koenkk/zigbee2mqtt:2.15.0"
+					digest: "sha256:f173c54df9b0570dac089f90b030afef725e635b9d84c3cec7018548e5debe6e"
 				}
 				dependsOn: []
 				networkRefs: ["zigbee2mqtt-internal"]
@@ -12159,7 +12159,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/zigbee2mqtt/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:22ba980b439679aa2f8374bb2094b2773a20c4be224b0f22ee812783dc7db0df"
+			contractHash: "sha256:6c17775882ba26e33b215f2ad970dd599f9b710c92a15d0d2c889794195e35ec"
 			publicInputRefs: ["delivery-route", "usb-device", "mqtt-server", "zigbee-adapter"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

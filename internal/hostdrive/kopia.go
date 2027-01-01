@@ -27,6 +27,8 @@ type kopiaRun struct {
 	mounts     []string
 	log        io.Writer
 	online     bool
+	// loopback reaches an off-site store through this process only.
+	loopback bool
 	// limited bounds the memory for a repository nobody has to trust.
 	limited bool
 	// secrets are further lines on standard input, which the script reads.
@@ -73,6 +75,9 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 	if k.online {
 		// Only the off-site store is contacted. Credentials stay in memory.
 		command = append(command, "--memory", "1g", "--tmpfs", keysFolder+":mode=0700")
+		if k.loopback {
+			command = append(command, "--network", "host")
+		}
 	} else {
 		command = append(command, "--network", "none")
 		if k.limited {

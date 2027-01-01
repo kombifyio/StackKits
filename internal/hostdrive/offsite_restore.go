@@ -41,7 +41,7 @@ identity="--readonly"
 
 func (s OffsiteStore) opened(prefix, script, image string, log io.Writer, mounts ...string) repository {
 	return repository{open: script, args: s.args(prefix),
-		kopia: kopiaRun{image: image, passphrase: s.Passphrase, mounts: mounts, log: log, online: true, secrets: s.secrets()}}
+		kopia: kopiaRun{image: image, passphrase: s.Passphrase, mounts: mounts, log: log, online: true, loopback: s.Loopback, secrets: s.secrets()}}
 }
 
 func (s OffsiteStore) reader(prefix, image string, log io.Writer, mounts ...string) repository {

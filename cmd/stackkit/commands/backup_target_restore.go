@@ -358,6 +358,9 @@ func restoreStore(cmd *cobra.Command, keyFile string) (hostdrive.OffsiteStore, f
 	if len(material.Passphrase) == 0 && architectureV2WorkspaceIsMember(getWorkDir()) {
 		return hostdrive.OffsiteStore{}, nil, errors.New("this Cloud server cannot open a copy sealed with its own key; on Home run 'stackkit backup target open-key' and pass that passphrase here. Nothing was changed")
 	}
+	if material.Included != nil {
+		return hostdrive.OffsiteStore{}, nil, errors.New("the access of a running server to its included store restores no other server; ask the provider for a read access")
+	}
 	if (len(material.Passphrase) == 0) != (keyFile != "") {
 		return hostdrive.OffsiteStore{}, nil, errors.New("give either the passphrase of the copies or, with an empty passphrase, the owner's recovery key with --key-file")
 	}

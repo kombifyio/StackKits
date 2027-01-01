@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "searxng"
 		type:     "application"
 		image:    "docker.io/searxng/searxng"
-		tag:      "2026.12.29-66aa12c6f@sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8"
+		tag:      "2027.1.1-682cdd763@sha256:3ff41d050c343b737391140544310d7b4f0a99a27a7d6c0ea49e826a06e51efc"
 		required: false
 		status:   "implemented"
 

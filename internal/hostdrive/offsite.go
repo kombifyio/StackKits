@@ -25,6 +25,8 @@ const (
 	// names its objects in lower case, so neither repository sees the other.
 	offsitePhotosPrefix = "Photos/"
 	offsiteIdentity     = "--override-hostname=kombify --override-username=backup"
+	// The photos have an owner of their own, who also cleans up after them.
+	offsitePhotosIdentity = "--override-hostname=kombify --override-username=photos"
 	// offsiteEmptyPlace is how Kopia names a place without a repository.
 	offsiteEmptyPlace = "repository not initialized in the provided storage"
 	// offsiteOtherKey is how Kopia refuses a key that does not open a repository.
@@ -53,6 +55,12 @@ type OffsiteStore struct {
 	AccessKeyID, SecretAccessKey     string
 	Passphrase                       []byte
 	Keep                             OffsiteKeep
+	// Loopback is the included copy's mediator in this process. Kopia reaches
+	// it without TLS on this server alone; the mediator itself uses TLS.
+	Loopback bool
+	// MaintenanceKeyID has the mediator count a clean-up against the room that
+	// is reserved for it beside the allowance.
+	MaintenanceKeyID string
 	// Export is set only for a managed read, never for a local owner target.
 	Export *OffsiteExport `json:"-"`
 }
@@ -91,10 +99,10 @@ var (
 // cache variable is dropped: Kopia would mix the caches of both repositories.
 const offsiteAccess = `IFS= read -r AWS_ACCESS_KEY_ID; IFS= read -r AWS_SECRET_ACCESS_KEY
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; unset AWS_SESSION_TOKEN KOPIA_CACHE_DIRECTORY
-endpoint="$1"; bucket="$2"; prefix="$3"; region="$4"; shift 4
+endpoint="$1"; bucket="$2"; prefix="$3"; region="$4"; tls="$5"; shift 5
 offsite() { KOPIA_PASSWORD="$OFFSITE_PASSWORD" kopia --config-file=` + keysFolder + `/offsite.config "$@"; }
 attach() {
-  offsite repository "$1" s3 --endpoint "$endpoint" --bucket "$bucket" --prefix "$prefix" --region "$region" \
+  offsite repository "$1" s3 --endpoint "$endpoint" --bucket "$bucket" --prefix "$prefix" --region "$region" $tls \
     $identity --no-persist-credentials --cache-directory /work/offsite-cache --content-cache-size-mb 200 --metadata-cache-size-mb 500 </dev/null
 }
 ` + keepArguments
@@ -116,7 +124,19 @@ fi
 `
 
 func (s OffsiteStore) args(prefix string) []string {
-	return append([]string{s.Endpoint, s.Bucket, prefix, s.Region}, s.Keep.args()...)
+	tls := ""
+	if s.Loopback {
+		tls = "--disable-tls"
+	}
+	return append([]string{s.Endpoint, s.Bucket, prefix, s.Region, tls}, s.Keep.args()...)
+}
+
+// forMaintenance is the same store with the room a clean-up has.
+func (s OffsiteStore) forMaintenance() OffsiteStore {
+	if s.MaintenanceKeyID != "" {
+		s.AccessKeyID = s.MaintenanceKeyID
+	}
+	return s
 }
 
 // Open proves that the key opens the repository in the store and changes
@@ -148,10 +168,14 @@ func (s OffsiteStore) CreateRepository(ctx context.Context, image string, log io
 }
 
 func (s OffsiteStore) connect(ctx context.Context, image string, log io.Writer, step string) error {
-	kopia := kopiaRun{image: image, passphrase: s.Passphrase, log: log, online: true, secrets: s.secrets()}
+	return s.connectTo(ctx, s.Prefix, offsiteIdentity, image, log, step)
+}
+
+func (s OffsiteStore) connectTo(ctx context.Context, prefix, identity, image string, log io.Writer, step string) error {
+	kopia := kopiaRun{image: image, passphrase: s.Passphrase, log: log, online: true, loopback: s.Loopback, secrets: s.secrets()}
 	_, err := kopia.run(ctx, `OFFSITE_PASSWORD="$KOPIA_PASSWORD"
-identity="`+offsiteIdentity+`"
-`+offsiteAccess+step, s.args(s.Prefix)...)
+identity="`+identity+`"
+`+offsiteAccess+step, s.args(prefix)...)
 	return err
 }
 
@@ -212,7 +236,7 @@ func CopyRepositoryOffsite(ctx context.Context, repository string, passphrase []
 	if err != nil {
 		return OffsiteCopy{}, err
 	}
-	kopia := kopiaRun{image: image, passphrase: passphrase, mounts: []string{mount}, log: log, online: true,
+	kopia := kopiaRun{image: image, passphrase: passphrase, mounts: []string{mount}, log: log, online: true, loopback: store.Loopback,
 		secrets: append([][]byte{store.Passphrase}, store.secrets()...)}
 	// Kopia reports a source it could not copy only in its log, so the store is
 	// searched for every part of the backup afterwards.
@@ -257,9 +281,29 @@ func CleanUpOffsite(ctx context.Context, store OffsiteStore, copied OffsiteCopy,
 	if copied.outdated {
 		return errors.New("a part of this server was saved again after the copied backup")
 	}
-	return store.connect(ctx, image, log, `attach connect >&2
+	return store.forMaintenance().connect(ctx, image, log, `attach connect >&2
 offsite snapshot expire --all --delete >&2
 offsite maintenance run --full >&2`)
+}
+
+// MaintainOffsite frees what no copy uses any more, such as the parts of an
+// interrupted one. It expires and removes no copy, so it is safe while new
+// copies are paused. A store without photos is none that fails.
+func MaintainOffsite(ctx context.Context, store OffsiteStore, photos bool, image string, log io.Writer) error {
+	if store.Export != nil {
+		return ErrOffsiteReadOnly
+	}
+	const step = `attach connect >&2
+offsite maintenance run --full >&2`
+	store = store.forMaintenance()
+	err := store.connect(ctx, image, log, step)
+	if photos {
+		photosErr := store.connectTo(ctx, store.Prefix+offsitePhotosPrefix, offsitePhotosIdentity, image, log, step)
+		if photosErr != nil && !strings.Contains(photosErr.Error(), offsiteEmptyPlace) {
+			err = errors.Join(err, photosErr)
+		}
+	}
+	return err
 }
 
 type offsiteSnapshot struct {
@@ -361,9 +405,9 @@ func copyLibraryOffsite(ctx context.Context, store OffsiteStore, library Library
 	for _, exclude := range library.Excludes {
 		args = append(args, "--add-ignore", "/"+exclude)
 	}
-	kopia := kopiaRun{image: image, passphrase: store.Passphrase, mounts: []string{files}, log: log, online: true, secrets: store.secrets()}
+	kopia := kopiaRun{image: image, passphrase: store.Passphrase, mounts: []string{files}, log: log, online: true, loopback: store.Loopback, secrets: store.secrets()}
 	const script = `OFFSITE_PASSWORD="$KOPIA_PASSWORD"
-identity="--override-hostname=kombify --override-username=photos"
+identity="` + offsitePhotosIdentity + `"
 ` + offsiteConnect + `source="$1"; shift
 offsite policy set "$source" --inherit=false --manual --clear-ignore $keep >&2
 if [ "$#" -gt 0 ]; then offsite policy set "$source" "$@" >&2; fi
@@ -455,10 +499,25 @@ type IncludedOffsite struct {
 	// Resolve rereads the Cloud grant for this exact target and quota scope.
 	Resolve func(context.Context, OffsiteTarget, string) (OffsiteGrant, error)
 	Storage OffsiteQuota
+	// Refused names why the first object of this run was not admitted, or nil.
+	Refused func() error
+	// Maintenance admits a clean-up into the room reserved beside the allowance.
+	Maintenance bool
 }
 
 type OffsiteTarget struct {
 	BackupTargetRef, CustodyAttestationRef, Prefix string
+	// Dedicated: the whole bucket is this target, so an empty prefix scopes it.
+	Dedicated bool
+}
+
+func (t OffsiteTarget) scoped() bool {
+	prefix := strings.TrimSuffix(t.Prefix, "/")
+	return validOffsiteKey(prefix) || prefix == "" && t.Prefix == "" && t.Dedicated
+}
+
+func (t OffsiteTarget) holds(object string) bool {
+	return t.scoped() && validOffsiteKey(object) && (t.Prefix == "" || strings.HasPrefix(object, strings.TrimSuffix(t.Prefix, "/")+"/"))
 }
 
 // OffsiteGrant projects Cloud's remote-copy terms. The channel verifies the
@@ -516,6 +575,8 @@ type OffsiteMeasurement struct {
 	// maintenance outside the allowance, including when it is full.
 	BoundEnforced       bool `json:"-"`
 	MaintenanceReserved bool `json:"-"`
+	// MaintenanceBytes is how large that space is.
+	MaintenanceBytes int64 `json:"-"`
 }
 
 // OffsiteUsage is independent of logical restore bytes and commercial rates.
@@ -526,7 +587,7 @@ type OffsiteUsage struct {
 
 var (
 	ErrOffsiteUnverified  = errors.New("included copy unverified; retry when metering and storage enforcement recover")
-	ErrOffsiteLimit       = errors.New("included copy paused; retry after retained versions expire")
+	ErrOffsiteLimit       = errors.New("included copy paused; it resumes when there is enough space in the allowance")
 	ErrOffsiteNotIncluded = errors.New("the plan does not currently include new copies")
 )
 
@@ -539,16 +600,14 @@ func (m IncludedOffsite) Check(ctx context.Context, target OffsiteTarget) (Offsi
 // StoreChunk is the mediator's write boundary for an already encrypted
 // object. Reserve its full length, even when it may deduplicate to nothing.
 func (m IncludedOffsite) StoreChunk(ctx context.Context, object string, encrypted []byte) (*OffsiteUsage, error) {
-	prefix := strings.TrimSuffix(m.Target.Prefix, "/")
-	if !validOffsiteKey(prefix) || !validOffsiteKey(object) || !strings.HasPrefix(object, prefix+"/") || len(encrypted) == 0 {
+	if !m.Target.holds(object) || len(encrypted) == 0 {
 		return nil, ErrOffsiteUnverified
 	}
 	_, usage, err := m.admit(ctx, m.Target, object, encrypted)
 	return usage, err
 }
 
-// Even a bucket dedicated to a single home needs a scoped prefix for
-// mediated writes. A sibling with the same leading characters is foreign.
+// A sibling with the same leading characters is foreign.
 func validOffsiteKey(key string) bool {
 	return fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\\x00\r\n")
 }
@@ -556,7 +615,7 @@ func validOffsiteKey(key string) bool {
 func (m IncludedOffsite) admit(ctx context.Context, target OffsiteTarget, object string, encrypted []byte) (OffsiteTerms, *OffsiteUsage, error) {
 	var terms OffsiteTerms
 	if target != m.Target || target.BackupTargetRef == "" || target.CustodyAttestationRef == "" ||
-		!validOffsiteKey(strings.TrimSuffix(target.Prefix, "/")) || strings.TrimSpace(m.Scope) == "" || m.Resolve == nil || m.Storage == nil {
+		!target.scoped() || strings.TrimSpace(m.Scope) == "" || m.Resolve == nil || m.Storage == nil {
 		return terms, nil, ErrOffsiteUnverified
 	}
 	lease, err := m.Storage.Lock(ctx, target, m.Scope)
@@ -582,6 +641,12 @@ func (m IncludedOffsite) admit(ctx context.Context, target OffsiteTarget, object
 	before, err := measureOffsite(ctx, lease)
 	if err != nil {
 		return terms, nil, err
+	}
+	if limit > 0 && m.Maintenance {
+		if before.MaintenanceBytes < 0 || before.MaintenanceBytes > math.MaxInt64-limit {
+			return terms, nil, ErrOffsiteUnverified
+		}
+		limit += before.MaintenanceBytes
 	}
 	if limit > 0 && limit-before.StoredBytes <= before.Overhead {
 		return terms, before, ErrOffsiteLimit

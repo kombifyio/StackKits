@@ -39,9 +39,9 @@ const (
 	enteS3ImageDigest                    = "sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158"
 	enteS3Release                        = "v1.12.0"
 	enteS3CommandJSON                    = "[\"mkdir -p /data/s3/ente-photos; export ROOT_ACCESS_KEY=\\\"$(cat \\\"$STACKKIT_S3_ACCESS_KEY_FILE\\\")\\\"; export ROOT_SECRET_KEY=\\\"$(cat \\\"$STACKKIT_S3_SECRET_KEY_FILE\\\")\\\"; exec /usr/local/bin/versitygw --port :7070 --region eu-central-1 posix /data/s3\"]"
-	zigbee2mqttImageRef                  = "ghcr.io/koenkk/zigbee2mqtt:2.14.4"
-	zigbee2mqttImageDigest               = "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
-	zigbee2mqttRelease                   = "2.14.4"
+	zigbee2mqttImageRef                  = "ghcr.io/koenkk/zigbee2mqtt:2.15.0"
+	zigbee2mqttImageDigest               = "sha256:f173c54df9b0570dac089f90b030afef725e635b9d84c3cec7018548e5debe6e"
+	zigbee2mqttRelease                   = "2.15.0"
 	comfyuiImageRef                      = "ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime"
 	comfyuiImageDigest                   = "sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8"
 	comfyuiRelease                       = "comfy0.35.0-torch2.13.0-cuda13.0-runtime"
@@ -56,9 +56,9 @@ const (
 	speechkitImageRef                    = "ghcr.io/kombifyio/speechkit-server:v0.0.0-placeholder"
 	speechkitImageDigest                 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	speechkitRelease                     = "v0.0.0-placeholder"
-	speechkitTTSImageRef                 = "ghcr.io/remsky/kokoro-fastapi-cpu:v0.11.1"
-	speechkitTTSImageDigest              = "sha256:1a439534670f1a86004981f1618a5fe6b407e53d16eb7b684bb6826c1ccc1a89"
-	speechkitTTSRelease                  = "v0.11.1"
+	speechkitTTSImageRef                 = "ghcr.io/remsky/kokoro-fastapi-cpu:v0.12.0"
+	speechkitTTSImageDigest              = "sha256:59a3840738b8696b2e37937db17f9639bc191e2349df635e5277887b93cc9c78"
+	speechkitTTSRelease                  = "v0.12.0"
 	woodpeckerImageRef                   = "docker.io/woodpeckerci/woodpecker-server:v3.21.0"
 	woodpeckerImageDigest                = "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
 	woodpeckerRelease                    = "v3.21.0"
@@ -284,7 +284,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "1.7.7-apache", Ref: "docker.io/roundcube/roundcubemail:1.7.7-apache", Digest: "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"},
 	}},
 	"stackkits-searxng-runtime": {Component: "searxng", Images: []workloadReleaseImage{
-		{Release: "2026.12.29-66aa12c6f", Ref: "docker.io/searxng/searxng:2026.12.29-66aa12c6f", Digest: "sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8"},
+		{Release: "2027.1.1-682cdd763", Ref: "docker.io/searxng/searxng:2027.1.1-682cdd763", Digest: "sha256:3ff41d050c343b737391140544310d7b4f0a99a27a7d6c0ea49e826a06e51efc"},
 	}},
 	"stackkits-snappymail-runtime": {Component: "snappymail", Images: []workloadReleaseImage{
 		{Release: "v3.3.3.1", Ref: "docker.io/djmaze/snappymail:v3.3.3.1", Digest: "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f"},
@@ -311,7 +311,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "3.14.11-trixie", Ref: "docker.io/library/python:3.14.11-trixie", Digest: "sha256:1a2244eb9c1f40330594e20bc12c862ec8c3aba4ad6f8d027305f24e5330f561"},
 	}},
 	"stackkits-zigbee2mqtt-runtime": {Component: "zigbee2mqtt", Images: []workloadReleaseImage{
-		{Release: "2.14.4", Ref: "ghcr.io/koenkk/zigbee2mqtt:2.14.4", Digest: "sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"},
+		{Release: "2.15.0", Ref: "ghcr.io/koenkk/zigbee2mqtt:2.15.0", Digest: "sha256:f173c54df9b0570dac089f90b030afef725e635b9d84c3cec7018548e5debe6e"},
 	}},
 }
 

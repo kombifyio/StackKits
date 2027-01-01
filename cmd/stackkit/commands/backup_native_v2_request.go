@@ -14,6 +14,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// errBackupAuthorityChanged says that the server was changed between the first
+// look of a backup and its lock.
+var errBackupAuthorityChanged = errors.New("native v2 backup authority changed while acquiring the output lock")
+
 func runNativeV2BackupRequest(
 	cmd *cobra.Command,
 	operation nativeV2BackupOperation,
@@ -96,7 +100,7 @@ func runNativeV2BackupRequest(
 				return fmt.Errorf("backup %s locked authority: %w", operation, inspectErr)
 			}
 			if !sameNativeV2BackupAuthority(initial, current) || !reflect.DeepEqual(initialWarning, warning) {
-				return errors.New("native v2 backup authority changed while acquiring the output lock")
+				return errBackupAuthorityChanged
 			}
 			entered, locked = true, current
 			var interruptedCopy error
@@ -237,6 +241,14 @@ func runNativeV2BackupRequest(
 		}
 		err = retryWhileNodeBusy(ctx, wait, backupRunLockPoll, func() (bool, error) {
 			runErr := lifecyclemutation.WithLocalBackupMutationContext(ctx, workspace, join, request.OperationID, execute)
+			if errors.Is(runErr, errBackupAuthorityChanged) {
+				// A change ended while this run waited for it. What stands now is
+				// what has to be backed up.
+				if initial, initialWarning, runErr = inspect(ctx); runErr != nil {
+					return entered, fmt.Errorf("backup %s authority after a change: %w", operation, runErr)
+				}
+				runErr = lifecyclemutation.WithLocalBackupMutationContext(ctx, workspace, join, request.OperationID, execute)
+			}
 			return entered, runErr
 		})
 	default:

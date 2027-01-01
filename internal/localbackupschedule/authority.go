@@ -339,6 +339,28 @@ func BeginScheduledAttempt(workspace string, current AuthorizationBinding) (reco
 	return record, false, err
 }
 
+// NothingDue says that BeginScheduledAttempt would name no slot now, and returns
+// the last backup of the schedule if there is one. It only reads. Anything it
+// cannot tell counts as due, and the run decides.
+func NothingDue(workspace string) (*ScheduledExecution, bool) {
+	record, err := LoadAuthorization(workspace)
+	if err != nil {
+		return nil, false
+	}
+	slot, err := LatestSlot(record.Binding.Schedule, time.Now().UTC())
+	if err != nil {
+		return nil, false
+	}
+	if record.Execution != nil {
+		return record.Execution, record.Execution.State == "completed" &&
+			(!slot.After(record.Execution.Slot) || slot.Before(record.ApprovedAt))
+	}
+	// No backup under this approval yet: the last change of this server set the
+	// schedule up anew after the slot.
+	exists, err := backuplifecycle.HasSnapshotAnchor(workspace)
+	return nil, err == nil && exists && slot.Before(record.ApprovedAt)
+}
+
 func CompleteScheduledAttempt(workspace string, current AuthorizationBinding, anchor backuplifecycle.SnapshotAnchor) (Authorization, error) {
 	record, err := RequireAuthorization(workspace, current)
 	if err != nil {

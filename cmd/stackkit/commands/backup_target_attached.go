@@ -26,6 +26,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/hostcustody"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/includedcopy"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
 const (
@@ -186,14 +188,29 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 			record.Outcome = offsiteCopyOutcome{State: offsiteCopyFailed, Time: time.Now().UTC(), Reason: "the homelab on this server could not be read: " + err.Error()}
 			return errors.Join(err, writeOffsiteFile(workspace, offsiteStatePath, record))
 		}
-		record.Outcome = copyToAttachedTarget(ctx, cmd, current, attached)
+		included, err := attached.Material.IncludedCopy(attached.BackupTargetRef, attached.CustodyAttestationRef)
+		if err != nil {
+			return err
+		}
+		if included != nil {
+			// The store comes with a plan: from here on every write of this
+			// process passes the plan's grant and the account's allowance.
+			ctx = nativehost.WithIncludedOffsite(ctx, included.Offsite())
+			record.Outcome = copyIncluded(ctx, cmd, current, attached)
+		} else {
+			record.Outcome = copyToAttachedTarget(ctx, cmd, current, attached)
+		}
 		record.Outcome.Bucket = attached.Material.Bucket
 		outcome = record.Outcome
 		if err := writeOffsiteFile(current.WorkspaceRoot, offsiteStatePath, record); err != nil {
 			return err
 		}
 		var failure error
-		if outcome.State != offsiteCopySucceeded {
+		switch outcome.State {
+		case offsiteCopySucceeded:
+		case offsiteCopyPaused, offsiteCopyUnverified:
+			failure = fmt.Errorf("the off-site copy waits: %s", outcome.Reason)
+		default:
 			failure = fmt.Errorf("the off-site copy failed: %s", outcome.Reason)
 		}
 		// The photos do not wait for a problem beside the data.
@@ -204,12 +221,22 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 			}
 			return failure
 		}
-		store, clean, err := attachedStore(current.WorkspaceRoot, attached)
+		if included != nil && !includedLibraries(current.Policy, libraries) {
+			return errors.Join(failure, hostdrive.ErrOffsiteUnverified)
+		}
+		store, clean, err := attachedStore(ctx, current.WorkspaceRoot, attached)
 		if err != nil {
 			return errors.Join(failure, err)
 		}
-		defer clean()
-		failure = errors.Join(failure, hostdrive.CopyLibrariesOffsite(ctx, current.WorkspaceRoot, store, outcome.StoreID, libraries, kopiaImage(), cmd.ErrOrStderr()))
+		photosErr := hostdrive.CopyLibrariesOffsite(ctx, current.WorkspaceRoot, store, outcome.StoreID, libraries, kopiaImage(), cmd.ErrOrStderr())
+		clean()
+		if included != nil {
+			// The data arrived whole. What the photos met is told beside it.
+			record.Outcome = settleIncludedPhotos(ctx, cmd, current, attached, outcome)
+			outcome = record.Outcome
+			photosErr = errors.Join(photosErr, writeOffsiteFile(current.WorkspaceRoot, offsiteStatePath, record))
+		}
+		failure = errors.Join(failure, photosErr)
 		if failure == nil {
 			failure = forgetFormerStoreKey(current.WorkspaceRoot, attached)
 		}
@@ -223,7 +250,9 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 
 // attachedStore resolves the key of the copies: the provider's, the one this
 // server made for the owner alone, or this server's own when it holds neither.
-func attachedStore(workspace string, attached backupcustody.AttachedS3Target) (hostdrive.OffsiteStore, func(), error) {
+// A store that comes with a plan is reached through its authority only; the
+// caller's clean-up ends that access.
+func attachedStore(ctx context.Context, workspace string, attached backupcustody.AttachedS3Target) (hostdrive.OffsiteStore, func(), error) {
 	material, keep := attached.Material, attached.Policy.Retention
 	passphrase, clean := material.Passphrase, func() {}
 	if len(passphrase) == 0 {
@@ -233,11 +262,30 @@ func attachedStore(workspace string, attached backupcustody.AttachedS3Target) (h
 		}
 		passphrase, clean = own, func() { backupcustody.Clear(own) }
 	}
-	return hostdrive.OffsiteStore{
+	store := hostdrive.OffsiteStore{
 		Endpoint: material.Endpoint, Bucket: material.Bucket, Prefix: material.Prefix, Region: material.Region,
 		AccessKeyID: material.AccessKeyID, SecretAccessKey: material.SecretAccessKey, Passphrase: passphrase,
 		Keep: hostdrive.OffsiteKeep{Daily: keep.KeepDaily, Weekly: keep.KeepWeekly, Monthly: keep.KeepMonthly, Yearly: keep.KeepYearly},
-	}, clean, nil
+	}
+	if material.Included == nil {
+		return store, clean, nil
+	}
+	bound, _ := nativehost.IncludedOffsite(ctx)
+	included := includedcopy.From(bound)
+	var err error
+	if included == nil {
+		if included, err = material.IncludedCopy(attached.BackupTargetRef, attached.CustodyAttestationRef); err != nil {
+			clean()
+			return hostdrive.OffsiteStore{}, func() {}, err
+		}
+	}
+	mediator, err := included.Serve(material.Bucket)
+	if err != nil {
+		clean()
+		return hostdrive.OffsiteStore{}, func() {}, err
+	}
+	key := clean
+	return mediator.Store(store), func() { mediator.Close(); key() }, nil
 }
 
 func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativeV2BackupAuthority, attached backupcustody.AttachedS3Target) offsiteCopyOutcome {
@@ -246,7 +294,7 @@ func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativ
 		outcome.Reason = err.Error()
 		return outcome
 	}
-	store, clean, err := attachedStore(current.WorkspaceRoot, attached)
+	store, clean, err := attachedStore(ctx, current.WorkspaceRoot, attached)
 	if err != nil {
 		return fail(errors.New("the key of the off-site copies does not verify"))
 	}
@@ -492,7 +540,7 @@ func sealOffsiteKeyAgain(ctx context.Context, workspace string, log io.Writer) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, offsiteKeyLimit)
 	defer cancel()
-	store, clean, err := attachedStore(workspace, attached)
+	store, clean, err := attachedStore(ctx, workspace, attached)
 	if err != nil {
 		return err
 	}

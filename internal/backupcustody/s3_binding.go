@@ -20,6 +20,11 @@ func canonicalS3Material(material S3TargetMaterial) (S3TargetMaterial, error) {
 		return S3TargetMaterial{}, err
 	}
 	material.Endpoint = repo.Endpoint
+	if material.Included != nil {
+		if err := material.Included.Validate(); err != nil {
+			return S3TargetMaterial{}, err
+		}
+	}
 	return material, nil
 }
 

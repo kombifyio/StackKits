@@ -15,6 +15,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	stackcrypto "github.com/kombifyio/stackkits/internal/crypto"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/hostdrive"
+	"github.com/kombifyio/stackkits/internal/includedcopy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -35,6 +37,20 @@ type S3TargetMaterial struct {
 	AccessKeyID     string `json:"accessKeyId"`
 	SecretAccessKey string `json:"secretAccessKey"`
 	Passphrase      []byte `json:"passphrase"`
+	// Included is set when the store comes with a plan. SecretAccessKey is then
+	// the capability this server shows the store's authority, not a key of the
+	// store itself.
+	Included *includedcopy.Access `json:"included,omitempty"`
+}
+
+// IncludedCopy returns the authority of a store that comes with a plan, for the
+// target the caller has verified, or nil for a store with its own credential.
+func (m S3TargetMaterial) IncludedCopy(backupTargetRef, custodyAttestationRef string) (*includedcopy.Client, error) {
+	if m.Included == nil {
+		return nil, nil
+	}
+	return includedcopy.New(*m.Included, m.SecretAccessKey, hostdrive.OffsiteTarget{BackupTargetRef: backupTargetRef,
+		CustodyAttestationRef: custodyAttestationRef, Prefix: m.Prefix, Dedicated: m.Prefix == ""})
 }
 
 type s3TargetRecord struct {

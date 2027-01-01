@@ -82,7 +82,10 @@ const (
 	// The backup of a timer run has 14 minutes in all, and the service starts
 	// again on failure.
 	backupScheduledLockWait = 3 * time.Minute
-	backupRunLockPoll       = 5 * time.Second
+	// backupScheduledChangeWait outlasts an update that downloads every image
+	// anew. A run that still finds the server busy starts again a minute later.
+	backupScheduledChangeWait = 2 * time.Hour
+	backupRunLockPoll         = 5 * time.Second
 )
 
 // retryWhileNodeBusy repeats run while another writer holds a node lock and run

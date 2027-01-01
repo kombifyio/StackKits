@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/includedcopy"
 )
 
 // PutS3TargetObject stores one already encrypted object below the bound
@@ -72,6 +73,15 @@ func GetTargetObject(ctx context.Context, material S3TargetMaterial, name string
 	if err != nil {
 		return nil, err
 	}
+	if included, err := material.IncludedCopy("", ""); err != nil {
+		return nil, err
+	} else if included != nil {
+		body, err := included.Get(ctx, key, maxBytes)
+		if errors.Is(err, includedcopy.ErrMissing) {
+			return nil, ErrMissing
+		}
+		return body, err
+	}
 	request, err := signedS3Request(ctx, http.MethodGet, repository, key, nil, time.Now().UTC())
 	if err != nil {
 		return nil, err
@@ -111,6 +121,14 @@ func putS3Object(ctx context.Context, material S3TargetMaterial, name string, bo
 	repository, key, err := targetObject(material, name)
 	if err != nil {
 		return "", err
+	}
+	if included, err := material.IncludedCopy("", ""); err != nil {
+		return "", err
+	} else if included != nil {
+		if err := included.PutRecovery(ctx, key, body); err != nil {
+			return "", err
+		}
+		return "s3://" + repository.Bucket + "/" + key, nil
 	}
 	request, err := signedS3Request(ctx, http.MethodPut, repository, key, body, time.Now().UTC())
 	if err != nil {
