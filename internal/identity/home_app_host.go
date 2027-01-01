@@ -102,6 +102,9 @@ func (v *HomeVerifier) OpenHomeAppHost(caller HomeAuthentication, req HomeAppOID
 			return HomeAppHost{}, ErrHomeNoticeNotFound
 		}
 	}
+	if homeAppToActivate(v.root, services[service].Service, caller, now) {
+		return HomeAppHost{}, ErrHomeNoticeNotFound
+	}
 	if _, _, err := v.verifyAppAssertion(caller, req, HomeAppHostNonce(caller.Device, req.Host, req.JTI), now); err != nil {
 		return HomeAppHost{}, err
 	}

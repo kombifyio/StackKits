@@ -1,4 +1,6 @@
-/// <reference types="webmcp-types" />
+// The website and reference host type-check this source without webmcp/node_modules.
+// Their tsconfig paths resolve their own webmcp-types. Keep all three pins in sync.
+import type { WebMCP } from "webmcp-types";
 
 import {
   CatalogFetchError,

@@ -302,7 +302,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "1.38.0", Ref: "ghcr.io/dani-garcia/vaultwarden:1.38.0", Digest: "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"},
 	}},
 	"stackkits-wiki-runtime": {Component: "wiki", Images: []workloadReleaseImage{
-		{Release: "git-fff5075ab104cf293788360b0c1647ad1e78da0b", Ref: "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b", Digest: "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795"},
+		{Release: "git-0a985fa5d7e9b575aa4fa32482812b33d6652059", Ref: "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059", Digest: "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c"},
 	}},
 	"stackkits-woodpecker-runtime": {Component: "woodpecker-server", Images: []workloadReleaseImage{
 		{Release: "v3.21.0", Ref: "docker.io/woodpeckerci/woodpecker-server:v3.21.0", Digest: "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"},

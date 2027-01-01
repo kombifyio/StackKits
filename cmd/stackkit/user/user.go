@@ -109,7 +109,7 @@ Owner and admin identities cannot be created or removed here.`,
 	add.Flags().String("display-name", "", "Optional display name")
 	add.Flags().Bool("owner-approve", false, "Explicitly approve creating this household user")
 	add.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)
-	add.Flags().StringArray("app", nil, "Node app this member may sign into (repeatable); without it the member can use every app")
+	add.Flags().StringArray("app", nil, "Node app this member may sign into (repeatable); without it the member can use every app; APP.at-home opens on a device once it was connected at home")
 	_ = add.MarkFlagRequired("email")
 
 	list := &cobra.Command{
@@ -139,7 +139,7 @@ Owner and admin identities cannot be created or removed here.`,
 			return runUserApps(cmd, api, args[0])
 		},
 	}
-	apps.Flags().StringArray("app", nil, "App the member may sign into (repeatable)")
+	apps.Flags().StringArray("app", nil, "App the member may sign into (repeatable); APP.at-home opens on a device once it was connected at home")
 	apps.Flags().Bool("all", false, "Allow every app")
 	apps.Flags().Bool("none", false, "Allow no app")
 	apps.Flags().Bool("owner-approve", false, "Explicitly approve changing this member's apps")

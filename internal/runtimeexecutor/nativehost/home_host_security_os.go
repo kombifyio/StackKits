@@ -64,6 +64,9 @@ func (o *osHomeHostSecurityOperations) Enforce(ctx context.Context) (HomeHostSec
 		Controls:      hostsecurity.EnforcedControls(),
 		Apply:         true,
 	})
+	for _, notice := range report.Notices {
+		fmt.Fprintln(os.Stderr, "kombify host security: "+notice)
+	}
 	if report.Outcome == hostsecurity.OutcomeFailed || (report.Outcome == hostsecurity.OutcomeBlocked && !onlyOwnLoginBlocked(report)) {
 		return HomeHostSecurityObservation{}, errors.New(homeHostSecurityRefusal(report))
 	}

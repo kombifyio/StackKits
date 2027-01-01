@@ -11,6 +11,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
@@ -148,6 +149,9 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	wd := getWorkDir()
 	if err := localowner.RequireNoOpenDomainChange(wd); err != nil {
 		return err
+	}
+	if _, err := localevidence.BasementLANRecord(wd); errors.Is(err, localevidence.ErrBasementLANRebindOpen) {
+		return fmt.Errorf("apply: nothing was changed: %w", err)
 	}
 	if applyNoRecreate {
 		options := applyOptions

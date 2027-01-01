@@ -12,6 +12,13 @@ func RequireNoPendingOutputTransaction(workspace *confinedfs.Transaction, output
 	return execution.RequireNoPendingOutputTransaction(workspace, outputRoot)
 }
 
+// RecoverInterruptedOutputs puts back what a generation left that was cut off
+// half way, or ends it when its output was already verified. The caller holds the
+// lifecycle mutation of the workspace.
+func RecoverInterruptedOutputs(workspace *confinedfs.Transaction) error {
+	return execution.RecoverInterruptedOutputs(workspace)
+}
+
 // RetiredOutputGCInspection is the explicit, one-action cleanup report for a
 // completed output-transaction tombstone.
 type RetiredOutputGCInspection = execution.RetiredOutputGCInspection

@@ -179,10 +179,15 @@ func beginManagedOutputJournal(prepared installPreparation, staged stagedOutput)
 			return transactionJournal{}, err
 		}
 	}
+	stagedRootDigest, err := managedTreeDigest(prepared.workspace, staged.root)
+	if err != nil {
+		return transactionJournal{}, err
+	}
 	binding, err := transactionBindingForStage(staged.container, prepared.finalRoot, prepared.plan.Binding().PlanHash, manifestDigest, receiptDigest, previousRootDigest, hadPrevious)
 	if err != nil {
 		return transactionJournal{}, err
 	}
+	binding.StagedRootDigest = stagedRootDigest
 	journal, err := newTransactionJournal(binding, transactionPhaseStaged)
 	if err != nil {
 		return transactionJournal{}, err

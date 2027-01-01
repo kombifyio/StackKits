@@ -170,6 +170,8 @@ func (o *observation) passwordLoginDrift(ctx context.Context, c Control, observe
 	return o.finish(c, StateDrifted, observed, reason)
 }
 
+const reasonMissingFirewallPolicy = "missing_home_firewall_policy"
+
 func (o *observation) sshPort(ctx context.Context, c Control, s sshdObservation) Control {
 	ports := s.ports()
 	if len(ports) == 0 {
@@ -178,18 +180,21 @@ func (o *observation) sshPort(ctx context.Context, c Control, s sshdObservation)
 	observed := "sshd ports " + joinInts(ports)
 	switch o.options.SiteKind {
 	case SiteCloud:
-		// The Cloud ruleset admits tcp/22 only, so any other port is cut off
-		// from its own management path.
-		for _, port := range ports {
-			if port != 22 {
-				return o.finish(c, StateDrifted, observed, "the Cloud firewall baseline admits only tcp/22 for ssh")
-			}
-		}
-		return o.finish(c, StateCompliant, observed+"; admitted by the Cloud ruleset", "")
+		return o.cloudSSHPort(ctx, c, observed, ports)
 	case SiteHome:
 		record := o.recordedFirewall()
 		if record == nil {
+			c.ReasonCode = reasonMissingFirewallPolicy
 			return o.unknown(c, "no applied firewall policy record, so the admitted ssh ports cannot be compared; run the firewall repair")
+		}
+		if listeners, _, err := o.sshListeners(ctx); err == nil {
+			for _, listener := range listeners {
+				if !listener.Addr().IsLoopback() {
+					ports = append(ports, int(listener.Port()))
+				}
+			}
+			ports = sortedUniquePorts(ports)
+			observed = "sshd ports " + joinInts(ports)
 		}
 		admitted := sortedUniquePorts(record.Policy.SSHPorts)
 		for _, port := range ports {

@@ -240,7 +240,7 @@ func (p VerifiedPlan) RequireReady(phase ExecutionPhase) error {
 	message := "blocked by " + strings.Join(parts, "; ")
 	for _, blocker := range decision.blockers {
 		if blocker.Code == "runtime-capacity-unsatisfied" {
-			if detail := p.capacityDetail(); detail != "" {
+			if detail := p.CapacityDetail(); detail != "" {
 				message += ". " + detail
 			}
 			break
@@ -255,9 +255,9 @@ func (p VerifiedPlan) RequireReady(phase ExecutionPhase) error {
 	}
 }
 
-// capacityDetail describes only the attested axes below the compiler's minimum.
+// CapacityDetail describes only the attested axes below the compiler's minimum.
 // Host-root storage and free space at a workload data root are separate facts.
-func (p VerifiedPlan) capacityDetail() string {
+func (p VerifiedPlan) CapacityDetail() string {
 	var plan struct {
 		ResourceDemand []capacityfit.Demand `json:"resourceDemand"`
 		Source         struct {

@@ -146,7 +146,8 @@ func validHomePresenceDevice(device string) bool {
 }
 
 // CompleteEnrollmentAtHome turns the caller's own waiting enrollment into one
-// made at home. The person signed in with their passkey when they submitted
+// made at home, and so does it with a device that was let in from outside, whose
+// apps to activate at home open from then on (HomeAppsToActivate). The person signed in with their passkey when they submitted
 // it; the proof of presence says that this device reached the LAN enrollment
 // listener directly, and the DPoP proof that the caller holds its key.
 // Everything else is as for a submission on that listener: active at once,
@@ -183,8 +184,18 @@ func (v *HomeVerifier) CompleteEnrollmentAtHome(deviceID, presence, rawProof str
 	outcome := HomeEnrollmentOutcome{Status: "enrolled"}
 	err = updateHomeDeviceRegistry(v.root, func(registry *homeDeviceRegistry) error {
 		waiting, _ := findHomeDevice(registry.Devices, deviceID)
-		if !waiting.Pending(now) || slices.Contains(registry.RevokedKeys, deviceID) || slices.Contains(registry.RemovedAccounts, waiting.AccountSubject) {
+		if !waiting.Pending(now) && (!waiting.Active(now) || waiting.Approval.Mode == HomeApprovalHome) || slices.Contains(registry.RevokedKeys, deviceID) || slices.Contains(registry.RemovedAccounts, waiting.AccountSubject) {
 			return ErrHomeNoticeNotFound
+		}
+		if waiting.Active(now) {
+			// It was let in already, and everybody was told then.
+			for index := range registry.Devices {
+				if entry := &registry.Devices[index]; entry.ID == deviceID {
+					entry.Approval, entry.LastUsedAt = HomeDeviceApproval{Mode: HomeApprovalHome, At: &now}, now
+					outcome.Device = *entry
+				}
+			}
+			return nil
 		}
 		pruneHomeRegistry(registry, now, policy.RateLimitWindow, waiting.AccountSubject)
 		notice := HomeEnrollmentNotice{

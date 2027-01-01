@@ -1,6 +1,6 @@
 {
   "documentHashes": {
-    "catalog.json": "sha256:dcb10dd62aa282385fdd46e4afb259a0bd3ccab5d3a7e56ea9b86f936f843701",
+    "catalog.json": "sha256:c149a80f48ea1b34b8d9f135cd07c1aa6327a4d80788d25320bfc4334a6f5445",
     "compute-tier-fits.json": "sha256:268532bc201330680be379cc7db54e36b62a005727a14a4d06074c42f28ee9ca",
     "definitions/basement-kit.json": "sha256:0dda2f9cd46433b8ec075ecd902cb1641eac78cfe4fe5098cd466ed3bb463900",
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
@@ -53,7 +53,7 @@
     "foundation/architecture_v2_profiles.cue": "sha256:1b80546a4156f4aeba80f8149f5847fbd2315f2269ed8128fe3cb8b36e7128f3",
     "foundation/architecture_v2_smart_home.cue": "sha256:f47bddf8721d1ca8934e800e9e249314f1557712dff8d29dc311e4de84e1d0ce",
     "foundation/architecture_v2_storage.cue": "sha256:16991ed128af7038c62ca2e77d4c3dce1f9e429f6c8bf29413a1e13b531bfcd2",
-    "foundation/architecture_v2_wiki.cue": "sha256:13ae2f50ad749fefcb97c179a3c71e912494a945e6124bbd839d2477e374f256",
+    "foundation/architecture_v2_wiki.cue": "sha256:f02d9bc8bd7c549ad4abd67f6a3cc62d21a8bcefb9bf3dc02222feb768869a1d",
     "foundation/architecture_v2_workbench_host.cue": "sha256:bae9efecf0eb301167c42766d5147cec1f1f8a7379a8fb53d2e48cbdc9b83055",
     "foundation/image_preparation.cue": "sha256:339dd9ee01a0f47705473fd9bff387dbf93c6a05025f66e0106a6bda59212866",
     "foundation/placement.cue": "sha256:dc8b4e7feb05168bb9e6270a98ee1f8c48fcf8040d01627ca9cee8440d341048",

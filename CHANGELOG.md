@@ -903,6 +903,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.98 (2027-01-01)
+
+### Added
+
+* **household:** share an app that opens away from home once the device was in the home network
+
+### Fixed
+
+* **plan:** a server whose own hardware or address changed goes on with its next Apply
+* **guard:** a home set up by Homelab gets the photo importer too
+* **hostsecurity:** verify the initial Home policy alongside a default-deny firewall
+* **backup:** a nightly backup that waited in vain three times is given up and reported
+
+## 0.72.97 (2027-01-01)
+
+### Maintenance
+
+* Internal work without a change for users
+
+## 0.72.96 (2027-01-01)
+
+### Added
+
+* **homelab:** a fresh home server prepares Docker without the SSH sign-in
+
+### Fixed
+
+* **catalog:** raise installed images to their newest versions
+* **homelab:** small corrections to the assistant's question, the Docker question and the server choice
+
+## 0.72.95 (2027-01-01)
+
+### Fixed
+
+* **host-security:** the home firewall knows the SSH ports really in use and says who reaches SSH
+* **host-security:** the Cloud firewall also admits the other ports SSH really uses
+
 ## 0.72.94 (2027-01-01)
 
 ### Added

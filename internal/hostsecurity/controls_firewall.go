@@ -118,6 +118,8 @@ func (o *observation) recordedFirewall() *recordedPolicy {
 	return o.firewallRec
 }
 
+const reasonEquivalentFirewall = "equivalent_default_deny"
+
 //nolint:gocyclo // One linear decision over the ways an inbound policy can be present, absent or hollow.
 func (o *observation) firewall(ctx context.Context) Control {
 	c := o.control(ControlFirewall, o.firewallExpected(), o.firewallRemediation())
@@ -178,6 +180,7 @@ func (o *observation) firewall(ctx context.Context) Control {
 		// The expected owner is absent. An equivalent default-deny posture from
 		// another firewall still protects the host, and is reported as such.
 		if observed, found := o.equivalentFirewall(ctx, input, listing); found {
+			c.ReasonCode = reasonEquivalentFirewall
 			return o.finish(c, StateCompliant, observed, "equivalent default-deny firewall; the StackKits table is not installed")
 		}
 		return o.finish(c, StateDrifted, "no inbound default-drop firewall observed", "the StackKits firewall table is absent and no equivalent policy is active")
@@ -208,6 +211,7 @@ func (o *observation) firewallWithoutNFT(ctx context.Context, c Control) Control
 	output, err := o.engine.run(ctx, "ufw", "status", "verbose")
 	if err == nil && output.ExitCode == 0 && strings.Contains(output.Stdout, "Status: active") &&
 		strings.Contains(strings.ToLower(output.Stdout), "deny (incoming)") {
+		c.ReasonCode = reasonEquivalentFirewall
 		return o.finish(c, StateCompliant, "ufw active with default deny (incoming)", "equivalent default-deny firewall")
 	}
 	return o.finish(c, StateDrifted, "no firewall tooling or policy observed", "nft is not installed and ufw does not deny incoming traffic")

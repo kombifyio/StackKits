@@ -271,13 +271,11 @@ func (t *Transaction) TryAcquireOutputLock(outputRoot string) (*OutputLock, erro
 	}
 	defer release()
 
-	identity := t.root.identity
-	if !identity.Valid() {
-		return nil, fail(ErrIdentityUnsupported, "acquire-output-lock", canonical, "held workspace has no supported stable identity")
+	lockPath, err := t.outputLockPath(canonical)
+	if err != nil {
+		return nil, err
 	}
-	lockKey := platformOutputLockKey(canonical)
-	digest := sha256.Sum256([]byte(identity.String() + "\x00" + lockKey))
-	lockPath := path.Join(outputLockDirectory, hex.EncodeToString(digest[:])+".lock")
+	identity := t.root.identity
 
 	if err := t.requirePlainParents(lockPath); err != nil {
 		return nil, err
@@ -322,4 +320,15 @@ func (t *Transaction) TryAcquireOutputLock(outputRoot string) (*OutputLock, erro
 	}
 	keep = true
 	return &OutputLock{file: file, outputRoot: canonical, lockPath: lockPath, workspaceIdentity: identity.String(), transaction: t}, nil
+}
+
+// outputLockPath names the lock file of a canonical output root in the held
+// workspace.
+func (t *Transaction) outputLockPath(canonical string) (string, error) {
+	identity := t.root.identity
+	if !identity.Valid() {
+		return "", fail(ErrIdentityUnsupported, "acquire-output-lock", canonical, "held workspace has no supported stable identity")
+	}
+	digest := sha256.Sum256([]byte(identity.String() + "\x00" + platformOutputLockKey(canonical)))
+	return path.Join(outputLockDirectory, hex.EncodeToString(digest[:])+".lock"), nil
 }

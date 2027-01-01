@@ -72,7 +72,7 @@ func newProjectionCommand(api householdAPI, provisioner FilesProvisioner) *cobra
 	command.Flags().String("action", "", "Desired identity action: add or remove")
 	command.Flags().String("email", "", "Household member email")
 	command.Flags().String("display-name", "", "Household member display name")
-	command.Flags().StringArray("app", nil, "App this member may sign into (repeatable)")
+	command.Flags().StringArray("app", nil, "App this member may sign into (repeatable); APP.at-home opens on a device once it was connected at home")
 	command.Flags().Bool("all", false, "Allow every app")
 	command.Flags().Bool("none", false, "Allow no app")
 	command.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)

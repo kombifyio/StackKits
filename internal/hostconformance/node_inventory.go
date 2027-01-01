@@ -92,6 +92,17 @@ func observeLocalDockerDaemon(ctx context.Context, source LocalSource) *RuntimeD
 	return &RuntimeDaemonFacts{InstanceRef: "docker-" + ref.String(), SocketPath: localDockerSocketPath}
 }
 
+// LocalDockerEngine is the default Docker engine of this server in the form the
+// Inventory records it, or "" when it does not answer. Unlike an address it stays
+// with the server.
+func LocalDockerEngine(ctx context.Context) string {
+	daemon := observeLocalDockerDaemon(ctx, osLocalSource{})
+	if daemon == nil {
+		return ""
+	}
+	return daemon.InstanceRef
+}
+
 // StorageCapacityFacts is an observation of free space on the exact storage
 // target used by the resolved plan. It is intentionally separate from the
 // legacy total storage fact, which may describe the host root filesystem.

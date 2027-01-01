@@ -63,6 +63,8 @@ func denialPageKind(reason Reason) string {
 		return "home"
 	case ReasonGroupDenied, ReasonAuthMethodRefused:
 		return "access"
+	case ReasonHomeActivation:
+		return "activate"
 	case ReasonDeviceWaits:
 		return "waiting"
 	case ReasonGroupMembershipUnverified, ReasonAnonymousRateLimited, ReasonDeviceVerifierUnavailable, ReasonAppRateLimited, ReasonAppTokenUnchecked:
@@ -110,6 +112,15 @@ var denialPageTexts = map[string]map[string]denialPageText{
 		"ar": {"لا وصول بهذا الحساب", "اطلب الوصول من مالك هذا المختبر المنزلي. يعرض Hub ما يمكنك فتحه."},
 		"hi": {"इस खाते से पहुँच नहीं है", "इस होमलैब के मालिक से पहुँच माँगें। Hub दिखाता है कि आप क्या खोल सकते हैं।"},
 		"zh": {"此账号没有访问权限", "请向此 homelab 的所有者申请访问权限。Hub 会显示你可以打开什么。"},
+	},
+	"activate": {
+		"en": {"Connect this device at home once", "Join the Wi-Fi there, open the Hub and tap “Connect at home”. After that this app opens from everywhere."},
+		"de": {"Verbinde dieses Gerät einmal zuhause", "Geh dort ins WLAN, öffne den Hub und tippe auf „Zuhause verbinden“. Danach öffnet sich diese App von überall."},
+		"fr": {"Connectez cet appareil une fois à la maison", "Rejoignez le Wi-Fi sur place, ouvrez le Hub et touchez « Connecter à la maison ». Ensuite, cette application s’ouvre de partout."},
+		"es": {"Conecta este dispositivo una vez en casa", "Únete al wifi de allí, abre el Hub y toca «Conectar en casa». Después esta aplicación se abre desde cualquier lugar."},
+		"ar": {"وصّل هذا الجهاز مرة واحدة في المنزل", "اتصل بشبكة Wi-Fi هناك وافتح Hub واضغط «الاتصال في المنزل». بعد ذلك يُفتح هذا التطبيق من أي مكان."},
+		"hi": {"इस डिवाइस को एक बार घर पर जोड़ें", "वहाँ के Wi-Fi से जुड़ें, Hub खोलें और “घर पर जोड़ें” दबाएँ। इसके बाद यह ऐप कहीं से भी खुलता है।"},
+		"zh": {"请在家中连接一次此设备", "连上那里的 Wi-Fi，打开 Hub 并点按“在家连接”。之后此应用从任何地方都能打开。"},
 	},
 	"waiting": {
 		"en": {"This device has to wait 24 hours", "It joined your homelab with a passkey alone. Until then, manage people and passwords on a device you had before."},

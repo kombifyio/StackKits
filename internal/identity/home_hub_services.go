@@ -37,6 +37,9 @@ type homeHubApp struct {
 	// AdminLogin is set for the Owner at an application whose admin login the
 	// Hub can show: "show", or "wait" on a device in its first 24 hours.
 	AdminLogin string `json:"adminLogin,omitempty"`
+	// ActivateAtHome marks an application that opens on this device once it was
+	// connected in the home network.
+	ActivateAtHome bool `json:"activateAtHome,omitempty"`
 	// Joined marks an application a joined server reported. The Hub always shows
 	// its host name, so it cannot pass for one of the home server.
 	Joined bool `json:"joined,omitempty"`
@@ -185,6 +188,7 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		}
 		// Only the home server's own vault offers that login.
 		apps = append(apps, homeHubJoinedServerApps(root, listener, person.Owner, groups, now)...)
+		holdAppsToActivate(apps, HomeAppsToActivate(root, caller.Subject, caller.Device, now))
 		answer := map[string]any{"hubListener": listener, "services": services, "apps": apps}
 		if person.Owner && options.Arrivals != nil {
 			answer["reach"] = homeHubReach{
@@ -193,6 +197,17 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
+}
+
+// holdAppsToActivate closes what the Gate holds back until this device was
+// connected at home; the Hub offers that step there.
+func holdAppsToActivate(apps []homeHubApp, held []string) {
+	for index := range apps {
+		if slices.Contains(held, apps[index].Service) {
+			apps[index].Open, apps[index].ActivateAtHome = false, true
+			apps[index].PhoneApp, apps[index].PhoneHost = "", false
+		}
+	}
 }
 
 // offerVaultAdminLogin marks the vault of this server when it is Vaultwarden,

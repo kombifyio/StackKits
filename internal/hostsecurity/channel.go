@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// ManagementPath is everything a repair must not cut: the ports sshd listens
-// on, the SSH sessions in use right now, the owner's configured management
-// networks, and the account in use.
+// ManagementPath is everything a repair must not cut: the ports sshd is set up
+// for and the ones it listens on, the SSH sessions in use right now, the
+// owner's configured management networks, and the account in use.
 type ManagementPath struct {
 	SSHPorts          []int    `json:"ssh_ports"`
 	SessionPeers      []string `json:"session_peers,omitempty"`
@@ -23,6 +23,9 @@ type ManagementPath struct {
 	peers    []netip.Addr // peers that need an explicit firewall rule
 	allPeers []netip.Addr // every peer of a session in use
 	sources  []netip.Prefix
+
+	// listenersUnread is why the ports sshd listens on now are missing.
+	listenersUnread error
 }
 
 // detectManagementPath observes the current management path. settings may be
@@ -34,6 +37,14 @@ func (o *observation) detectManagementPath(ctx context.Context, settings *sshdOb
 	}
 	if settings != nil {
 		path.SSHPorts = settings.ports()
+		var listeners []netip.AddrPort
+		listeners, _, path.listenersUnread = o.sshListeners(ctx)
+		for _, listener := range listeners {
+			if !listener.Addr().IsLoopback() {
+				path.SSHPorts = append(path.SSHPorts, int(listener.Port()))
+			}
+		}
+		path.SSHPorts = sortedUniquePorts(path.SSHPorts)
 	}
 
 	peers := map[netip.Addr]bool{}

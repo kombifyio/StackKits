@@ -51,8 +51,12 @@ type osCloudHostSecurityOperations struct {
 	// default execution account. The Owner identity then belongs only to the
 	// PocketID owner binding, never to the Linux execution account name.
 	dispatchedChannel bool
-	mu                sync.Mutex
-	now               func() time.Time
+	// firewallSSH are the SSH rules the firewall step of this run added or kept;
+	// firewallKept says it left the firewall alone.
+	firewallSSH  []string
+	firewallKept bool
+	mu           sync.Mutex
+	now          func() time.Time
 }
 
 // NewOSCloudHostSecurityOperations explicitly selects the local operating
@@ -141,10 +145,25 @@ func (o *osCloudHostSecurityOperations) enforceFirewall(ctx context.Context, pol
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	ssh, kept, err := o.cloudHostSSHRules(ctx, policy)
+	if err != nil {
+		return CloudHostSecurityApplyObservation{}, err
+	}
 	if err := o.ensureManagedTooling(ctx, "nft"); err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
-	ruleset := renderCloudHostFirewallRuleset(policy)
+	observation := CloudHostSecurityApplyObservation{
+		Operation: operation, PolicyDigest: policy.PolicyDigest, RequestDigest: policy.RequestDigest,
+		StackID: policy.StackID, SiteRef: policy.SiteRef, NodeRef: policy.NodeRef,
+		ExecutionChannelRef: policy.ExecutionChannelRef, EvaluatedAt: policy.EvaluatedAt,
+		StateDigest: policy.StateDigest, Status: status,
+	}
+	o.firewallSSH, o.firewallKept = ssh, kept
+	if kept {
+		observation.ObservedAt = o.observedAt()
+		return observation, nil
+	}
+	ruleset := renderCloudHostFirewallRuleset(policy, ssh)
 	rulesetPath, err := o.persist("firewall", "ruleset.nft", []byte(ruleset), 0o600)
 	if err != nil {
 		return CloudHostSecurityApplyObservation{}, err
@@ -156,18 +175,14 @@ func (o *osCloudHostSecurityOperations) enforceFirewall(ctx context.Context, pol
 	if err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
-	if observed != renderCloudHostFirewallTable(policy) {
+	if observed != renderCloudHostFirewallTable(policy, ssh) {
 		return CloudHostSecurityApplyObservation{}, errors.New("the live Cloud host ruleset does not match the policy that was just installed")
 	}
 	if err := o.persistCloudHostFirewall(ctx, ruleset); err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
-	return CloudHostSecurityApplyObservation{
-		Operation: operation, PolicyDigest: policy.PolicyDigest, RequestDigest: policy.RequestDigest,
-		StackID: policy.StackID, SiteRef: policy.SiteRef, NodeRef: policy.NodeRef,
-		ExecutionChannelRef: policy.ExecutionChannelRef, EvaluatedAt: policy.EvaluatedAt,
-		ObservedAt: o.observedAt(), StateDigest: policy.StateDigest, Status: status,
-	}, nil
+	observation.ObservedAt = o.observedAt()
+	return observation, nil
 }
 
 func (o *osCloudHostSecurityOperations) ApplyHardening(ctx context.Context, policy CloudHardeningPolicy) (CloudHostSecurityApplyObservation, error) {
@@ -182,6 +197,9 @@ func (o *osCloudHostSecurityOperations) ApplyHardening(ctx context.Context, poli
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.sshReloadMovesNothing(ctx); err != nil {
+		return CloudHostSecurityApplyObservation{}, err
+	}
 	if err := o.ensureManagedTooling(ctx, "fail2ban-server", "unattended-upgrade"); err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
@@ -229,10 +247,15 @@ func (o *osCloudHostSecurityOperations) VerifyHostSecurity(ctx context.Context, 
 		return CloudHostSecurityVerifyObservation{}, err
 	}
 	policy := cloudFirewallPolicyFromExpectation(expectation)
-	if observed != renderCloudHostFirewallTable(policy) {
+	if o.firewallKept {
+		observed = withoutDelegatedCloudHostRules(observed)
+	}
+	// SSH may have moved since the firewall step. The next apply follows.
+	ssh := o.firewallSSH
+	if observed != renderCloudHostFirewallTable(policy, ssh) {
 		return CloudHostSecurityVerifyObservation{}, errors.New("the live Cloud host ruleset is not the enforced policy")
 	}
-	if err := o.verifyCloudHostFirewallBoot(ctx, renderCloudHostFirewallRuleset(policy)); err != nil {
+	if err := o.verifyCloudHostFirewallBoot(ctx, renderCloudHostFirewallRuleset(policy, ssh)); err != nil {
 		return CloudHostSecurityVerifyObservation{}, err
 	}
 	effective, err := o.observeSSHD(ctx)

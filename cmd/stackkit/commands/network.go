@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,6 +51,7 @@ type networkStatusReport struct {
 	SSID             string              `json:"ssid,omitempty"`
 	CustodyAddress   string              `json:"custodyAddress,omitempty"`
 	InventoryAddress string              `json:"inventoryAddress,omitempty"`
+	CustodyProblem   string              `json:"custodyProblem,omitempty"`
 	ApplyPending     bool                `json:"applyPending,omitempty"`
 	FleetMember      bool                `json:"fleetMember,omitempty"`
 	Watch            netmove.WatchStatus `json:"watch"`
@@ -59,7 +59,7 @@ type networkStatusReport struct {
 
 func collectNetworkStatus(ctx context.Context, wd string) networkStatusReport {
 	observed := netmove.Observe(ctx, netmove.DefaultSys())
-	custody, _ := localevidence.BasementLANDNSResolverAddress(wd)
+	custody, custodyErr := localevidence.BasementLANRecord(wd)
 	inventory := inventorySiteAddress(wd)
 	state := netmove.LoadState(wd)
 	report := networkStatusReport{
@@ -77,6 +77,15 @@ func collectNetworkStatus(ctx context.Context, wd string) networkStatusReport {
 	}
 	if report.Verdict != netmove.VerdictMoved && state.ApplyPending && observed.Address != "" {
 		report.Verdict = netmove.VerdictMoved
+	}
+	if custodyErr != nil {
+		// Such a record is never in place. It is put right like an address that
+		// moved, as soon as this server has an address to sign.
+		report.CustodyProblem = custodyErr.Error()
+		report.Verdict = netmove.VerdictUnknown
+		if netmove.Verdict(observed.Address, observed.Address) == netmove.VerdictInPlace && !errors.Is(custodyErr, os.ErrPermission) {
+			report.Verdict = netmove.VerdictMoved
+		}
 	}
 	return report
 }
@@ -133,7 +142,10 @@ there is nothing to compare. The command always exits 0.`,
 			}
 			printInfo("  Recorded in LAN resolver custody: %s", orDash(report.CustodyAddress))
 			printInfo("  Recorded in inventory: %s", orDash(report.InventoryAddress))
-			if report.Verdict == netmove.VerdictMoved {
+			switch {
+			case report.CustodyProblem != "":
+				printWarning("The record of this homelab's name service is not in order: %s", report.CustodyProblem)
+			case report.Verdict == netmove.VerdictMoved:
 				printWarning("This server moved. Run: stackkit network rebind")
 			}
 			return nil
@@ -268,6 +280,13 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 			}
 		}
 	}
+	if report.Verdict != netmove.VerdictMoved && report.CustodyProblem != "" {
+		result.Skipped = "the record of this homelab's name service is not in order, and it waits until it can be read and this server has an address: " + report.CustodyProblem
+		if options.auto {
+			return result, nil
+		}
+		return result, errors.New(result.Skipped)
+	}
 	if report.Verdict != netmove.VerdictMoved {
 		if !options.auto {
 			printSuccess("Network unchanged (%s): nothing to re-bind.", orDash(report.CurrentAddress))
@@ -301,39 +320,16 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 	if err := localowner.RequireNoOpenDomainChange(wd); err != nil {
 		return result, fmt.Errorf("network rebind: %w", err)
 	}
-	printInfo("This server moved: %s -> %s. Re-binding the stack.", orDash(result.PreviousAddress), result.CurrentAddress)
-	if report.CustodyAddress != "" && report.CustodyAddress != report.CurrentAddress {
-		address, err := netip.ParseAddr(report.CurrentAddress)
-		if err != nil {
-			return result, fmt.Errorf("network rebind: current address: %w", err)
-		}
-		if err := withLifecycleMutation(wd, "network rebind", func() error {
-			_, _, rebindErr := localevidence.RebindBasementLANAddress(wd, address)
-			return rebindErr
-		}); err != nil {
-			return result, fmt.Errorf("network rebind: re-issue the LAN resolver record: %w", err)
-		}
-		result.CustodyReissued = true
-		printSuccess("Re-issued the signed LAN resolver record for %s.", report.CurrentAddress)
+	if report.CustodyProblem != "" {
+		printInfo("The record of this homelab's name service is not in order. Signing it for %s and re-binding the stack.", result.CurrentAddress)
+	} else {
+		printInfo("This server moved: %s -> %s. Re-binding the stack.", orDash(result.PreviousAddress), result.CurrentAddress)
 	}
 	state := netmove.LoadState(wd)
 	state.ApplyPending = true
 	_ = netmove.SaveState(wd, state)
-
-	if options.noApply {
-		printInfo("Skipped regenerate and apply (--no-apply). Run `stackkit apply` to finish the re-bind.")
-	} else {
-		// The resolved plan on disk still describes the old network; regenerate
-		// it exactly as `stackkit generate` does, then apply without a prompt.
-		if err := runGenerate(cmd, nil); err != nil {
-			return result, fmt.Errorf("network rebind: regenerate on the new address: %w", err)
-		}
-		applyAutoApprove = true
-		if err := runApply(cmd, nil); err != nil {
-			return result, fmt.Errorf("network rebind: apply on the new address: %w", err)
-		}
-		result.Applied = true
-		printSuccess("Applied the stack on %s.", report.CurrentAddress)
+	if err := rebindThisHome(ctx, cmd, wd, options, &result); err != nil {
+		return result, fmt.Errorf("network rebind: %w", err)
 	}
 	if result.CustodyReissued {
 		printInfo("LAN clients must resolve this server's names at %s. Point the router's DNS (or each client's DNS) at %s.", report.CurrentAddress, report.CurrentAddress)
@@ -397,4 +393,58 @@ func confirmNetworkRebind(previous, current string) bool {
 	answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 	answer = strings.ToLower(strings.TrimSpace(answer))
 	return answer == "y" || answer == "yes"
+}
+
+// rebindThisHome plans the home on its new address and applies it. The watcher
+// takes only the step for measured facts: it never applies a setup the owner
+// edited and did not apply. Whoever runs the command by hand has confirmed it,
+// and gets the same as `stackkit generate` and `stackkit apply`.
+func rebindThisHome(ctx context.Context, cmd *cobra.Command, wd string, options *networkRebindOptions, result *networkRebindResult) error {
+	recorded, _ := localevidence.BasementLANRecord(wd)
+	reissued := func() {
+		if now, err := localevidence.BasementLANRecord(wd); err == nil && now != "" && now != recorded {
+			result.CustodyReissued = true
+			printSuccess("Re-issued the signed LAN resolver record for %s.", now)
+		}
+	}
+	custodyOnly := func() error {
+		if err := withLifecycleMutation(wd, "network rebind", func() error {
+			return signNameServiceAddress(wd, result.CurrentAddress, nil)
+		}); err != nil {
+			return err
+		}
+		reissued()
+		return nil
+	}
+	if options.noApply {
+		if err := custodyOnly(); err != nil {
+			return err
+		}
+		printInfo("Skipped regenerate and apply (--no-apply). Run `stackkit apply` to finish the re-bind.")
+		return nil
+	}
+	planned, err := renewMeasuredFacts(ctx, wd, "", true)
+	reissued()
+	switch {
+	case err == nil:
+		// Exactly the plan this step made. If its Apply does not run, the next look
+		// finds the change not applied and starts again.
+		applyV2ExecutionOptions.expectedPlanHash = planned.PlanHash
+	case options.auto || !errors.Is(err, errNotMeasuredFacts):
+		return fmt.Errorf("plan this home on the new address: %w", err)
+	default:
+		if err := custodyOnly(); err != nil {
+			return err
+		}
+		if err := runGenerate(cmd, nil); err != nil {
+			return fmt.Errorf("regenerate on the new address: %w", err)
+		}
+	}
+	applyAutoApprove = true
+	if err := runApply(cmd, nil); err != nil {
+		return fmt.Errorf("apply on the new address: %w", err)
+	}
+	result.Applied = true
+	printSuccess("Applied the stack on %s.", result.CurrentAddress)
+	return nil
 }

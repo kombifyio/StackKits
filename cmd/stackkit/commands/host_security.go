@@ -654,6 +654,9 @@ func printHostSecurityRepair(report hostsecurity.RepairReport) {
 		printInfo("Management path kept open: ssh ports %v, sessions %v, sources %v",
 			report.Management.SSHPorts, report.Management.SessionPeers, report.Management.ManagementSources)
 	}
+	for _, notice := range report.Notices {
+		printInfo("%s", notice)
+	}
 	for _, step := range report.Steps {
 		switch step.Status {
 		case hostsecurity.StepApplied:

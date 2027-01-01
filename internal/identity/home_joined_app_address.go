@@ -340,7 +340,7 @@ func (v *HomeVerifier) issueHomeJoinedAppAddress(caller HomeAuthentication, req 
 		return refuse(ErrHomeNoticeNotFound)
 	}
 	app := apps[index]
-	if groups, _ := HomeAccountGroups(v.root, caller.Subject, now); !app.admits(groups) {
+	if groups, _ := HomeAccountGroups(v.root, caller.Subject, now); !app.admits(groups) || homeAppToActivate(v.root, accessgatetable.AppAddressService(app.App), caller, now) {
 		return refuse(ErrHomeNoticeNotFound)
 	}
 	secret, session, err := v.newHomeAppOIDCSession(caller, req, now)

@@ -104,6 +104,10 @@ type GenerationAuthorizationInput struct {
 	Current       CurrentResolution
 	WorkspaceRoot string
 	Versions      generationartifact.ComponentVersions
+	// PlanWithOutput installs the current plan together with its artifacts in
+	// one swap, so an earlier plan still stands in its place now. The caller
+	// has compared the two.
+	PlanWithOutput bool
 }
 
 type generationAuthorizationState struct {
@@ -160,12 +164,14 @@ func (s *Service) AuthorizeGeneration(input GenerationAuthorizationInput) (Gener
 			_ = workspaceRoot.Close()
 		}
 	}()
-	persistedPlan, err := s.readCurrentPersistedPlan(workspaceRoot, current.plan)
-	if err != nil {
-		return GenerationAuthorization{}, err
-	}
-	if err := current.plan.VerifyCurrentResolution(persistedPlan.Canonical()); err != nil {
-		return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "persisted plan does not semantically match the current resolver result", err)
+	if !input.PlanWithOutput {
+		persistedPlan, err := s.readCurrentPersistedPlan(workspaceRoot, current.plan)
+		if err != nil {
+			return GenerationAuthorization{}, err
+		}
+		if err := current.plan.VerifyCurrentResolution(persistedPlan.Canonical()); err != nil {
+			return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "persisted plan does not semantically match the current resolver result", err)
+		}
 	}
 	if err := current.plan.VerifyCompatibility(input.Versions); err != nil {
 		return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "current plan is incompatible with the participating components", err)

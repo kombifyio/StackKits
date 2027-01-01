@@ -19,18 +19,21 @@ import (
 // timestamps or process-local identities: the caller-provided transaction ID
 // and content digests are the only identities that survive a process crash.
 type transactionJournal struct {
-	Version            string           `json:"version"`
-	TransactionID      string           `json:"transactionId"`
-	OutputRoot         string           `json:"outputRoot"`
-	StageContainer     string           `json:"stageContainer"`
-	BackupRoot         string           `json:"backupRoot"`
-	FailedRoot         string           `json:"failedRoot"`
-	PlanDigest         string           `json:"planDigest"`
-	ManifestDigest     string           `json:"manifestDigest"`
-	ReceiptDigest      string           `json:"receiptDigest"`
-	PreviousRootDigest string           `json:"previousRootDigest"`
-	HadPrevious        bool             `json:"hadPrevious"`
-	Phase              transactionPhase `json:"phase"`
+	Version            string `json:"version"`
+	TransactionID      string `json:"transactionId"`
+	OutputRoot         string `json:"outputRoot"`
+	StageContainer     string `json:"stageContainer"`
+	BackupRoot         string `json:"backupRoot"`
+	FailedRoot         string `json:"failedRoot"`
+	PlanDigest         string `json:"planDigest"`
+	ManifestDigest     string `json:"manifestDigest"`
+	ReceiptDigest      string `json:"receiptDigest"`
+	PreviousRootDigest string `json:"previousRootDigest"`
+	// StagedRootDigest is the identity of the whole tree this generation puts in
+	// place. Journals of older versions do not carry it.
+	StagedRootDigest string           `json:"stagedRootDigest,omitempty"`
+	HadPrevious      bool             `json:"hadPrevious"`
+	Phase            transactionPhase `json:"phase"`
 }
 
 // transactionJournalBinding is the immutable part of a journal. Keeping it a
@@ -47,6 +50,7 @@ type transactionJournalBinding struct {
 	ManifestDigest     string
 	ReceiptDigest      string
 	PreviousRootDigest string
+	StagedRootDigest   string
 	HadPrevious        bool
 }
 
@@ -110,6 +114,7 @@ func newTransactionJournal(binding transactionJournalBinding, phase transactionP
 		ManifestDigest:     binding.ManifestDigest,
 		ReceiptDigest:      binding.ReceiptDigest,
 		PreviousRootDigest: binding.PreviousRootDigest,
+		StagedRootDigest:   binding.StagedRootDigest,
 		HadPrevious:        binding.HadPrevious,
 		Phase:              phase,
 	}
@@ -171,6 +176,7 @@ func (j transactionJournal) binding() transactionJournalBinding {
 		ManifestDigest:     j.ManifestDigest,
 		ReceiptDigest:      j.ReceiptDigest,
 		PreviousRootDigest: j.PreviousRootDigest,
+		StagedRootDigest:   j.StagedRootDigest,
 		HadPrevious:        j.HadPrevious,
 	}
 }
@@ -236,6 +242,7 @@ func validateTransactionJournalBinding(j transactionJournal, expected transactio
 		{"manifestDigest", expected.ManifestDigest, actual.ManifestDigest},
 		{"receiptDigest", expected.ReceiptDigest, actual.ReceiptDigest},
 		{"previousRootDigest", expected.PreviousRootDigest, actual.PreviousRootDigest},
+		{"stagedRootDigest", expected.StagedRootDigest, actual.StagedRootDigest},
 	}
 	for _, check := range checks {
 		if check.want != check.got {

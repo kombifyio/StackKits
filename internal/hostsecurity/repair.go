@@ -78,6 +78,8 @@ type RepairReport struct {
 	Before        Evidence        `json:"before"`
 	After         *Evidence       `json:"after,omitempty"`
 	Firewall      *FirewallPolicy `json:"firewall_policy,omitempty"`
+	// Notices are sentences for the owner about who reaches SSH now.
+	Notices []string `json:"notices,omitempty"`
 }
 
 // blockedError marks a refusal made before the change that would have been
@@ -102,6 +104,7 @@ type repairer struct {
 	before   Evidence
 	path     ManagementPath
 	changes  []string
+	notices  []string
 	firewall *FirewallPolicy
 	// selected are the controls this repair was asked to restore.
 	selected map[string]bool
@@ -168,7 +171,7 @@ func (e Engine) Repair(ctx context.Context, opts RepairOptions) RepairReport {
 
 	r := &repairer{engine: e, obs: obs, apply: opts.Apply, options: opts, before: before, path: path}
 	report.Steps = r.run(ctx)
-	report.Firewall = r.firewall
+	report.Firewall, report.Notices = r.firewall, r.notices
 	report.Outcome = outcomeOf(report.Steps)
 
 	if opts.Apply {
@@ -183,6 +186,16 @@ func (e Engine) Repair(ctx context.Context, opts RepairOptions) RepairReport {
 		for i := range report.Steps {
 			step := &report.Steps[i]
 			step.After = snapshot(after, step.Control)
+			// A first Home firewall also establishes the previously unknown
+			// SSH port comparison. Require both controls on readback.
+			if step.Control == ControlFirewall && step.Status == StepApplied && r.needsInitialHomePolicy() {
+				if !hasCompliantControl(after.Controls, ControlSSHPort) ||
+					!slices.ContainsFunc(after.Controls, func(c Control) bool {
+						return c.ID == ControlFirewall && c.State == StateCompliant && c.ReasonCode != reasonEquivalentFirewall
+					}) {
+					step.Status, step.Reason = StepFailed, "the initial Home firewall and ssh port policy could not both be verified"
+				}
+			}
 			if step.Status == StepApplied && step.After != nil && step.After.State != StateCompliant && step.After.State != StateException {
 				step.Status = StepFailed
 				step.Reason = fmt.Sprintf("the change was made but the control is still %s: %s", step.After.State, step.After.Observed)
@@ -237,6 +250,21 @@ var repairOrder = []string{
 	ControlSSHPassword, ControlSSHRootLogin, ControlSSHUserCA, ControlSSHObserve, ControlSSHOperate, ControlSSHHostCertificate,
 }
 
+// A preinstalled default-deny firewall (for example UFW) protects the
+// machine but cannot supply the Home policy used to verify SSH ports.
+// Only the full managed installer may establish that policy alongside it.
+func (r *repairer) needsInitialHomePolicy() bool {
+	if !r.options.BaselineApply || r.options.Mode != ModeAdvanced || r.options.SiteKind != SiteHome ||
+		!slices.Contains(r.options.Controls, ControlFirewall) || !slices.Contains(r.options.Controls, ControlSSHPort) {
+		return false
+	}
+	firewall, _ := r.control(ControlFirewall)
+	port, _ := r.control(ControlSSHPort)
+	return firewall.State == StateCompliant && firewall.ReasonCode == reasonEquivalentFirewall &&
+		firewall.Remediation.Capability == RemediationAutomatic &&
+		port.State == StateUnknown && port.ReasonCode == reasonMissingFirewallPolicy
+}
+
 //nolint:gocyclo // One linear selection over every control and the ways it can be unrepairable.
 func (r *repairer) run(ctx context.Context) []RepairStep {
 	named := map[string]bool{}
@@ -253,13 +281,16 @@ func (r *repairer) run(ctx context.Context) []RepairStep {
 	firewall, _ := r.control(ControlFirewall)
 	firewallPlanned := firewall.State == StateDrifted && firewall.Remediation.Capability == RemediationAutomatic &&
 		(len(named) == 0 || named[ControlFirewall] || named[ControlSSHPort])
+	initial := r.needsInitialHomePolicy()
 	for _, control := range r.before.Controls {
 		if len(named) > 0 && !named[control.ID] {
 			continue
 		}
 		before := &ControlSnapshot{State: control.State, Observed: control.Observed}
 		switch {
-		case control.ID == ControlSSHPort && control.State == StateUnknown && firewallPlanned:
+		case initial && control.ID == ControlFirewall:
+			repairable[ControlFirewall] = true
+		case control.ID == ControlSSHPort && control.State == StateUnknown && (firewallPlanned || initial):
 			// Until a firewall policy is recorded the ssh port has nothing to
 			// be compared with; the firewall repair records it.
 			repairable[ControlFirewall] = true

@@ -377,6 +377,23 @@ func ActiveRecord(workspace string) (Record, bool, error) {
 	return record, true, nil
 }
 
+// Running says whether a process holds the lifecycle lock of the workspace now.
+// It neither takes the lock nor reads a journal, so it never stands in the way
+// of a change that starts meanwhile, and it admits nothing.
+func Running(workspace string) (held bool, returnErr error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return false, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return false, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
+	return transaction.OutputLockHeld(journalRoot)
+}
+
 // WithIdleMutation holds the same lock as an upgrade Session across the exact
 // ordinary mutation boundary. A joined upgrade child is admitted from the
 // signed parent journal and deliberately does not reacquire the parent's lock.

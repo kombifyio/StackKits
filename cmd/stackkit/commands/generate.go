@@ -1,6 +1,9 @@
 package commands
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/spf13/cobra"
@@ -9,6 +12,7 @@ import (
 var (
 	genOutputDir               string
 	generateV2ExecutionOptions architectureV2ExecutionCLIOptions
+	generateMeasuredFacts      bool
 )
 
 var generateCmd = &cobra.Command{
@@ -38,9 +42,22 @@ func init() {
 	generateCmd.Flags().StringVar(&generateV2ExecutionOptions.planPath, "resolved-plan", "", "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)")
 	generateCmd.Flags().StringVar(&generateV2ExecutionOptions.localSiteRef, "local-site", "", "Architecture v2 Site explicitly owned by this local generate process")
 	generateCmd.Flags().StringVar(&generateV2ExecutionOptions.localNodeRef, "local-node", "", "Architecture v2 node explicitly owned by this local generate process")
+	generateCmd.Flags().BoolVar(&generateMeasuredFacts, "measured-facts", false, "Plan again only for the hardware and address this server measures now; refuses when anything else changed since the last Apply. Requires --expected-plan-hash and prints one JSON result")
+	generateCmd.Flags().StringVar(&generateV2ExecutionOptions.expectedPlanHash, "expected-plan-hash", "", "With --measured-facts: the sha256 digest of the saved plan to replace")
 }
 
 func runGenerate(cmd *cobra.Command, args []string) (retErr error) {
+	if generateMeasuredFacts {
+		for _, flag := range []string{"output", "inventory", "resolved-plan", "local-site", "local-node"} {
+			if cmd.Flags().Changed(flag) {
+				return writeMachineCommandFailure(cmd, fmt.Errorf("--measured-facts and --%s exclude each other", flag))
+			}
+		}
+		return runGenerateMeasuredFacts(cmd, generateV2ExecutionOptions.expectedPlanHash)
+	}
+	if generateV2ExecutionOptions.expectedPlanHash != "" {
+		return errors.New("--expected-plan-hash requires --measured-facts")
+	}
 	stopHeartbeat := startLifecycleHeartbeat(
 		"Generating deployment artifacts. This can take a minute with no other output.",
 		"Still generating",

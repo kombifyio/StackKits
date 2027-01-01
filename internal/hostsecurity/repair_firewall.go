@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"strings"
 )
 
@@ -80,6 +82,13 @@ func (r *repairer) repairFirewall(ctx context.Context) error {
 		}
 		defer unlock()
 	}
+	if r.needsInitialHomePolicy() {
+		// Check under the firewall lock. Preserve concurrent, corrupt and
+		// unreadable records for investigation.
+		if _, err := r.engine.Host.ReadFile(HomeFirewallPolicyPath); !errors.Is(err, os.ErrNotExist) {
+			return blocked("the first Home firewall requires an absent policy record")
+		}
+	}
 	if r.options.SiteKind != SiteHome {
 		return blocked("the firewall is restored automatically for home sites only; a Cloud site is restored by the Cloud host-security owner")
 	}
@@ -100,7 +109,29 @@ func (r *repairer) repairFirewall(ctx context.Context) error {
 	if err := r.ensurePackages(ctx, "nftables"); err != nil {
 		return err
 	}
-	return r.installHomeFirewallPolicy(ctx, policy)
+	if err := r.installHomeFirewallPolicy(ctx, policy); err != nil {
+		return err
+	}
+	r.sayWhoReachesSSH()
+	return nil
+}
+
+// sayWhoReachesSSH tells the owner whom the firewall now in force lets reach SSH.
+func (r *repairer) sayWhoReachesSSH() {
+	if !r.apply || !r.path.SSHInstalled {
+		return
+	}
+	who := []string{"your home network", "your private connection (for example a VPN)"}
+	if len(r.path.ManagementSources) > 0 {
+		who = append(who, "the networks you named for managing this server ("+strings.Join(r.path.ManagementSources, ", ")+")")
+	}
+	if len(r.path.SessionPeers) > 0 {
+		who = append(who, "the outside addresses that are connected right now ("+strings.Join(r.path.SessionPeers, ", ")+")")
+	}
+	r.notices = append(r.notices, "SSH is now reachable only from "+strings.Join(who[:len(who)-1], ", ")+" and "+who[len(who)-1]+".")
+	if err := r.path.listenersUnread; err != nil && !errors.Is(err, ErrNoSSHSeen) {
+		r.notices = append(r.notices, "The ports SSH listens on could not be read, so the firewall keeps to the ones it is set up for: "+err.Error()+".")
+	}
 }
 
 // installHomeFirewallPolicy is shared by baseline repair and scoped cohort

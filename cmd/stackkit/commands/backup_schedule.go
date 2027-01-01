@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/spf13/cobra"
 )
@@ -59,13 +60,13 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 			return errors.New("scheduled backup operation IDs are derived from the approved UTC slot")
 		}
 		if backupRunScheduled {
-			last, due, err := awaitRunningChange(cmd.Context(), cmd.ErrOrStderr(), getWorkDir())
+			last, state, err := awaitRunningChange(cmd.Context(), cmd.ErrOrStderr(), getWorkDir())
 			if err != nil {
 				return machineAwareCommandError(cmd, err)
 			}
-			if !due {
+			if state != "" {
 				return emitNativeV2BackupResult(cmd, nativeV2BackupRun, nativeBackupScheduleNoop{
-					APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: "no-snapshot-due", LastExecution: last,
+					APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: state, LastExecution: last,
 				})
 			}
 		}
@@ -112,32 +113,51 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 // timer's backup begins. An update or a rollout takes longer than the backup may
 // wait for a lock, and it replaces what the backup would have read before.
 //
-// Without a backup that is due there is nothing to wait for: the run ends, and
-// the change starts the timer anew when it is done. A change that does not end
-// is an error of this run, and systemd starts it again a minute later.
-func awaitRunningChange(ctx context.Context, notes io.Writer, workspace string) (last *localbackupschedule.ScheduledExecution, due bool, err error) {
+// A state that is not empty ends the run without a backup. Without one that is
+// due there is nothing to wait for, and the change starts the timer anew when it
+// is done. A change that does not end is an error of this run, and systemd starts
+// it again a minute later. After three such runs the backup is given up on
+// record, and the run ends without an error so that systemd leaves it at that;
+// the next change that ends well, or the next slot, begins anew.
+func awaitRunningChange(ctx context.Context, notes io.Writer, workspace string) (last *localbackupschedule.ScheduledExecution, state string, err error) {
 	deadline := time.Now().Add(backupScheduledChangeWait)
 	for announced := false; ; announced = true {
-		err := withLifecycleMutation(workspace, "backup run", func() error { return nil })
-		if !errors.Is(err, confinedfs.ErrOutputLockBusy) {
-			return nil, true, nil // Whatever else is wrong, the run says itself.
+		running, err := lifecyclemutation.Running(workspace)
+		if err != nil || !running {
+			return nil, "", nil // Whatever is wrong, the run says itself.
 		}
 		if !announced {
 			if last, nothingDue := localbackupschedule.NothingDue(workspace); nothingDue {
-				return last, false, nil
+				return last, "no-snapshot-due", nil
+			}
+			if localbackupschedule.LoadChangeWait(workspace).GaveUp(workspace) {
+				_, _ = fmt.Fprintln(notes, "the scheduled backup was given up, because a change of this server is still running")
+				return nil, nativeBackupGaveUp, nil
 			}
 			_, _ = fmt.Fprintln(notes, "the scheduled backup waits until the running change of this server ends")
 		}
 		if time.Now().After(deadline) {
-			return nil, true, fmt.Errorf("the scheduled backup did not start, because a change of this server has been running for more than %.0f hours; it is tried again in a minute", backupScheduledChangeWait.Hours())
+			waited := fmt.Sprintf("the scheduled backup did not start, because a change of this server has been running for more than %.0f hours", backupScheduledChangeWait.Hours())
+			gaveUp, err := localbackupschedule.WaitedInVain(workspace)
+			if err != nil {
+				return nil, "", fmt.Errorf("%s; that could not be recorded: %w", waited, err)
+			}
+			if gaveUp {
+				_, _ = fmt.Fprintln(notes, waited+"; it is given up until a change ends or the next backup is due")
+				return nil, nativeBackupGaveUp, nil
+			}
+			return nil, "", errors.New(waited + "; it is tried again in a minute")
 		}
 		select {
 		case <-ctx.Done():
-			return nil, true, ctx.Err()
+			return nil, "", ctx.Err()
 		case <-time.After(backupRunLockPoll):
 		}
 	}
 }
+
+// nativeBackupGaveUp is the scheduled run that no longer waits for a change.
+const nativeBackupGaveUp = "gave-up-waiting"
 
 // writeScheduledRecoverySet keeps the Owner's recovery set as current as the
 // scheduled backups (homelab identity target §9): after each scheduled
@@ -169,6 +189,9 @@ type nativeBackupScheduleStatus struct {
 	Reason               string                             `json:"reason,omitempty"`
 	// ChangeReturn is the last interrupted change a backup settled, or tried to.
 	ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
+	// GaveUpWaiting is when a backup was last given up because a change did not
+	// end. It is empty again after the next backup.
+	GaveUpWaiting *time.Time `json:"gaveUpWaiting,omitempty"`
 }
 
 // nativeBackupNothingToProtect is the scheduled run of a server whose source
@@ -280,12 +303,13 @@ func activateNativeBackupSchedule(
 	if err := scheduler.Enable(ctx, request); err != nil {
 		return localbackupschedule.Authorization{}, err
 	}
-	if !backupRunScheduled {
+	authorization, err := localbackupschedule.ActivateAuthorization(current.WorkspaceRoot, binding)
+	if err == nil && !backupRunScheduled {
 		// A backup that keeps failing must still end after three starts, so a run
 		// of the timer never clears its own count.
 		scheduler.ClearStarts(ctx, request.WorkspacePath)
 	}
-	return localbackupschedule.ActivateAuthorization(current.WorkspaceRoot, binding)
+	return authorization, err
 }
 
 func disableNativeBackupSchedule(cmd *cobra.Command, ownerApproved bool) error {
@@ -315,7 +339,7 @@ func disableNativeBackupSchedule(cmd *cobra.Command, ownerApproved bool) error {
 
 func statusNativeBackupSchedule(cmd *cobra.Command, _ []string) error {
 	ctx, workspace := admitModernHomeBackup(cmd.Context()), getWorkDir()
-	result := nativeBackupScheduleStatus{APIVersion: "stackkit.local-backup-schedule-status/v1", State: "not-configured", ChangeReturn: lastBackupChangeReturn(workspace)}
+	result := nativeBackupScheduleStatus{APIVersion: "stackkit.local-backup-schedule-status/v1", State: "not-configured", ChangeReturn: lastBackupChangeReturn(workspace), GaveUpWaiting: localbackupschedule.LoadChangeWait(workspace).GaveUpAt}
 	record, err := localbackupschedule.LoadAuthorization(workspace)
 	if errors.Is(err, os.ErrNotExist) {
 		return emitNativeBackupSchedule(cmd, result.State, result)
@@ -388,6 +412,9 @@ func emitNativeBackupSchedule(cmd *cobra.Command, state string, result any) erro
 			}
 		} else {
 			fmt.Fprintln(cmd.OutOrStdout(), "Scheduled snapshot receipt: unverified")
+		}
+		if status.GaveUpWaiting != nil {
+			fmt.Fprintf(cmd.OutOrStdout(), "Last backup given up at %s: a change of this server did not end\n", status.GaveUpWaiting.Format(time.RFC3339))
 		}
 		if returned := status.ChangeReturn; returned != nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "Interrupted change %s: %s\n", returned.OperationID, returned.describe())

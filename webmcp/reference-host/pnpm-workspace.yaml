@@ -1,18 +1,13 @@
 # Vite+ (D-2026-10-30-06): one pinned version of the toolchain. `vite` is the
-# vite-plus-core build of Vite 8 (bundled Vite 8.3.5 at 1.4.0) and `vp dev`,
+# vite-plus-core build of Vite 8 and `vp dev`,
 # `vp build` and `vp check` need every package that imports `vite` to resolve to it.
-# Move both entries together with the other fleet repositories.
+# Keep the vite alias identical to the output of npm view vite-plus@<version> dependencies.vite.
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
-  vite-plus: 1.5.1
-# The vite-plus-core alias is version 1.x of the Vite 8 line, so peers that declare
-# `vite ^8` (the Svelte plugin) would otherwise warn.
-peerDependencyRules:
-  allowedVersions:
-    vite: "*"
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
 overrides:
   # A transitive `vite` (the Svelte plugin) must be the instance the build uses.
   vite: "catalog:"
   vite-plus: "catalog:"
-  # GHSA-37g9-w4hg-h9qr / CVE-2026-140009 (ws unbounded pong responses, fixed 8.23.0); @vitest/browser (dev only) pulls ws.
-  ws@>=8 <8.23.0: ">=8.23.1"
+  # Pin ws 8 exactly to 8.23.4 for GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr.
+  ws@>=8 <8.23.4: "8.23.4"

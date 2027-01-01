@@ -28,6 +28,9 @@ type PlanInspection struct {
 	InfrastructureDiff string                    `json:"infrastructureDiff"`
 	ExecutorInvoked    bool                      `json:"executorInvoked"`
 	LocalOwner         *PlanInspectionLocalOwner `json:"localOwner,omitempty"`
+	// MeasuredFactsNotApplied says that this plan holds newer measured facts of
+	// the server than the last Apply; the Apply after it is still to run.
+	MeasuredFactsNotApplied bool `json:"measuredFactsNotApplied,omitempty"`
 }
 
 // PlanInspectionLocalOwner is the CLI's secret-free projection of verified

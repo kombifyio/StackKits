@@ -40,7 +40,10 @@ type Principal struct {
 	AuthMethod  AuthMethod
 	Groups      []string
 	GroupsKnown bool
-	ExpiresAt   time.Time
+	// ToActivate are the apps (Route.Service) that open on this device once it
+	// was connected in the home network.
+	ToActivate []string
+	ExpiresAt  time.Time
 	// CustodyFrom is when the device may first open a page that decides who
 	// belongs to the homelab or holds its secrets; zero for now.
 	CustodyFrom time.Time
@@ -597,6 +600,9 @@ func (g *Gate) admit(route Route, path string, principal Principal, headers http
 		default:
 			return deny(http.StatusForbidden, ReasonGroupMembershipUnverified)
 		}
+	}
+	if route.Service != "" && slices.Contains(principal.ToActivate, route.Service) {
+		return deny(http.StatusForbidden, ReasonHomeActivation)
 	}
 	headers.Set(HeaderSubject, principal.Subject)
 	if principal.Device != "" {

@@ -99,6 +99,9 @@ func validateTransactionJournal(j transactionJournal) error {
 	} else if j.PreviousRootDigest != "" {
 		return journalInvalid("previousRootDigest", j.PreviousRootDigest, "empty when hadPrevious is false", nil)
 	}
+	if j.StagedRootDigest != "" && !validJournalDigest(j.StagedRootDigest) {
+		return journalInvalid("stagedRootDigest", j.StagedRootDigest, "lowercase sha256:<64-hex> digest", nil)
+	}
 	if _, ok := transactionPhaseRanks[j.Phase]; !ok {
 		return journalInvalid("phase", string(j.Phase), "known ordered transaction phase", nil)
 	}

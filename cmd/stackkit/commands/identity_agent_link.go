@@ -284,7 +284,9 @@ func agentLinkRefusal(err error) error {
 		return actionableerror.WithDiagnostic("agent_link_request_refused", err)
 	case errors.Is(err, identity.ErrHomeAgentLinkSuperseded):
 		return actionableerror.WithDiagnostic("agent_link_attempt_superseded", err)
-	case errors.Is(err, identity.ErrHomeAgentLinkNobodyWaits), errors.Is(err, identity.ErrHomeEnrollmentRateLimited):
+	case errors.Is(err, identity.ErrHomeEnrollmentRateLimited):
+		return actionableerror.WithDiagnostic("agent_link_confirmation_limit", err)
+	case errors.Is(err, identity.ErrHomeAgentLinkNobodyWaits):
 		return actionableerror.WithDiagnostic("agent_link_confirmation_unavailable", err)
 	case errors.Is(err, identity.ErrHomeAgentLinkAskedTooOften):
 		return actionableerror.WithDiagnostic("agent_link_asked_too_often", err)

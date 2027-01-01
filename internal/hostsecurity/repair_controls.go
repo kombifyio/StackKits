@@ -136,6 +136,14 @@ func (r *repairer) repairSSH(ctx context.Context) error {
 	if settings == nil {
 		return blocked("the effective sshd configuration is not readable: %s", failure)
 	}
+	if r.options.SiteKind == SiteCloud {
+		// The reload below must not move SSH away from the ports the firewall admits.
+		if _, _, settled, err := r.obs.cloudSSHRules(ctx); err != nil && !errors.Is(err, ErrNoSSHSeen) {
+			return blocked("the addresses and ports ssh listens on could not be read: %s", err)
+		} else if err == nil && !settled {
+			return blocked("ssh listens on other addresses or ports than sshd is set up for; reloading it could close the port you sign in on")
+		}
+	}
 	password, _ := r.control(ControlSSHPassword)
 	root, _ := r.control(ControlSSHRootLogin)
 	lines := []string{"# Managed by StackKits host security. Do not edit."}

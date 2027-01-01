@@ -20,9 +20,9 @@ import (
 // verified receipt. GHCR stays private upstream; the customer pull reference is
 // the api.kombify.io OCI endpoint.
 _architectureV2WikiPublication: #WikiPublishedArtifact & {
-	sourceSHA: "fff5075ab104cf293788360b0c1647ad1e78da0b"
-	digest:    "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795"
-	receipt:   "https://github.com/kombify/kombify-AI-Platform/actions/runs/52883543070"
+	sourceSHA: "0a985fa5d7e9b575aa4fa32482812b33d6652059"
+	digest:    "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c"
+	receipt:   "https://github.com/kombify/kombify-AI-Platform/actions/runs/53152323552"
 }
 
 // Bind names outside the conditional scopes so other catalog files can use them.

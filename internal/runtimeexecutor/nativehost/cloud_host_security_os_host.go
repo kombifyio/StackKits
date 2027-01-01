@@ -20,6 +20,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/federationdataplane"
 	"github.com/kombifyio/stackkits/internal/hostpackages"
+	"github.com/kombifyio/stackkits/internal/hostsecurity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -38,6 +39,10 @@ func cloudHostSecurityNFTApplyArgs(rulesetPath string) []string {
 
 func cloudHostSecurityNFTListArgs() []string {
 	return []string{"nft", "list", "table", "inet", cloudHostSecurityTable}
+}
+
+func cloudHostFirewallTablesArgs() []string {
+	return []string{"nft", "list", "tables"}
 }
 
 func cloudHostSecuritySSHDValidateArgs() []string {
@@ -94,19 +99,19 @@ func validCloudHostSecurityPackage(name string) bool {
 	return false
 }
 
+const cloudHostFirewallPreamble = "table inet " + cloudHostSecurityTable + "\ndelete table inet " + cloudHostSecurityTable + "\n"
+
 // renderCloudHostFirewallRuleset produces the file this owner hands to nft.
 // The create/delete preamble makes the load idempotent: nft applies the whole
 // file as one transaction, so re-running it replaces the owned table instead
 // of appending a second copy of every rule.
-func renderCloudHostFirewallRuleset(policy CloudFirewallPolicy) string {
-	return "table inet " + cloudHostSecurityTable + "\n" +
-		"delete table inet " + cloudHostSecurityTable + "\n" +
-		renderCloudHostFirewallTable(policy)
+func renderCloudHostFirewallRuleset(policy CloudFirewallPolicy, ssh []string) string {
+	return cloudHostFirewallPreamble + renderCloudHostFirewallTable(policy, ssh)
 }
 
 // renderCloudHostFirewallTable is the canonical text of the owned table. It is
 // what a listing of the live host has to normalize to.
-func renderCloudHostFirewallTable(policy CloudFirewallPolicy) string {
+func renderCloudHostFirewallTable(policy CloudFirewallPolicy, ssh []string) string {
 	lines := []string{
 		"table inet " + cloudHostSecurityTable + " {",
 		"\tchain " + cloudHostSecurityEdgeChain + " {",
@@ -136,12 +141,15 @@ func renderCloudHostFirewallTable(policy CloudFirewallPolicy) string {
 	if subnet := strings.TrimSpace(policy.TransportSubnet); subnet != "" {
 		lines = append(lines, "\t\tip saddr "+subnet+" accept")
 	}
+	sshIPv4, sshIPv6 := splitCloudHostSSHRules(ssh)
+	lines = append(lines, sshIPv6...)
 	if !policy.IPv6 {
 		lines = append(lines, "\t\tmeta nfproto ipv6 drop")
 	}
 	// The authenticated execution channel must survive its own policy: an
 	// owner that locks the channel out cannot reconcile or verify anything.
-	lines = append(lines, "\t\ttcp dport 22 accept")
+	lines = append(lines, cloudHostSSHBaseRule)
+	lines = append(lines, sshIPv4...)
 	// A Modern Cloud node (hybrid network) terminates the inter-site link:
 	// the Home side dials its WireGuard port. The link owner's own guard then
 	// admits only the authenticated peer's declared service over the tunnel.
@@ -275,6 +283,9 @@ func (o *osCloudHostSecurityOperations) writeSSHHardening(ctx context.Context, p
 		"PubkeyAuthentication yes",
 		"", // trailing newline
 	}, "\n")
+	if err := o.sshReloadMovesNothing(ctx); err != nil {
+		return err
+	}
 	if err := os.Remove(cloudHostSecurityLegacySSHDropIn); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove the superseded Cloud host-security sshd drop-in: %w", err)
 	}
@@ -778,8 +789,11 @@ func validCloudHostSecurityArgs(args []string) error {
 		filepath.Clean(args[2]) == args[2] && filepath.Base(args[2]) == "ruleset.nft":
 		return nil
 	case slices.Equal(args, cloudHostSecurityNFTListArgs()),
+		slices.Equal(args, cloudHostFirewallTablesArgs()),
 		slices.Equal(args, cloudHostSecuritySSHDValidateArgs()),
 		slices.Equal(args, cloudHostSecuritySSHDEffectiveArgs()),
+		slices.Equal(args, hostsecurity.CloudSSHListenersArgs()),
+		slices.Equal(args, hostsecurity.CloudSSHSocketsArgs()),
 		slices.Equal(args, cloudHostFirewallDaemonReloadArgs()),
 		slices.Equal(args, cloudHostFirewallEnableArgs()),
 		slices.Equal(args, cloudHostSecurityIsEnabledArgs(cloudHostFirewallUnitName)):

@@ -152,7 +152,17 @@ func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context
 
 // installV2Generation authorizes the current resolution against its persisted
 // plan, installs its artifacts and writes the agent-surface handoff.
-func (g architectureV2ExecutionGate) installV2Generation(wd string, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution, install func(architecturev2.GenerationAuthorization, architecturev2renderer.InstallOptions) error) (returnErr error) {
+func (g architectureV2ExecutionGate) installV2Generation(wd string, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution, install func(architecturev2.GenerationAuthorization, architecturev2renderer.InstallOptions) error) error {
+	return g.installV2Output(wd, authority, current, false, install)
+}
+
+// installV2GenerationWithPlan replaces the saved plan in the same swap as its
+// artifacts. The caller has compared the two plans.
+func (g architectureV2ExecutionGate) installV2GenerationWithPlan(wd string, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution, install func(architecturev2.GenerationAuthorization, architecturev2renderer.InstallOptions) error) error {
+	return g.installV2Output(wd, authority, current, true, install)
+}
+
+func (g architectureV2ExecutionGate) installV2Output(wd string, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution, planWithOutput bool, install func(architecturev2.GenerationAuthorization, architecturev2renderer.InstallOptions) error) (returnErr error) {
 	workspaceRoot, err := filepath.Abs(wd)
 	if err != nil {
 		return fmt.Errorf("resolve architecture v2 generation workspace: %w", err)
@@ -162,6 +172,8 @@ func (g architectureV2ExecutionGate) installV2Generation(wd string, authority ar
 		Current:       current,
 		WorkspaceRoot: workspaceRoot,
 		Versions:      g.versions,
+
+		PlanWithOutput: planWithOutput,
 	})
 	if err != nil {
 		return err

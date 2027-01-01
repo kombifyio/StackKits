@@ -157,10 +157,13 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 }
 
 // withHouseholdGroups adds the account's household groups from the
-// Authority's projection; unknown groups stay unknown, and the gate refuses
-// a grouped route away for them.
+// Authority's projection and the apps this device has to activate at home;
+// unknown groups stay unknown, and the gate refuses a grouped route away for
+// them.
 func withHouseholdGroups(root string, principal accessgate.Principal) accessgate.Principal {
-	principal.Groups, principal.GroupsKnown = identity.HomeAccountGroups(root, principal.Subject, time.Now())
+	now := time.Now()
+	principal.Groups, principal.GroupsKnown = identity.HomeAccountGroups(root, principal.Subject, now)
+	principal.ToActivate = identity.HomeAppsToActivate(root, principal.Subject, principal.Device, now)
 	return principal
 }
 

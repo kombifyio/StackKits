@@ -25,41 +25,44 @@ const (
 
 // Reasons of a refused answer, in the order the decision table reaches them.
 const (
-	ReasonListenerUnknown            Reason = "listener_unknown"
-	ReasonLANListenerAbsent          Reason = "lan_listener_absent"
-	ReasonListenerHeaderPresent      Reason = "listener_header_present"
-	ReasonHeaderAliasRefused         Reason = "header_alias_refused"
-	ReasonForwardedHeaderRefused     Reason = "forwarded_header_refused"
-	ReasonHostInvalid                Reason = "host_invalid"
-	ReasonMethodInvalid              Reason = "method_invalid"
-	ReasonPathNotCanonical           Reason = "path_not_canonical"
-	ReasonLaunchHostRefused          Reason = "launch_host_refused"
-	ReasonRouteUnknown               Reason = "route_unknown"
-	ReasonRouteLocalOnly             Reason = "route_local_only"
-	ReasonMethodNotAllowed           Reason = "method_not_allowed"
-	ReasonAnonymousPrivileged        Reason = "anonymous_privileged"
-	ReasonAnonymousRouteClosed       Reason = "anonymous_route_closed"
-	ReasonAnonymousRateLimited       Reason = "anonymous_rate_limited"
-	ReasonWorkloadRouteNotNative     Reason = "workload_route_not_native"
-	ReasonHumanRouteWithoutLogin     Reason = "human_route_without_login"
-	ReasonRemoteProofRequired        Reason = "remote_proof_required"
-	ReasonAppOIDCSessionRefused      Reason = "app_oidc_session_refused"
-	ReasonAppPassRefused             Reason = "app_pass_refused"
-	ReasonAppHostUnknown             Reason = "app_host_unknown"
-	ReasonAppHostPathClosed          Reason = "app_host_path_closed"
-	ReasonAppSignInClosed            Reason = "app_sign_in_closed"
-	ReasonAppTokenRefused            Reason = "app_token_refused"
-	ReasonAppWebhookUnknown          Reason = "app_webhook_unknown" //nolint:gosec // A reason code.
-	ReasonAppTokenUnchecked          Reason = "app_token_unchecked" //nolint:gosec // A reason code.
-	ReasonAppRateLimited             Reason = "app_rate_limited"
-	ReasonDeviceProofRequired        Reason = "device_proof_required"
-	ReasonDeviceVerifierUnavailable  Reason = "device_verifier_unavailable"
-	ReasonDeviceProofUnverified      Reason = "device_proof_unverified"
-	ReasonAgentEnvelopeUnverified    Reason = "agent_envelope_unverified"
-	ReasonPrincipalInvalid           Reason = "principal_invalid"
-	ReasonPrincipalExpired           Reason = "principal_expired"
-	ReasonAuthMethodRefused          Reason = "auth_method_refused"
-	ReasonGroupDenied                Reason = "group_denied"
+	ReasonListenerUnknown           Reason = "listener_unknown"
+	ReasonLANListenerAbsent         Reason = "lan_listener_absent"
+	ReasonListenerHeaderPresent     Reason = "listener_header_present"
+	ReasonHeaderAliasRefused        Reason = "header_alias_refused"
+	ReasonForwardedHeaderRefused    Reason = "forwarded_header_refused"
+	ReasonHostInvalid               Reason = "host_invalid"
+	ReasonMethodInvalid             Reason = "method_invalid"
+	ReasonPathNotCanonical          Reason = "path_not_canonical"
+	ReasonLaunchHostRefused         Reason = "launch_host_refused"
+	ReasonRouteUnknown              Reason = "route_unknown"
+	ReasonRouteLocalOnly            Reason = "route_local_only"
+	ReasonMethodNotAllowed          Reason = "method_not_allowed"
+	ReasonAnonymousPrivileged       Reason = "anonymous_privileged"
+	ReasonAnonymousRouteClosed      Reason = "anonymous_route_closed"
+	ReasonAnonymousRateLimited      Reason = "anonymous_rate_limited"
+	ReasonWorkloadRouteNotNative    Reason = "workload_route_not_native"
+	ReasonHumanRouteWithoutLogin    Reason = "human_route_without_login"
+	ReasonRemoteProofRequired       Reason = "remote_proof_required"
+	ReasonAppOIDCSessionRefused     Reason = "app_oidc_session_refused"
+	ReasonAppPassRefused            Reason = "app_pass_refused"
+	ReasonAppHostUnknown            Reason = "app_host_unknown"
+	ReasonAppHostPathClosed         Reason = "app_host_path_closed"
+	ReasonAppSignInClosed           Reason = "app_sign_in_closed"
+	ReasonAppTokenRefused           Reason = "app_token_refused"
+	ReasonAppWebhookUnknown         Reason = "app_webhook_unknown" //nolint:gosec // A reason code.
+	ReasonAppTokenUnchecked         Reason = "app_token_unchecked" //nolint:gosec // A reason code.
+	ReasonAppRateLimited            Reason = "app_rate_limited"
+	ReasonDeviceProofRequired       Reason = "device_proof_required"
+	ReasonDeviceVerifierUnavailable Reason = "device_verifier_unavailable"
+	ReasonDeviceProofUnverified     Reason = "device_proof_unverified"
+	ReasonAgentEnvelopeUnverified   Reason = "agent_envelope_unverified"
+	ReasonPrincipalInvalid          Reason = "principal_invalid"
+	ReasonPrincipalExpired          Reason = "principal_expired"
+	ReasonAuthMethodRefused         Reason = "auth_method_refused"
+	ReasonGroupDenied               Reason = "group_denied"
+	// ReasonHomeActivation is an app that opens on this device once it was
+	// connected in the home network.
+	ReasonHomeActivation             Reason = "home_activation_required"
 	ReasonDeviceWaits                Reason = "device_in_undo_window"
 	ReasonPasskeyRequired            Reason = "passkey_required"
 	ReasonGroupMembershipUnverified  Reason = "group_membership_unverified"
@@ -128,6 +131,7 @@ var (
 		ReasonPrincipalExpired,
 		ReasonAuthMethodRefused,
 		ReasonGroupDenied,
+		ReasonHomeActivation,
 		ReasonDeviceWaits,
 		ReasonPasskeyRequired,
 		ReasonGroupMembershipUnverified,

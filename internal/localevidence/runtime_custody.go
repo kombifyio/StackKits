@@ -342,7 +342,7 @@ func readBasementRuntimeFile(workspaceRoot, relative string) ([]byte, BasementRu
 		}
 	}
 	if signedMAC == "" {
-		return nil, BasementRuntimeCustody{}, errors.New("localevidence: runtime input is absent from verified custody")
+		return nil, BasementRuntimeCustody{}, errBasementRuntimeInputAbsent
 	}
 	path, err := confinedCustodyPath(workspaceRoot, basementRuntimeCustodyRelDir+"/"+relative)
 	if err != nil {

@@ -37,6 +37,16 @@ func WithObservedDiagnostic(reason, observed, action string, cause error) error 
 	return &diagnosticError{detail: detail, cause: cause}
 }
 
+// WithPlanHash names the saved plan a known condition is about.
+func WithPlanHash(err error, planHash string) error {
+	detail, ok := FromError(err)
+	if !ok {
+		return err
+	}
+	detail.PlanHash = planHash
+	return &diagnosticError{detail: detail, cause: err}
+}
+
 // FromError preserves typed recovery and denial contracts, including external
 // RetryAfter. Callers still own redaction and the transport's outcome status.
 func FromError(err error) (Contract, bool) {

@@ -48,6 +48,7 @@ func (g architectureV2ExecutionGate) rejectV1Execution(rawSpec []byte, mode arch
 }
 
 func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode architectureV2ExecutionMode, options architectureV2ExecutionCLIOptions) (returnErr error) {
+	recoverBeforeInspection(wd)
 	inventory, inventoryPath, err := locateArchitectureV2Inventory(wd, options.inventoryPath)
 	if err != nil {
 		return err
@@ -273,7 +274,10 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 			}
 			currentCanonical = persisted.Canonical()
 		} else if err := persisted.VerifyCurrentResolution(resolved.CanonicalPlan); err != nil {
-			return err
+			if mode == architectureV2Generate || options.inventoryPath != "" {
+				return err
+			}
+			return changedHostRefusal(ctx, wd, authority, persisted, resolved.CanonicalPlan, err)
 		}
 		if err := persisted.VerifyCompatibility(g.versions); err != nil {
 			return err

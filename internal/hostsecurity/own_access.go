@@ -115,12 +115,17 @@ func (o *observation) independentAccess(ctx context.Context) *IndependentAccess 
 	return access
 }
 
-// passesCloudRules: a Cloud server admits SSH only on port 22 over IPv4 and
-// never as root (nativehost.renderCloudHostFirewallTable and its sshd drop-in).
+// passesCloudRules: a Cloud server never admits root, and SSH over IPv4 only on
+// port 22 and where CloudSSHRule opens another port. Which of several listeners
+// the login used is not known, so each of them must be admitted, and none may
+// move when the setup reloads sshd.
 func (o *observation) passesCloudRules(ctx context.Context, record ownAccessRecord) bool {
 	source, err := netip.ParseAddr(record.Address)
-	settings, _ := o.sshdEffective(ctx)
-	return err == nil && source.Unmap().Is4() && record.User != "root" && settings != nil && slices.Equal(settings.ports(), []int{22})
+	if err != nil || !source.Unmap().Is4() || record.User == "root" {
+		return false
+	}
+	_, every, settled, err := o.cloudSSHRules(ctx)
+	return err == nil && every && settled
 }
 
 // Advanced repairs of the first firewall need independent access while SSH

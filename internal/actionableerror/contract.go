@@ -27,6 +27,9 @@ type Contract struct {
 	// RetryAfter is the RFC 3339 UTC time an external authority named for the
 	// next attempt; it is omitted when no authority named one.
 	RetryAfter string `json:"retryAfter,omitempty"`
+	// PlanHash names the saved plan a refusal is about, so the next command can
+	// be bound to exactly that one.
+	PlanHash string `json:"planHash,omitempty"`
 }
 
 func New(code, reason, message string, guidance []string, retryable bool) Contract {

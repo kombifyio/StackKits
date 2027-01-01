@@ -673,5 +673,14 @@ func AuthenticateHomeVPNRequest(root string, r *http.Request, origins []string) 
 	if err != nil {
 		return HomeAuthentication{}, err
 	}
-	return verifier.Authenticate(HomeDeviceRequest{Method: r.Method, RouteOrigin: origin, Path: r.URL.Path, Credential: credential, Proof: proof})
+	caller, err := verifier.Authenticate(HomeDeviceRequest{Method: r.Method, RouteOrigin: origin, Path: r.URL.Path, Credential: credential, Proof: proof})
+	if err != nil {
+		return HomeAuthentication{}, err
+	}
+	// A VPN device arrives on the home listener, so a device that still has to
+	// come home for an app gets no peer before it did.
+	if len(HomeAppsToActivate(root, caller.Subject, caller.Device, time.Now())) != 0 {
+		return HomeAuthentication{}, ErrHomeAccessDenied
+	}
+	return caller, nil
 }

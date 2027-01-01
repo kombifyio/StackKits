@@ -353,9 +353,13 @@ function showAtHome(offered) {
 }
 async function finishAtHome(presence) {
   history.replaceState(null, '', '/device/');
-  if (await stored('credential')) return render();
+  const connected = Boolean(await stored('credential'));
   missedHome = !presence;
-  if (missedHome) return render();
+  if (missedHome) {
+    await render();
+    if (connected) status(copy.notAtHome);
+    return;
+  }
   status(copy.connecting);
   const path = '/api/v1/identity/home/enrollments/' + await thumbprint(await deviceKey()) + '/at-home';
   let outcome;
@@ -367,6 +371,11 @@ async function finishAtHome(presence) {
     }));
   } catch (error) {
     missedHome = error.reason === 'home_presence_expired';
+    if (connected) {
+      await render();
+      // This device was connected at home before: there is nothing to do.
+      return status(missedHome ? copy.notAtHome : error.reason === 'not_found' ? copy.connected : copy.unavailable);
+    }
     // Another device can have confirmed this one on its way here.
     await render();
     if (missedHome || await stored('credential')) return;
@@ -807,6 +816,7 @@ const messages = {
     connected: "Device connected.",
     homeAppsTitle: "Your apps",
     appHomeOnly: "only at home",
+    appActivate: "Connect this device at home once",
     appNames: { photos: "Photos", files: "Files", vault: "Vault", media: "Media", "media-audiobooks": "Audiobooks", "media-music": "Music", "smart-home": "Smart home", documents: "Documents", mail: "Mail" },
     connecting: "Connecting this device…",
     atHome: "Connect it in your home network: join your Wi-Fi at home and tap the button. After that everything opens from everywhere.",
@@ -943,6 +953,7 @@ const messages = {
     connected: "Gerät verbunden.",
     homeAppsTitle: "Deine Apps",
     appHomeOnly: "nur zuhause",
+    appActivate: "Verbinde dieses Gerät einmal zuhause",
     appNames: { photos: "Fotos", files: "Dateien", vault: "Tresor", media: "Medien", "media-audiobooks": "Hörbücher", "media-music": "Musik", "smart-home": "Smart Home", documents: "Dokumente", mail: "E-Mail" },
     connecting: "Dein Gerät wird verbunden …",
     atHome: "Verbinde es im Heimnetz: Geh zuhause ins WLAN und tippe auf den Knopf. Danach geht alles von überall auf.",
@@ -1079,6 +1090,7 @@ const messages = {
     connected: "Appareil connecté.",
     homeAppsTitle: "Vos applications",
     appHomeOnly: "seulement à la maison",
+    appActivate: "Connectez cet appareil une fois à la maison",
     appNames: { photos: "Photos", files: "Fichiers", vault: "Coffre", media: "Médias", "media-audiobooks": "Livres audio", "media-music": "Musique", "smart-home": "Maison connectée", documents: "Documents", mail: "E-mail" },
     connecting: "Connexion de cet appareil…",
     atHome: "Connectez-le sur votre réseau domestique : rejoignez votre Wi-Fi à la maison et touchez le bouton. Ensuite, tout s’ouvre de partout.",
@@ -1215,6 +1227,7 @@ const messages = {
     connected: "Dispositivo conectado.",
     homeAppsTitle: "Tus apps",
     appHomeOnly: "solo en casa",
+    appActivate: "Conecta este dispositivo una vez en casa",
     appNames: { photos: "Fotos", files: "Archivos", vault: "Bóveda", media: "Multimedia", "media-audiobooks": "Audiolibros", "media-music": "Música", "smart-home": "Casa inteligente", documents: "Documentos", mail: "Correo" },
     connecting: "Conectando este dispositivo…",
     atHome: "Conéctalo en la red de tu casa: únete a tu wifi en casa y toca el botón. Después todo se abre desde cualquier lugar.",
@@ -1351,6 +1364,7 @@ const messages = {
     connected: "تم توصيل الجهاز.",
     homeAppsTitle: "تطبيقاتك",
     appHomeOnly: "في المنزل فقط",
+    appActivate: "وصّل هذا الجهاز مرة واحدة في المنزل",
     appNames: { photos: "الصور", files: "الملفات", vault: "الخزنة", media: "الوسائط", "media-audiobooks": "الكتب الصوتية", "media-music": "الموسيقى", "smart-home": "المنزل الذكي", documents: "المستندات", mail: "البريد" },
     connecting: "جارٍ توصيل هذا الجهاز…",
     atHome: "وصّله داخل شبكة منزلك: اتصل بشبكة Wi-Fi في المنزل واضغط الزر. بعد ذلك يُفتح كل شيء من أي مكان.",
@@ -1487,6 +1501,7 @@ const messages = {
     connected: "डिवाइस जुड़ गया।",
     homeAppsTitle: "आपके ऐप्स",
     appHomeOnly: "सिर्फ़ घर पर",
+    appActivate: "इस डिवाइस को एक बार घर पर जोड़ें",
     appNames: { photos: "फ़ोटो", files: "फ़ाइलें", vault: "वॉल्ट", media: "मीडिया", "media-audiobooks": "ऑडियोबुक", "media-music": "संगीत", "smart-home": "स्मार्ट होम", documents: "दस्तावेज़", mail: "मेल" },
     connecting: "यह डिवाइस जोड़ा जा रहा है…",
     atHome: "इसे अपने घर के नेटवर्क में जोड़ें: घर के Wi-Fi से जुड़ें और बटन दबाएँ। इसके बाद सब कुछ कहीं से भी खुलता है।",
@@ -1623,6 +1638,7 @@ const messages = {
     connected: "设备已连接。",
     homeAppsTitle: "你的应用",
     appHomeOnly: "仅限在家",
+    appActivate: "请在家中连接一次此设备",
     appNames: { photos: "照片", files: "文件", vault: "保险库", media: "媒体", "media-audiobooks": "有声书", "media-music": "音乐", "smart-home": "智能家居", documents: "文档", mail: "邮件" },
     connecting: "正在连接此设备…",
     atHome: "在家庭网络中连接：在家连上 Wi-Fi，然后点按按钮。之后从任何地方都能打开所有内容。",
@@ -1942,6 +1958,8 @@ function clearServices() {
   serviceView = new AbortController();
   $('#open-list').replaceChildren();
   $('#open-services').hidden = true;
+  $('#approvals').replaceChildren();
+  $('#approvals-section').hidden = true;
   showReach();
   showApps();
 }
@@ -2011,10 +2029,18 @@ function showApps(apps) {
     }
     if (app.open !== true) {
       const note = document.createElement('span');
-      note.textContent = copy.appHomeOnly;
+      note.textContent = app.activateAtHome === true ? copy.appActivate : copy.appHomeOnly;
       tile.append(note);
     }
     row.append(tile);
+    if (app.activateAtHome === true && config?.homePresenceUrl) {
+      const activate = document.createElement('button');
+      activate.type = 'button';
+      activate.textContent = copy.atHomeButton;
+      activate.setAttribute('aria-label', copy.atHomeButton + ' · ' + app.name);
+      activate.addEventListener('click', () => connectAtHome().catch(fail));
+      row.append(activate);
+    }
     if (typeof app.phoneApp === 'string') {
       const phone = document.createElement('button');
       phone.type = 'button';

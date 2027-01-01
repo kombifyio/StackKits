@@ -11,6 +11,7 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
+    "paths": { "webmcp-types": ["./node_modules/webmcp-types"] },
     "types": ["svelte", "vite/client", "webmcp-types"]
   },
   "include": ["src/**/*.ts", "src/**/*.svelte", "vite.config.ts"]

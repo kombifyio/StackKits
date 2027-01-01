@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/spf13/cobra"
 )
 
@@ -61,9 +62,13 @@ func runPlan(cmd *cobra.Command, args []string) error {
 			if err := attachPlanLocalOwner(wd, verifiedPlan, &inspection); err != nil {
 				return err
 			}
+			inspection.MeasuredFactsNotApplied = planV2ExecutionOptions.inventoryPath == "" && measuredFactsNotApplied(cmd.Context(), wd, verifiedPlan)
 		}
 		if err := writeArchitectureV2PlanInspection(cmd.OutOrStdout(), inspection, planJSON); err != nil {
 			return err
+		}
+		if _, err := localevidence.BasementLANRecord(wd); errors.Is(err, localevidence.ErrBasementLANRebindOpen) {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Apply will refuse: "+err.Error())
 		}
 		if planJSON {
 			return nil

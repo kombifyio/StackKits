@@ -39,12 +39,14 @@ func (s *Scheduler) Disable(ctx context.Context, workspace string) error {
 	return nil
 }
 
-// ClearStarts makes systemd forget how often it started the backup service of
-// the workspace lately. Every change of the server sets the timer up again, and
-// each time that starts one more run; without this, a few changes within an hour
-// use up the starts and the backup that is due does not run. A failure changes
-// nothing about the schedule.
+// ClearStarts forgets how often the backup of the workspace was started lately,
+// and how often it waited in vain. Every change of the server sets the timer up
+// again, and each time that starts one more run; without this, a few changes
+// within an hour use up the starts systemd allows, and the backup that is due
+// does not run. Call it only when the schedule is in force again. A failure
+// changes nothing about the schedule.
 func (s *Scheduler) ClearStarts(ctx context.Context, workspace string) {
+	forgetChangeWait(workspace)
 	if names, err := UnitNamesForWorkspace(workspace); err == nil {
 		_, _ = s.run(ctx, "systemctl", "reset-failed", names.Service)
 	}

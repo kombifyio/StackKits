@@ -203,6 +203,8 @@ func guidance(reason Reason) string {
 		return "Open this service from the Homelab Hub or a kombify app on a device enrolled to your Homelab account."
 	case ReasonGroupDenied:
 		return "Your Homelab account has no access to this service; ask the Owner to grant it."
+	case ReasonHomeActivation:
+		return "Connect this device once in the home network; the Homelab Hub shows the step. After that the service opens from everywhere."
 	case ReasonAgentEnvelopeUnverified:
 		return "Agent access needs this homelab linked to your kombify account."
 	case ReasonAnonymousRateLimited, ReasonAppRateLimited:

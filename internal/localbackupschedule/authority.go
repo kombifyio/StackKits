@@ -376,7 +376,12 @@ func CompleteScheduledAttempt(workspace string, current AuthorizationBinding, an
 	}
 	record.Execution.State, record.Execution.SnapshotAnchorID = "completed", anchor.ID
 	record.ChangedAt = time.Now().UTC()
-	return persistAuthorization(workspace, record)
+	if record, err = persistAuthorization(workspace, record); err != nil {
+		return Authorization{}, err
+	}
+	// Left behind, it is older than this backup and says nothing any more.
+	_ = removeChangeWait(workspace)
+	return record, nil
 }
 
 func LoadAuthorization(workspace string) (Authorization, error) {

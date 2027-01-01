@@ -17,7 +17,9 @@ const (
 )
 
 // HouseholdAppAccess is a member's app grant. The zero value is open: every
-// user-tier app, as before per-app grants. Scoped admits only Apps.
+// user-tier app, as before per-app grants. Scoped admits only Apps. An entry
+// with householdapps.AtHomeSuffix opens on a device once it was connected in
+// the home network.
 type HouseholdAppAccess struct {
 	Scoped bool
 	Apps   []string
@@ -32,12 +34,15 @@ func normalizeHouseholdAccess(access HouseholdAppAccess) (HouseholdAppAccess, er
 	}
 	apps := make([]string, 0, len(access.Apps))
 	for _, raw := range access.Apps {
-		app := strings.TrimSpace(raw)
-		if !householdapps.IsGrantable(app) {
-			return HouseholdAppAccess{}, errors.New("localowner: app is not grantable to a household member: " + app)
+		grant := strings.TrimSpace(raw)
+		if app, _ := householdapps.SplitGrant(grant); !householdapps.IsGrantable(app) {
+			return HouseholdAppAccess{}, errors.New("localowner: app is not grantable to a household member: " + grant)
 		}
-		apps = append(apps, app)
+		apps = append(apps, grant)
 	}
+	// An app named with and without the condition keeps it.
+	named := slices.Clone(apps)
+	apps = slices.DeleteFunc(apps, func(grant string) bool { return slices.Contains(named, grant+householdapps.AtHomeSuffix) })
 	sort.Strings(apps)
 	return HouseholdAppAccess{Scoped: true, Apps: slices.Compact(apps)}, nil
 }
@@ -47,13 +52,7 @@ func householdAccessOf(user pocketid.User) HouseholdAppAccess {
 	if slices.Contains(names, householdOpenGroupName) {
 		return HouseholdAppAccess{}
 	}
-	apps := []string{}
-	for _, name := range names {
-		if app, ok := strings.CutPrefix(name, householdAppGroupPrefix); ok {
-			apps = append(apps, app)
-		}
-	}
-	return HouseholdAppAccess{Scoped: true, Apps: apps}
+	return HouseholdAppAccess{Scoped: true, Apps: householdapps.Grants(names)}
 }
 
 // ensureNamedGroup returns the ID of a group, creating it when absent.
@@ -150,14 +149,23 @@ func householdAccessGroupIDs(ctx context.Context, client pocketIDOwnerClient, ac
 		return []string{id}, err
 	}
 	ids := make([]string, 0, len(access.Apps))
-	for _, app := range access.Apps {
-		id, _, err := ensureNamedGroup(ctx, client, householdapps.AppGroup(app), "Household app "+app)
-		if err != nil {
-			return nil, err
+	for _, grant := range access.Apps {
+		for _, group := range householdapps.GrantGroups(grant) {
+			id, _, err := ensureNamedGroup(ctx, client, group, householdGrantGroupTitle(group))
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, id)
 		}
-		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+func householdGrantGroupTitle(group string) string {
+	if app, ok := strings.CutPrefix(group, householdapps.AtHomeGroupPrefix); ok {
+		return "Household app " + app + " (activated at home)"
+	}
+	return "Household app " + strings.TrimPrefix(group, householdAppGroupPrefix)
 }
 
 // applyHouseholdAccess replaces a member's open and app groups with the
@@ -202,7 +210,7 @@ func (s *Service) applyHouseholdAccessWithFence(ctx context.Context, client pock
 		}
 		ids := append([]string(nil), desired...)
 		for _, group := range user.UserGroups {
-			if group.Name != householdOpenGroupName && !strings.HasPrefix(group.Name, householdAppGroupPrefix) {
+			if group.Name != householdOpenGroupName && !householdapps.IsGrantGroup(group.Name) {
 				ids = append(ids, group.ID)
 			}
 		}

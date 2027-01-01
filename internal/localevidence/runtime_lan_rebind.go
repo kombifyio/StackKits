@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
@@ -41,44 +42,198 @@ type lanRebindJournal struct {
 func RebindBasementLANAddress(workspaceRoot string, address netip.Addr) (previous netip.Addr, changed bool, err error) {
 	address = address.Unmap()
 	_, err = withDomainMigrationLock(workspaceRoot, func(tx *confinedfs.Transaction, view confinedfs.View) (bool, error) {
-		journal, loadErr := loadBasementLANRebind(workspaceRoot, tx)
-		if errors.Is(loadErr, os.ErrNotExist) {
-			var prepared bool
-			journal, previous, prepared, loadErr = prepareBasementLANRebind(workspaceRoot, tx, view, address)
-			if loadErr != nil {
-				return false, loadErr
+		// A rebind that was broken off is finished first. It may name another
+		// address than this one.
+		if BasementLANRebindOpen(workspaceRoot) {
+			changed = true
+			if err := finishOpenBasementLANRebind(workspaceRoot, tx, view); err != nil {
+				return false, err
 			}
-			if !prepared {
-				return false, nil
-			}
-			raw, marshalErr := json.Marshal(journal)
-			if marshalErr != nil {
-				return false, marshalErr
-			}
-			if _, writeErr := view.WriteAtomic0600(basementLANRebindJournalPath, raw); writeErr != nil {
-				return false, writeErr
-			}
-			if _, syncErr := tx.SyncDirectory(".stackkit/custody"); syncErr != nil {
-				return false, syncErr
-			}
-		} else if loadErr != nil {
-			return false, loadErr
+		}
+		journal, recorded, prepared, prepareErr := prepareBasementLANRebind(workspaceRoot, tx, view, address)
+		previous = recorded
+		if prepareErr != nil || !prepared {
+			return false, prepareErr
+		}
+		raw, marshalErr := json.Marshal(journal)
+		if marshalErr != nil {
+			return false, marshalErr
+		}
+		if _, writeErr := view.WriteAtomic0600(basementLANRebindJournalPath, raw); writeErr != nil {
+			return false, writeErr
+		}
+		if _, syncErr := tx.SyncDirectory(".stackkit/custody"); syncErr != nil {
+			return false, syncErr
 		}
 		changed = true
-		if applyErr := applyBasementLANRebind(workspaceRoot, tx, view, journal); applyErr != nil {
-			return false, applyErr
-		}
-		info, statErr := tx.Lstat(basementLANRebindJournalPath)
-		if statErr != nil {
-			return false, statErr
-		}
-		if removeErr := tx.RemoveRegularFile(basementLANRebindJournalPath, info); removeErr != nil {
-			return false, removeErr
-		}
-		_, syncErr := tx.SyncDirectory(".stackkit/custody")
-		return false, syncErr
+		return false, finishBasementLANRebind(workspaceRoot, tx, view, journal)
 	})
 	return previous, changed, err
+}
+
+// ErrBasementLANRebindOpen says that the signing of the name service's address
+// was broken off. Until it is finished its record is neither the old nor the new
+// one.
+var ErrBasementLANRebindOpen = errors.New("the signing of this server's address for the name service of this homelab was broken off and is not finished; finish it with: stackkit network rebind --yes")
+
+// errBasementRuntimeInputAbsent is a runtime custody that never had this input.
+var errBasementRuntimeInputAbsent = errors.New("localevidence: runtime input is absent from verified custody")
+
+// BasementLANRebindOpen reports a rebind that was broken off before its end, or
+// whose journal cannot be looked at.
+func BasementLANRebindOpen(workspaceRoot string) bool {
+	path, err := confinedCustodyPath(workspaceRoot, basementLANRebindJournalPath)
+	if err != nil {
+		return false
+	}
+	_, err = os.Lstat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// FinishBasementLANRebind finishes a rebind that was broken off, for the address
+// it was begun for. The caller holds the lifecycle mutation session.
+func FinishBasementLANRebind(workspaceRoot string) error {
+	if !BasementLANRebindOpen(workspaceRoot) {
+		return nil
+	}
+	_, err := withDomainMigrationLock(workspaceRoot, func(tx *confinedfs.Transaction, view confinedfs.View) (bool, error) {
+		return false, finishOpenBasementLANRebind(workspaceRoot, tx, view)
+	})
+	return err
+}
+
+// finishOpenBasementLANRebind finishes a broken-off signing from its journal. A
+// journal that is damaged, or whose files were signed again since, cannot do
+// that; then the signed files themselves decide.
+func finishOpenBasementLANRebind(root string, tx *confinedfs.Transaction, view confinedfs.View) error {
+	journal, err := loadBasementLANRebind(root, tx)
+	if err == nil {
+		err = finishBasementLANRebind(root, tx, view, journal)
+	}
+	if err == nil {
+		return nil
+	}
+	if settleErr := settleDamagedLANRebind(root, tx, view); settleErr != nil {
+		return errors.Join(err, settleErr)
+	}
+	return nil
+}
+
+// settleDamagedLANRebind leaves the record and the manifest signed and matching
+// each other without the journal, and keeps that journal beside the backups. Two
+// files that verify stand as they are. Otherwise the newest backup, which every
+// signing writes before its journal, takes their place if it verifies with all
+// other files. If neither does, both files and the journal stay. Which address
+// the record names then is for the caller to compare; nothing is assumed here.
+func settleDamagedLANRebind(root string, tx *confinedfs.Transaction, view confinedfs.View) error {
+	aside := basementLANRebindBackupDir + "/lan-rebind-damaged-" + strconv.FormatInt(time.Now().UTC().UnixNano(), 10)
+	if err := tx.MkdirAll(aside, 0o700); err != nil {
+		return err
+	}
+	if _, err := LoadBasementRuntimeCustody(root); err != nil {
+		if err := restoreLANRebindBackup(root, tx, view, aside); err != nil {
+			return fmt.Errorf("localevidence: the record of the name service and its manifest do not match, and the saved copies cannot replace them: %w", err)
+		}
+	}
+	moved, err := tx.RenameHeld(basementLANRebindJournalPath, aside+"/journal.json")
+	if err != nil {
+		return err
+	}
+	if !moved {
+		return errors.New("localevidence: the damaged journal of the LAN address rebind could not be set aside")
+	}
+	_, err = tx.SyncDirectory(".stackkit/custody")
+	return err
+}
+
+func restoreLANRebindBackup(root string, tx *confinedfs.Transaction, view confinedfs.View, aside string) error {
+	entries, err := tx.Walk(basementLANRebindBackupDir)
+	if err != nil {
+		return err
+	}
+	newest := ""
+	for _, entry := range entries {
+		// The names end in a nanosecond count of equal length.
+		stamp, ok := strings.CutPrefix(entry.Path, basementLANRebindBackupDir+"/lan-rebind-")
+		if ok && entry.Info.IsDir() && strings.Trim(stamp, "0123456789") == "" && entry.Path > newest {
+			newest = entry.Path
+		}
+	}
+	if newest == "" {
+		return errors.New("there is no saved copy")
+	}
+	files := []struct{ saved, path string }{
+		{"a-records.conf", basementRuntimeCustodyRelDir + "/" + lanDNSRecordsPath},
+		{"manifest.json", basementRuntimeCustodyRelDir + "/" + basementRuntimeManifestRelPath},
+	}
+	before, saved := make([][]byte, len(files)), make([][]byte, len(files))
+	for i, file := range files {
+		if saved[i], _, err = tx.ReadStableBounded(newest+"/"+file.saved, 1<<20); err != nil {
+			return err
+		}
+		if before[i], _, err = tx.ReadStableBounded(file.path, 1<<20); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if before[i] != nil {
+			if _, err := view.WriteAtomic0600(aside+"/"+file.saved, before[i]); err != nil {
+				return err
+			}
+		}
+	}
+	for i, file := range files {
+		if _, err := view.WriteAtomic0600(file.path, saved[i]); err != nil {
+			return err
+		}
+	}
+	if _, err := LoadBasementRuntimeCustody(root); err != nil {
+		for i, file := range files {
+			if before[i] != nil {
+				if _, writeErr := view.WriteAtomic0600(file.path, before[i]); writeErr != nil {
+					err = errors.Join(err, writeErr)
+				}
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+// BasementLANRecord returns the address the name service of this home is signed
+// for, or "" when the home has no such record. A broken-off signing and a record
+// that cannot be read are errors, never a missing record.
+func BasementLANRecord(workspaceRoot string) (string, error) {
+	if BasementLANRebindOpen(workspaceRoot) {
+		return "", ErrBasementLANRebindOpen
+	}
+	address, err := BasementLANDNSResolverAddress(workspaceRoot)
+	switch {
+	case errors.Is(err, errBasementRuntimeInputAbsent):
+		return "", nil
+	case errors.Is(err, ErrBasementRuntimeCustodyMissing):
+		path, pathErr := confinedCustodyPath(workspaceRoot, basementRuntimeCustodyRelDir+"/"+lanDNSRecordsPath)
+		if pathErr != nil {
+			return "", pathErr
+		}
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return "", nil
+		}
+	}
+	return address, err
+}
+
+func finishBasementLANRebind(root string, tx *confinedfs.Transaction, view confinedfs.View, journal lanRebindJournal) error {
+	if err := applyBasementLANRebind(root, tx, view, journal); err != nil {
+		return err
+	}
+	info, err := tx.Lstat(basementLANRebindJournalPath)
+	if err != nil {
+		return err
+	}
+	if err := tx.RemoveRegularFile(basementLANRebindJournalPath, info); err != nil {
+		return err
+	}
+	_, err = tx.SyncDirectory(".stackkit/custody")
+	return err
 }
 
 func prepareBasementLANRebind(root string, tx *confinedfs.Transaction, view confinedfs.View, address netip.Addr) (lanRebindJournal, netip.Addr, bool, error) {

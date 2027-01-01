@@ -16265,7 +16265,7 @@
         {
           "name": "app",
           "type": "stringArray",
-          "description": "Node app this member may sign into (repeatable); without it the member can use every app",
+          "description": "Node app this member may sign into (repeatable); without it the member can use every app; APP.at-home opens on a device once it was connected at home",
           "required": false
         },
         {
@@ -16332,7 +16332,7 @@
         {
           "name": "app",
           "type": "stringArray",
-          "description": "App the member may sign into (repeatable)",
+          "description": "App the member may sign into (repeatable); APP.at-home opens on a device once it was connected at home",
           "required": false
         },
         {
@@ -16678,7 +16678,7 @@
         {
           "name": "app",
           "type": "stringArray",
-          "description": "App this member may sign into (repeatable)",
+          "description": "App this member may sign into (repeatable); APP.at-home opens on a device once it was connected at home",
           "required": false
         },
         {

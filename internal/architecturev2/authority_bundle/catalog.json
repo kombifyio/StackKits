@@ -55452,7 +55452,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:92bcb7d885a3b38cc0f7e23d7246ecb69c95e63d3dd4becc11ef89d9717c9939",
+          "contractHash": "sha256:9b801b0ca143d8b6cd2d15d11785127381aeccfe05b277df9a049c17343ef6d4",
           "id": "wiki",
           "inputBindings": [
             {
@@ -55639,8 +55639,8 @@
             },
             "id": "wiki",
             "image": {
-              "digest": "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795",
-              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b"
+              "digest": "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c",
+              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -55679,8 +55679,8 @@
         "entryComponentRef": "wiki",
         "execution": "executable",
         "image": {
-          "digest": "sha256:f375d91debfb243a68faa037c63090ea83c08e2f95b57b04beb2a3dd8950d795",
-          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-fff5075ab104cf293788360b0c1647ad1e78da0b"
+          "digest": "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c",
+          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059"
         },
         "kind": "container"
       },
