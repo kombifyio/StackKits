@@ -140,10 +140,11 @@ Home verification reads `/ping` and the exact MCP router through that same node/
 entrypoint. Public-certificate fallback reads use the same fixed node-exec path;
 the node API and local MCP consume that service rather than connecting to a
 router diagnostics port. Homelab's monitoring uses node operations and has no
-Home router API network dependency. Cloud Kit's separate public-TLS observer is
-outside this Home change and keeps its existing node-loopback path.
+Home router API network dependency. The router of a Cloud Kit server works the
+same way: select it with the Compose project `stackkit-cloud-core-standalone`.
+The joined Cloud server of a Modern Homelab keeps its node-loopback path.
 
-An existing Home installation recreates its core composition on the next normal
+An existing Home or Cloud Kit installation recreates its core composition on the next normal
 upgrade/apply because the artifact revisions change. Web ports 80/443 and
 published application routes keep their existing policy. The old host-loopback
 8080 publication disappears; scripts that read it must use the node command

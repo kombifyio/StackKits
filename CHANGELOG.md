@@ -903,6 +903,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.85 (2027-01-01)
+
+### Added
+
+* **apps:** run own applications on a Cloud Kit server
+
+### Fixed
+
+* **photos:** the home itself removes a photo import key that appears late
+* **connector:** it is back one second after an update of its program
+
 ## 0.72.84 (2026-12-31)
 
 ### Added

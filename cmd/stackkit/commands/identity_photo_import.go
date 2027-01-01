@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -459,8 +461,8 @@ func removeOpenPhotoImportKeys(ctx context.Context, root string, note *identity.
 }
 
 // settlePhotoImport removes the key an ended or paused import left behind: after
-// an Apply, also one that installs Photos again over kept data, when the link is
-// removed and, with force, before Photos itself goes. It never
+// an Apply, also one that installs Photos again over kept data, on the home's
+// regular look, when the link is removed and, with force, before Photos itself goes. It never
 // fails its caller and never takes much longer than limit: what it cannot
 // finish stays noted.
 func settlePhotoImport(ctx context.Context, root string, force bool, limit time.Duration) {
@@ -468,8 +470,7 @@ func settlePhotoImport(ctx context.Context, root string, force bool, limit time.
 }
 
 func settlePhotoImportWith(ctx context.Context, root string, force bool, limit time.Duration, reach reachPhotos) {
-	if note, noted, err := identity.LoadPhotoImport(root); err == nil && (!noted || !force && note.Current(root, time.Now()) &&
-		len(note.Keys.Open) == 0 && !note.Keys.Unanswered() && (!note.Paused || note.Keys.Current.Mark == "")) {
+	if _, noted, err := identity.LoadPhotoImport(root); err == nil && !noted || !force && !photoImportDue(root, time.Now()) {
 		return
 	}
 	ending := photoImportSettle
@@ -484,6 +485,50 @@ func settlePhotoImportWith(ctx context.Context, root string, force bool, limit t
 	if endPhotoImport(ctx, root, "", ending, reach) != nil {
 		printWarning("The key of an ended photo import could not be removed from Photos yet. It is tried again.")
 	}
+}
+
+const (
+	photoImportLookedFile = "photo-import-looked"
+	photoImportLookAgain  = 10 * time.Minute
+)
+
+// settlePhotoImportRegularly is the home's own regular look, from the timer that
+// also watches the network: it needs neither the paired host nor a pairing. A key
+// Immich lists only later, or could not delete while it was off, is found here.
+// It does nothing while no clean-up is due, and otherwise asks Photos every ten
+// minutes, because each look signs the owner in once.
+func settlePhotoImportRegularly(ctx context.Context, root string, now time.Time) {
+	settlePhotoImportRegularlyWith(ctx, root, now, reachAppliedPhotos(root))
+}
+
+func settlePhotoImportRegularlyWith(ctx context.Context, root string, now time.Time, reach reachPhotos) {
+	if !photoImportDue(root, now) {
+		return
+	}
+	looked := filepath.Join(root, ".stackkit", photoImportLookedFile)
+	if info, err := os.Stat(looked); err == nil {
+		// A time in the future comes from a wrong clock and holds nothing up.
+		if since := now.Sub(info.ModTime()); since >= 0 && since < photoImportLookAgain {
+			return
+		}
+	}
+	if os.WriteFile(looked, nil, 0o600) != nil || os.Chtimes(looked, now, now) != nil {
+		return
+	}
+	settlePhotoImportWith(ctx, root, false, 20*time.Second, reach)
+}
+
+// photoImportDue reports whether an ended, paused or running import has a key or
+// a making left to clean up. A note that cannot be read counts as due.
+func photoImportDue(root string, now time.Time) bool {
+	note, noted, err := identity.LoadPhotoImport(root)
+	switch {
+	case err != nil:
+		return true
+	case !noted:
+		return false
+	}
+	return !note.Current(root, now) || len(note.Keys.Open) != 0 || note.Keys.Unanswered() || note.Paused && note.Keys.Current.Mark != ""
 }
 
 // endPhotoImportsBeforeRemoval notes, before Photos stops, that the import is

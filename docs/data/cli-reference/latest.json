@@ -1120,7 +1120,7 @@
       "group": "reference",
       "usage": "stackkit app [flags]",
       "short": "Inspect application delivery and run a Homelab own application",
-      "description": "Inspect the governed Architecture v2 application-delivery matrix for\nCoolify and standalone Compose.\n\nStackKit-owned applications come from the CUE catalog. Customer-workload desired state belongs to Homelab: app own consumes\nits versioned one-container document on an installed Direct Compose Home node.",
+      "description": "Inspect the governed Architecture v2 application-delivery matrix for\nCoolify and standalone Compose.\n\nStackKit-owned applications come from the CUE catalog. Customer-workload desired state belongs to Homelab: app own consumes\nits versioned document on an installed Direct Compose Home node or Cloud Kit server.",
       "runnable": false,
       "examples": [],
       "flags": [],

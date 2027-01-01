@@ -22,6 +22,7 @@ func newNetworkWatchCommand() *cobra.Command {
 		Long: `Install a systemd timer that runs "stackkit network rebind --yes --auto" every
 minute and shortly after boot. It is silent while the network is unchanged,
 runs one rebind at a time and waits five minutes after a failed attempt.
+The same run finishes the clean-up of an ended photo import's key.
 stackkit apply enables it on systemd hosts; set STACKKIT_NETWORK_WATCH=off or
 run "stackkit network watch disable" to opt out.`,
 	}

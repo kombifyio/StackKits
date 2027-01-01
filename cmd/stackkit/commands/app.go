@@ -19,7 +19,7 @@ var appCmd = &cobra.Command{
 Coolify and standalone Compose.
 
 StackKit-owned applications come from the CUE catalog. Customer-workload desired state belongs to Homelab: app own consumes
-its versioned one-container document on an installed Direct Compose Home node.`,
+its versioned document on an installed Direct Compose Home node or Cloud Kit server.`,
 }
 
 var appCompatibilityCmd = &cobra.Command{

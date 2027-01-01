@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,15 +22,15 @@ import (
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
+	"github.com/kombifyio/stackkits/internal/routerdiagnostics"
 )
 
 const (
-	publicTLSTraefikAPIBase = "http://127.0.0.1:8080"
-	publicTLSCustodyRoot    = "public-tls"
-	publicTLSStateScope     = "state"
-	publicTLSEvidenceScope  = "evidence"
-	publicTLSMaxStateBytes  = 512 << 10
-	publicTLSProbeTimeout   = 30 * time.Second
+	publicTLSCustodyRoot   = "public-tls"
+	publicTLSStateScope    = "state"
+	publicTLSEvidenceScope = "evidence"
+	publicTLSMaxStateBytes = 512 << 10
+	publicTLSProbeTimeout  = 30 * time.Second
 )
 
 type publicTLSRouteObservation struct {
@@ -67,22 +66,21 @@ func NewOSPublicTLSOperations(workspaceRoot string) (*osPublicTLSOperations, err
 			return http.ErrUseLastResponse
 		},
 	}
-	var declared func(context.Context) ([]traefikHTTPRouter, error)
+	routers := cloudCoreRouters
 	if _, err := fleetmember.LoadCustody(root); err == nil {
-		declared = joinedCoreRouters
+		routers = joinedCoreRouters
 	} else if !fleetmember.IsNotMember(err) {
 		return nil, fmt.Errorf("local Cloud public TLS: %w", err)
 	}
 	return &osPublicTLSOperations{
 		workspaceRoot: root,
 		probe: &traefikPublicTLSProbe{
-			apiBaseURL:    publicTLSTraefikAPIBase,
 			client:        client,
 			issuanceWait:  certificateIssuanceWait,
 			retryInterval: certificateIssuanceInterval,
 			issuance:      dockerTraefikIssuanceEvidence{},
 			now:           func() time.Time { return time.Now().UTC() },
-			declared:      declared,
+			routers:       routers,
 			originCertificateMissing: func(host string) bool {
 				return originCertificateMissing(root, host)
 			},
@@ -417,7 +415,6 @@ func validPublicTLSHost(host string) bool {
 }
 
 type traefikPublicTLSProbe struct {
-	apiBaseURL    string
 	client        *http.Client
 	now           func() time.Time
 	issuanceWait  time.Duration
@@ -429,9 +426,10 @@ type traefikPublicTLSProbe struct {
 	// certificate covers. It is optional: without it a router without an ACME
 	// resolver stays the generic issuance failure.
 	originCertificateMissing func(host string) bool
-	// declared replaces the router API on a node whose router serves none,
-	// the joined Cloud core.
-	declared func(ctx context.Context) ([]traefikHTTPRouter, error)
+	// routers reads the declared routers of this node: from the router API of
+	// the Cloud Kit core, or from the container labels on the joined Cloud
+	// core, whose router serves no API.
+	routers func(ctx context.Context) ([]traefikHTTPRouter, error)
 }
 
 type traefikHTTPRouter struct {
@@ -443,7 +441,7 @@ type traefikHTTPRouter struct {
 }
 
 func (p *traefikPublicTLSProbe) Probe(ctx context.Context, route architecturev2renderer.PublicTLSRuntimeRoute) (publicTLSRouteObservation, error) {
-	if p == nil || p.client == nil || p.now == nil || strings.TrimSpace(p.apiBaseURL) == "" {
+	if p == nil || p.client == nil || p.now == nil || p.routers == nil {
 		return publicTLSRouteObservation{}, errors.New("Traefik public TLS probe is not initialized")
 	}
 	if err := validatePublicTLSRoute(route); err != nil {
@@ -517,30 +515,12 @@ func (p *traefikPublicTLSProbe) issuanceRefusal(ctx context.Context, route archi
 	}
 }
 
-func (p *traefikPublicTLSProbe) routers(ctx context.Context) ([]traefikHTTPRouter, error) {
-	if p.declared != nil {
-		return p.declared(ctx)
-	}
-	base, err := url.Parse(strings.TrimRight(p.apiBaseURL, "/"))
-	if err != nil || base.Scheme != "http" || base.Host != "127.0.0.1:8080" {
-		return nil, errors.New("Traefik public TLS API endpoint is not the fixed local endpoint")
-	}
-	base.Path = "/api/http/routers"
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	response, err := p.client.Do(request)
+// cloudCoreRouters reads the router API of the Cloud Kit core through the
+// loopback of its container.
+func cloudCoreRouters(ctx context.Context) ([]traefikHTTPRouter, error) {
+	raw, err := routerdiagnostics.ReadCloud(ctx, routerdiagnostics.HomeRouters)
 	if err != nil {
 		return nil, fmt.Errorf("read Traefik HTTP routers: %w", err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Traefik HTTP router API returned status %d", response.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, publicTLSMaxStateBytes+1))
-	if err != nil || len(raw) == 0 || len(raw) > publicTLSMaxStateBytes {
-		return nil, errors.New("Traefik HTTP router API returned an invalid bounded response")
 	}
 	var routers []traefikHTTPRouter
 	if err := json.Unmarshal(raw, &routers); err != nil {

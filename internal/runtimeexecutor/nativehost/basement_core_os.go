@@ -831,7 +831,7 @@ func boundedBasementCoreProcessDiagnostic(output []byte) string {
 
 func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, directory string, environment []string) ([]byte, error) {
 	operation := 5
-	if validOwnApplicationBackupArgs(args, directory) {
+	if validOwnApplicationBackupArgs(ownApplicationHomeCore, args, directory) {
 		operation = 7
 	} else if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" ||
 		args[2] != "stackkit-basement-core" || args[3] != "-f" ||
@@ -1020,13 +1020,19 @@ type osBasementCoreProber struct{}
 
 func (osBasementCoreProber) Probe(ctx context.Context, expectation BasementCoreHealthExpectation) error {
 	if expectation.Kind == "http" && expectation.Port == 8080 {
-		if len(expectation.ExpectedStatuses) != 1 || expectation.ExpectedStatuses[0] != 200 || (expectation.Path != routerdiagnostics.HomePing && expectation.Path != routerdiagnostics.HomeMCPRoute) {
-			return errors.New("unadmitted Home router health probe")
-		}
-		_, err := routerdiagnostics.ReadHome(ctx, expectation.Path)
-		return err
+		return probeCoreRouter(ctx, expectation, routerdiagnostics.ReadHome)
 	}
 	return probeLocalCoreEndpoint(ctx, expectation)
+}
+
+// probeCoreRouter reads the two health resources of a core router whose API
+// listens on container loopback.
+func probeCoreRouter(ctx context.Context, expectation BasementCoreHealthExpectation, read func(context.Context, string) ([]byte, error)) error {
+	if len(expectation.ExpectedStatuses) != 1 || expectation.ExpectedStatuses[0] != 200 || (expectation.Path != routerdiagnostics.HomePing && expectation.Path != routerdiagnostics.HomeMCPRoute) {
+		return errors.New("unadmitted core router health probe")
+	}
+	_, err := read(ctx, expectation.Path)
+	return err
 }
 
 func probeLocalCoreEndpoint(ctx context.Context, expectation BasementCoreHealthExpectation) error {

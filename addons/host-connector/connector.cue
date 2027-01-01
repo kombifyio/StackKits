@@ -114,7 +114,9 @@ Contract: #Contract & {
 		// the applied home, whose StackKits it asks for the owner's photo
 		// albums. KOMBIFY_CONNECT_SERVICE says that a service runs it, so it
 		// writes no unit of its own; it ends within a minute after an update
-		// replaced its program, and Restart starts the new one.
+		// replaced its program, and Restart starts the new one a second later. A
+		// connector that keeps failing waits longer each time, up to five minutes,
+		// and is never given up.
 		unit: """
 			# Written by StackKits (addons/host-connector). It holds no credential.
 			[Unit]
@@ -131,8 +133,8 @@ Contract: #Contract & {
 			Environment=KOMBIFY_CONNECT_SERVICE=1
 			Environment=KOMBIFY_CONNECT_STATE_DIR=\(state.connector)
 			Restart=always
-			RestartSec=5
-			RestartSteps=6
+			RestartSec=1
+			RestartSteps=5
 			RestartMaxDelaySec=300
 			RestartPreventExitStatus=\(unpairedStatus)
 			UMask=0077

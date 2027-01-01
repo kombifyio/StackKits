@@ -1,7 +1,7 @@
 # Run your own container
 
 An own application is one HTTP container on an existing Direct Compose Home
-installation. It uses that installation's router, TLS, Homelab sign-in, encrypted
+installation or on a Cloud Kit server. It uses that installation's router, TLS, Homelab sign-in, encrypted
 secret custody and backup. **V1 has no outbound Internet access: this application cannot make outbound connections.** Many images require outbound APIs and will not work in this version. It does not provision a server or install a platform.
 
 New documents use `homelab.own-application/v5`. It covers everything v1, v2 and
@@ -25,6 +25,37 @@ it runs, stays compatible with a later version or is free of defects. Help comes
 from the project that makes it. Applications from the use case catalog are not
 affected. Homelab says so before the creation, before Stack it and on the page
 of the application.
+
+## On a Cloud Kit server
+
+A Cloud Kit server runs own applications with the same documents, limits and
+backup as a home. It has a public address and no home network around it, so
+three things a document may ask for at home are refused there, each with its
+reason:
+
+- `signIn: false`. Every web address stays behind the Homelab sign-in, because
+  otherwise everybody on the Internet could open it. The path exceptions of v5
+  (`signInExceptions`) open nothing there either; they answer on a home network
+  only.
+- `publishedPorts`. The application is reached at its web address only.
+- `outboundInternet: true` and `egressAllowlist`. The reviewed way out needs the
+  connection of a home to kombify, which a Cloud Kit server does not have.
+
+Stack it follows the same rules. It keeps the published host ports of a
+container, so a container with one is refused on a Cloud Kit server (ports 80
+and 443 and random ports are never kept). A container without one is taken over
+with `--no-outbound`.
+
+A Cloud Kit server installed by an earlier release needs one normal Apply first:
+it moves the diagnostics port of the router out of the reach of other
+containers. Until then a creation is refused.
+
+Two installations run no own applications: the joined Cloud server of a Modern
+Homelab, and one whose addresses are single names below a shared domain
+(`network.domain.subdomainPrefix`), because `own-<name>` would be a name of that
+shared domain.
+
+## The document
 
 The desired document belongs to Homelab. The versioned contract is
 [`homelab.own-application/v1`](../schemas/homelab-own-application-v1.schema.json).
@@ -1339,8 +1370,8 @@ as `user-content`. Volume creation requires that class in the installation's
 existing backup coverage; it never widens a coverage grant automatically.
 After each change of an own application the backup component of the core is
 recreated with read-only access to exactly the volumes this source names
-(`.stackkit/runtime/basement-core/own-application-backup.yaml`, beside the
-rendered core definition). An Apply starts the component from the core
+(`own-application-backup.yaml` beside the rendered core definition, in
+`.stackkit/runtime/basement-core` or `.stackkit/runtime/cloud-core-standalone`). An Apply starts the component from the core
 definition alone; the backup baseline that ends it, and every backup run, add
 the volumes again. A named volume that is missing stops the backup with its
 name instead of being saved as an empty directory.

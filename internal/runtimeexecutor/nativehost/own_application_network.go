@@ -50,8 +50,12 @@ func validOwnNetworkQuery(a []string) bool {
 		return true
 	}
 
-	if len(a) == 9 && a[0] == "ps" && a[1] == "--all" && a[2] == "--filter" && a[3] == "label=com.docker.compose.project=stackkit-basement-core" && a[4] == "--filter" && (a[5] == "label=com.docker.compose.service=router" || a[5] == "label=com.docker.compose.service=router-remote") && a[6] == "--format" && a[7] == "{{.ID}}" && a[8] == "--no-trunc" {
-		return true
+	for _, core := range ownApplicationCores {
+		for _, service := range core.routers {
+			if slices.Equal(a, core.routerQuery(service)) {
+				return true
+			}
+		}
 	}
 	if len(a) == 7 && a[0] == "ps" && a[1] == "--all" && a[2] == "--filter" {
 		return validOwnNetworkQuery(slices.Delete(slices.Clone(a), 1, 2))
@@ -102,8 +106,8 @@ func AdmitHostProtection(ctx context.Context, a ownapplication.Application) erro
 	return ownappfirewall.AdmitInternal(ctx)
 }
 
-func (o *osStandaloneComposeWorkloadOperations) ownRouter(ctx context.Context, service string) (string, error) {
-	raw, e := o.runner.Run(ctx, []string{"ps", "--all", "--filter", "label=com.docker.compose.project=stackkit-basement-core", "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.ID}}", "--no-trunc"}, o.workspaceRoot)
+func (o *osStandaloneComposeWorkloadOperations) ownRouter(ctx context.Context, core ownApplicationCore, service string) (string, error) {
+	raw, e := o.runner.Run(ctx, core.routerQuery(service), o.workspaceRoot)
 	if e != nil {
 		return "", errors.New("core router observation unavailable")
 	}
@@ -117,12 +121,16 @@ func (o *osStandaloneComposeWorkloadOperations) ownRouter(ctx context.Context, s
 	return id, nil
 }
 func (o *osStandaloneComposeWorkloadOperations) connectOwnRouter(ctx context.Context, name string) error {
+	core, e := installedOwnApplicationCore(o.workspaceRoot)
+	if e != nil {
+		return e
+	}
 	n, e := o.inspectOwnNetwork(ctx, name)
 	if e != nil {
 		return e
 	}
-	for _, service := range []string{"router", "router-remote"} {
-		id, e := o.ownRouter(ctx, service)
+	for _, service := range core.routers {
+		id, e := o.ownRouter(ctx, core, service)
 		if e != nil {
 			return e
 		}
@@ -305,13 +313,15 @@ func (r osStandaloneComposeProcessRunner) admitOwnRouterNetworkMutation(ctx cont
 	if !ownRouterNetworkMutation(a) {
 		return errors.New("invalid own router network mutation")
 	}
-	for _, service := range []string{"router", "router-remote"} {
-		raw, e := r.Run(ctx, []string{"ps", "--all", "--filter", "label=com.docker.compose.project=stackkit-basement-core", "--filter", "label=com.docker.compose.service=" + service, "--format", "{{.ID}}", "--no-trunc"}, directory)
-		if e != nil {
-			return e
-		}
-		if id := strings.TrimSpace(string(raw)); ownContainerID.MatchString(id) && id == a[3] {
-			return nil
+	for _, core := range ownApplicationCores {
+		for _, service := range core.routers {
+			raw, e := r.Run(ctx, core.routerQuery(service), directory)
+			if e != nil {
+				return e
+			}
+			if id := strings.TrimSpace(string(raw)); ownContainerID.MatchString(id) && id == a[3] {
+				return nil
+			}
 		}
 	}
 	return errors.New("network connect/disconnect permits only exact core router containers")
@@ -331,12 +341,16 @@ func (o *osStandaloneComposeWorkloadOperations) detachOwnRouters(ctx context.Con
 	if !found {
 		return nil
 	}
+	core, e := installedOwnApplicationCore(o.workspaceRoot)
+	if e != nil {
+		return e
+	}
 	n, e := o.inspectOwnNetwork(ctx, name)
 	if e != nil {
 		return e
 	}
-	for _, service := range []string{"router", "router-remote"} {
-		id, e := o.ownRouter(ctx, service)
+	for _, service := range core.routers {
+		id, e := o.ownRouter(ctx, core, service)
 		if e != nil {
 			return e
 		}
@@ -351,8 +365,8 @@ func (o *osStandaloneComposeWorkloadOperations) detachOwnRouters(ctx context.Con
 	if e != nil {
 		return e
 	}
-	for _, service := range []string{"router", "router-remote"} {
-		id, e := o.ownRouter(ctx, service)
+	for _, service := range core.routers {
+		id, e := o.ownRouter(ctx, core, service)
 		if e != nil {
 			return e
 		}

@@ -22,7 +22,7 @@ const (
 	cloudStandaloneCoreComposeTemplate  = "builtin://cloud/core-standalone/compose/v1.yaml"
 	cloudStandaloneCoreComposeOutputRef = "platform/cloud-core-standalone/compose.yaml"
 	cloudStandaloneCoreVersion          = "1.0.0"
-	cloudStandaloneCoreComposeSchema    = `stackkit.cloud-core-standalone-compose/v1|artifact-revision:16|resolved-network-domain:required|resolved-subdomain-prefix:optional|session-routes:canonical-pair,immutable-pocketid|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,pocketid,tinyauth,hub,stackkit-server,kopia-agent|networks:cloud-core-host-reachable,cloud-control-internal,cloud-backup-outbound-no-peer,issuer-router-alias|kopia:owner-local-source-policy|public-routes:declared-default-closed|credentials:service-scoped-owner-signed-cloud-runtime-custody|external-backup:required-before-apply|public-tls:separate-owner-traefik-acme-http-01,tls-alpn-bypass-websecure|ingress:forward-auth-bound|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped|identity-authority:verification-custody-only,host-side-signer,hub-8084-remote-gate,gate-launch-routers-per-host|passkey-guard:forward-auth-every-pocketid-request,proof-routes-through-gate,welcome-page`
+	cloudStandaloneCoreComposeSchema    = `stackkit.cloud-core-standalone-compose/v1|artifact-revision:17|resolved-network-domain:required|resolved-subdomain-prefix:optional|session-routes:canonical-pair,immutable-pocketid|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,pocketid,tinyauth,hub,stackkit-server,kopia-agent|networks:cloud-core-host-reachable,cloud-control-internal,cloud-backup-outbound-no-peer,issuer-router-alias|kopia:owner-local-source-policy|public-routes:declared-default-closed|credentials:service-scoped-owner-signed-cloud-runtime-custody|external-backup:required-before-apply|public-tls:separate-owner-traefik-acme-http-01,tls-alpn-bypass-websecure|ingress:forward-auth-bound|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped|identity-authority:verification-custody-only,host-side-signer,hub-8084-remote-gate,gate-launch-routers-per-host|passkey-guard:forward-auth-every-pocketid-request,proof-routes-through-gate,welcome-page|router-diagnostics:container-loopback-node-exec`
 )
 
 type cloudCoreEndpointProfile struct {
@@ -370,6 +370,19 @@ func filterCloudCoreComponentsJSON(source string, removed map[string]struct{}) s
 func buildCloudStandaloneCoreCompose() string {
 	compose := strings.ReplaceAll(cloudCoreCompose, "name: stackkit-cloud-core", "name: stackkit-cloud-core-standalone")
 	compose = strings.ReplaceAll(compose, "name: stackkit-cloud-control", "name: stackkit-cloud-control-standalone")
+	// The router API lists every route and backend. It listens inside the router
+	// container only, so neither an application on one of the router's networks
+	// nor the node's own loopback serves it; the executor reads it through the
+	// container (internal/routerdiagnostics).
+	for _, replacement := range []struct{ old, new string }{
+		{"      - --api.insecure=true\n", "      - --api.insecure=true\n      - --entrypoints.traefik.address=127.0.0.1:8080\n"},
+		{`"0.0.0.0:443:443", "127.0.0.1:8080:8080"]`, `"0.0.0.0:443:443"]`},
+	} {
+		if strings.Count(compose, replacement.old) != 1 {
+			panic("architecturev2renderer: the standalone Cloud core cannot be derived from the Cloud core template: " + strings.TrimSpace(replacement.old))
+		}
+		compose = strings.Replace(compose, replacement.old, replacement.new, 1)
+	}
 	return withCloudKopiaCompose(compose)
 }
 

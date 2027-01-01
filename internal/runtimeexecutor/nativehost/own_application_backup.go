@@ -26,8 +26,6 @@ import (
 // again.
 const ownApplicationBackupOverlay = "own-application-backup.yaml"
 
-const ownApplicationBackupProject = "stackkit-basement-core"
-
 // ownApplicationBackupUpArgs recreates the backup component and no other
 // service, from the image the core already runs.
 var ownApplicationBackupUpArgs = []string{"up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", "--no-build", "--pull", "never", localbackuppolicy.ServiceRef}
@@ -41,22 +39,29 @@ type ownApplicationBackupDocker interface {
 
 type ownApplicationBackupRuntime struct {
 	workspaceRoot string
+	core          ownApplicationCore
 	docker        ownApplicationBackupDocker
-	runner        interface {
-		Run(ctx context.Context, args []string, directory string, environment []string) ([]byte, error)
-	}
-	environment func(string) ([]string, error)
+	runner        basementCoreProcessRunner
+	environment   func(string) ([]string, error)
 }
 
-// ReconcileOwnApplicationBackupMounts gives the backup component of the Home
-// core read-only access to exactly these volumes of own applications, beside
+// ReconcileOwnApplicationBackupMounts gives the backup component of the
+// installed core read-only access to exactly these volumes of own applications, beside
 // the sources of the core itself. It leaves a component that already has them
 // alone. No volume at all returns the component to its rendered definition.
 func ReconcileOwnApplicationBackupMounts(ctx context.Context, workspaceRoot string, volumes []string) error {
-	return ownApplicationBackupRuntime{
-		workspaceRoot: workspaceRoot, docker: docker.NewLocalClient(), runner: osBasementCoreProcessRunner{},
+	core, err := installedOwnApplicationCore(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	runtime := ownApplicationBackupRuntime{
+		workspaceRoot: workspaceRoot, core: core, docker: docker.NewLocalClient(), runner: osBasementCoreProcessRunner{},
 		environment: localevidence.ComposeInterpolationEnvironment,
-	}.reconcile(ctx, volumes)
+	}
+	if core.project == ownApplicationCloudCore.project {
+		runtime.runner = osCloudCoreProcessRunner{}
+	}
+	return runtime.reconcile(ctx, volumes)
 }
 
 func (r ownApplicationBackupRuntime) reconcile(ctx context.Context, volumes []string) error {
@@ -70,7 +75,7 @@ func (r ownApplicationBackupRuntime) reconcile(ctx context.Context, volumes []st
 			return fmt.Errorf("%q is no volume of an own application", name)
 		}
 	}
-	relative := ".stackkit/runtime/basement-core"
+	relative := ".stackkit/runtime/" + r.core.runtime
 	directory := filepath.Join(r.workspaceRoot, filepath.FromSlash(relative))
 	overlay := filepath.Join(directory, ownApplicationBackupOverlay)
 	_, err := os.Lstat(overlay)
@@ -80,7 +85,7 @@ func (r ownApplicationBackupRuntime) reconcile(ctx context.Context, volumes []st
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("the backup sources of own applications are unavailable")
 	}
-	container, err := r.docker.ResolveComposeServiceContainer(ctx, ownApplicationBackupProject, localbackuppolicy.ServiceRef)
+	container, err := r.docker.ResolveComposeServiceContainer(ctx, r.core.project, localbackuppolicy.ServiceRef)
 	if err != nil {
 		return fmt.Errorf("observe the backup component: %w", err)
 	}
@@ -89,7 +94,7 @@ func (r ownApplicationBackupRuntime) reconcile(ctx context.Context, volumes []st
 		return nil
 	}
 	compose := filepath.Join(directory, "compose.yaml")
-	args := []string{"compose", "--project-name", ownApplicationBackupProject, "-f", compose}
+	args := []string{"compose", "--project-name", r.core.project, "-f", compose}
 	if len(want) != 0 {
 		// Docker creates the missing source of a bind mount as an empty
 		// directory, and the backup would then hold nothing without a word.
@@ -112,7 +117,7 @@ func (r ownApplicationBackupRuntime) reconcile(ctx context.Context, volumes []st
 		if _, err := r.runner.Run(ctx, append(args, ownApplicationBackupUpArgs...), directory, environment); err != nil {
 			return fmt.Errorf("recreate the backup component with the volumes of own applications: %w", err)
 		}
-		container, err = r.docker.ResolveComposeServiceContainer(ctx, ownApplicationBackupProject, localbackuppolicy.ServiceRef)
+		container, err = r.docker.ResolveComposeServiceContainer(ctx, r.core.project, localbackuppolicy.ServiceRef)
 		if err != nil {
 			return fmt.Errorf("observe the backup component: %w", err)
 		}
@@ -154,7 +159,11 @@ func (r ownApplicationBackupRuntime) write(relative string, volumes []string) er
 // adds to the backup component. A home whose own applications keep no data has
 // none.
 func OwnApplicationBackupBinds(workspaceRoot string) ([]string, error) {
-	path := filepath.Join(workspaceRoot, ".stackkit", "runtime", "basement-core", ownApplicationBackupOverlay)
+	core, err := installedOwnApplicationCore(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(workspaceRoot, ".stackkit", "runtime", core.runtime, ownApplicationBackupOverlay)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -208,8 +217,8 @@ func ownApplicationBackupMounts(container *docker.ContainerInfo) []string {
 
 // validOwnApplicationBackupArgs admits the recreation of the backup component
 // from the core definition and this file.
-func validOwnApplicationBackupArgs(args []string, directory string) bool {
-	return len(args) > 7 && slices.Equal(args[:4], []string{"compose", "--project-name", ownApplicationBackupProject, "-f"}) &&
+func validOwnApplicationBackupArgs(core ownApplicationCore, args []string, directory string) bool {
+	return len(args) > 7 && slices.Equal(args[:4], []string{"compose", "--project-name", core.project, "-f"}) &&
 		args[4] == filepath.Join(directory, "compose.yaml") && args[5] == "-f" && args[6] == filepath.Join(directory, ownApplicationBackupOverlay) &&
 		slices.Equal(args[7:], ownApplicationBackupUpArgs)
 }
@@ -217,6 +226,7 @@ func validOwnApplicationBackupArgs(args []string, directory string) bool {
 // ownApplicationBackupConfigFilesExact admits the backup component that was
 // started with the volumes of own applications.
 func ownApplicationBackupConfigFilesExact(project, service, raw, composePath string) bool {
-	return project == ownApplicationBackupProject && service == localbackuppolicy.ServiceRef &&
+	return slices.ContainsFunc(ownApplicationCores, func(core ownApplicationCore) bool { return core.project == project }) &&
+		service == localbackuppolicy.ServiceRef &&
 		raw == composePath+","+filepath.Join(filepath.Dir(composePath), ownApplicationBackupOverlay)
 }

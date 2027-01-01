@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
+	"github.com/kombifyio/stackkits/internal/routerdiagnostics"
 )
 
 type osCloudCoreOperations struct {
@@ -60,7 +61,7 @@ func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOpera
 	}
 	operations := &osCloudCoreOperations{
 		workspaceRoot: filepath.Clean(absolute), runtimeName: runtimeName,
-		runner: osCloudCoreProcessRunner{}, prober: osCloudCoreProber{},
+		runner: osCloudCoreProcessRunner{}, prober: osCloudCoreProber{joined: runtimeName == cloudJoinedCoreRuntimeName},
 		serverBinary: releaseStackKitServerBinary,
 	}
 	if runtimeName != cloudJoinedCoreRuntimeName {
@@ -196,6 +197,9 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("Cloud TinyAuth PocketID binding did not complete: %w", err)
 	}
 	if err := o.waitUntilReady(ctx, composePath, project); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
+	}
+	if err := reconnectOwnApplicationNetworks(ctx, o.workspaceRoot); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	if err := identity.RecordCloudHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
@@ -506,7 +510,7 @@ func (osCloudCoreProcessRunner) Run(ctx context.Context, args []string, director
 		}
 		return output, nil
 	}
-	if !validCloudCoreComposeArgs(args, directory) {
+	if !validCloudCoreComposeArgs(args, directory) && !validOwnApplicationBackupArgs(ownApplicationCloudCore, args, directory) {
 		return nil, errors.New("Cloud core process runner rejected an unbounded command")
 	}
 	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // exact finite arguments validated above
@@ -520,8 +524,9 @@ func (osCloudCoreProcessRunner) Run(ctx context.Context, args []string, director
 }
 
 // validCloudCoreComposeArgs admits the finite Compose operations of the
-// closed Cloud core projects. The session restore operations belong to the
-// Cloud Kit cores only; the joined core has no TinyAuth or session state.
+// closed Cloud core projects. The session restore operations and the backup of
+// own applications belong to the Cloud Kit cores only; the joined core has no
+// TinyAuth, no session state and no own application.
 func validCloudCoreComposeArgs(args []string, directory string) bool {
 	if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" || !slices.Contains(cloudCoreComposeProjects, args[2]) ||
 		args[3] != "-f" || filepath.Clean(args[4]) != args[4] || filepath.Base(args[4]) != "compose.yaml" || filepath.Dir(args[4]) != directory {
@@ -536,7 +541,8 @@ func validCloudCoreComposeArgs(args []string, directory string) bool {
 	if args[2] == "stackkit-"+cloudJoinedCoreRuntimeName {
 		return false
 	}
-	return slices.Equal(operation, cloudSessionRestoreArgs) || slices.Equal(operation, cloudSessionStopTinyAuthArgs)
+	return slices.Equal(operation, cloudSessionRestoreArgs) || slices.Equal(operation, cloudSessionStopTinyAuthArgs) ||
+		slices.Equal(operation, ownApplicationBackupUpArgs)
 }
 
 func validCloudSessionComposeArgs(args []string, directory string) bool {
@@ -550,13 +556,15 @@ func validCloudSessionComposeArgs(args []string, directory string) bool {
 		slices.Equal(args[7:], []string{"ps", "--all", "--format", "json"})
 }
 
-// osCloudCoreProber probes the Cloud core's loopback listeners directly.
-// Unlike the Home router (whose port 8080 is confined to container loopback and
-// read via routerdiagnostics.ReadHome on stackkit-basement-core), every Cloud
-// core variant publishes 127.0.0.1:8080:8080 on host loopback.
-type osCloudCoreProber struct{}
+// osCloudCoreProber probes the Cloud core's loopback listeners. The router of
+// the Cloud Kit keeps its API on container loopback, like the Home router; the
+// joined core serves no API and publishes only /ping on host loopback.
+type osCloudCoreProber struct{ joined bool }
 
-func (osCloudCoreProber) Probe(ctx context.Context, expectation BasementCoreHealthExpectation) error {
+func (p osCloudCoreProber) Probe(ctx context.Context, expectation BasementCoreHealthExpectation) error {
+	if !p.joined && expectation.Kind == "http" && expectation.Port == 8080 {
+		return probeCoreRouter(ctx, expectation, routerdiagnostics.ReadCloud)
+	}
 	return probeLocalCoreEndpoint(ctx, expectation)
 }
 

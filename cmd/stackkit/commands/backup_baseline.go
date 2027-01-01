@@ -137,7 +137,7 @@ func ensureBackupBaselineWithAuthority(ctx context.Context, workspace string, pr
 func ensureBackupRepository(ctx context.Context, current nativeV2BackupAuthority) (string, error) {
 	// The policy already names the volumes of own applications. The component
 	// that reads them starts with those of the plan alone.
-	if !localbackuppolicy.IsCloudCore(current.Policy.Source.CoreModuleRef) {
+	if current.Policy.Source.CoreModuleRef != localbackuppolicy.JoinedCloudCoreModuleRef {
 		volumes, err := ownapplication.BackupVolumeNames(current.WorkspaceRoot)
 		if err != nil {
 			return "", err

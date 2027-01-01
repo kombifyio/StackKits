@@ -1,6 +1,7 @@
 package nativehost
 
 import (
+	"github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
@@ -247,10 +248,10 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			labels["traefik.http.routers."+remote+".rule"] = rule
 			labels["traefik.http.routers."+remote+".service"] = router
 		}
-		if route.ModuleRef == "stackkits-own-application-runtime" {
-			for key, value := range ownApplicationRouteLabels(route, originServed) {
-				labels[key] = value
-			}
+	}
+	if route.ModuleRef == ownapplication.ModuleRef {
+		for key, value := range ownApplicationRouteLabels(route, originServed) {
+			labels[key] = value
 		}
 	}
 	accessgatetable.AddAppAddressRouters(labels, route.ModuleRef, router)

@@ -666,8 +666,18 @@ func (r *OwnApplicationRuntime) Control(ctx context.Context, b ownapplication.Bu
 	return nil
 }
 
+// ownApplicationRouteLabels are the router labels of one web address beyond
+// those of a catalog application: the Access Gate in front of it, and the
+// Gate's own paths on its host. A Home core has two listeners. The only one of
+// a Cloud Kit core is public and has the remote Gate, which the catalog labels
+// already name.
 func ownApplicationRouteLabels(route architecturev2renderer.ApplicationDeliveryRouteDescriptor, originServed bool) map[string]string {
-	labels := map[string]string{"traefik.http.routers.stackkit-" + route.ServiceRef + ".middlewares": "stackkit-access-gate-lan@docker"}
+	home := standaloneComposeHomeCore(route.CoreModuleRef)
+	gate := "stackkit-access-gate-remote@docker"
+	if home {
+		gate = "stackkit-access-gate-lan@docker"
+	}
+	labels := map[string]string{"traefik.http.routers.stackkit-" + route.ServiceRef + ".middlewares": gate}
 	if route.IngressAuth != "forward-auth" {
 		return labels
 	}
@@ -680,9 +690,9 @@ func ownApplicationRouteLabels(route architecturev2renderer.ApplicationDeliveryR
 	if !originServed {
 		labels["traefik.http.routers."+id+".tls.certresolver"] = "stackkits"
 	}
-	labels["traefik.http.routers."+id+".middlewares"] = "stackkit-access-gate-lan@docker"
+	labels["traefik.http.routers."+id+".middlewares"] = gate
 	labels["traefik.http.routers."+id+".service"] = "stackkit-gate@docker"
-	if route.Exposure == "public" || route.Exposure == "remote-private" {
+	if home && (route.Exposure == "public" || route.Exposure == "remote-private") {
 		labels["traefik.http.routers."+id+"-remote.rule"] = rule
 		labels["traefik.http.routers."+id+"-remote.priority"] = "2000"
 		labels["traefik.http.routers."+id+"-remote.entrypoints"] = "remote"

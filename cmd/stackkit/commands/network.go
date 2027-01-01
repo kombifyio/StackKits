@@ -192,6 +192,9 @@ and the router's DNS must point at the new resolver address afterwards.`,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result, err := runNetworkRebind(cmd, options)
+			if options.auto {
+				settlePhotoImportRegularly(cmd.Context(), getWorkDir(), time.Now())
+			}
 			if err != nil {
 				if options.asJSON {
 					return writeMachineCommandFailure(cmd, err)

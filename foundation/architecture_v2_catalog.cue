@@ -7121,7 +7121,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:b864aedac3ca0ca63a8bd3ec3fb9f173192ad69675d26426745fcc833b2667b7"
+			contractHash:    "sha256:a654bdf48eb7719013b2389a1c8980bf907bd4b49985cecaca2fb2ea2edfc791"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7133,7 +7133,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:bce74668d83c93d42135934e6f33d9c3954f7405d33b799a12ec42ae4b03eeed"
+			contractHash:    "sha256:91b0aab8db89db7a6cd426d4190b56b29a35adffd674d5d8a74503803cda9a93"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7145,7 +7145,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:5ebe1e6afeca016316bf1ad2776cc88194bc9ad8859fbd6f825460c3c7f34ad3"
+			contractHash:    "sha256:1f1a19e9422919f3f5346e885a39d66ad7f056a7de107fa94cb9c5c59250163b"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs

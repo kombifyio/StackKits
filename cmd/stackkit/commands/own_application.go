@@ -502,11 +502,25 @@ func readOwnApplicationDocument(name string) ([]byte, error) {
 	return raw, err
 }
 func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installation, error) {
+	installation, err := appliedOwnApplicationInstallation(a)
+	if err != nil {
+		return contract.Installation{}, err
+	}
+	if installation.CoreModuleRef == contract.CloudCoreModuleRef {
+		if err := nativehost.RequirePrivateCloudRouterAPI(a.WorkspaceRoot); err != nil {
+			return contract.Installation{}, err
+		}
+	}
+	return installation, nil
+}
+
+func appliedOwnApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installation, error) {
 	var p struct {
 		Network struct {
 			Configuration struct {
 				Domain struct {
-					Base string `json:"base"`
+					Base            string `json:"base"`
+					SubdomainPrefix string `json:"subdomainPrefix"`
 				} `json:"domain"`
 				TLS struct {
 					DefaultMode string `json:"defaultMode"`
@@ -522,7 +536,22 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 	if err := json.Unmarshal(a.Plan.Canonical(), &p); err != nil {
 		return contract.Installation{}, err
 	}
-	exposure := ownApplicationExposure(a)
+	if p.Network.Configuration.Domain.SubdomainPrefix != "" {
+		// own-<name>.<domain> would be a name of the shared parent domain.
+		return contract.Installation{}, fmt.Errorf("own applications need a domain of this installation alone; its addresses are single names below %s", p.Network.Configuration.Domain.Base)
+	}
+	home := ""
+	exposure := func(core string) string {
+		// The only listener of a Cloud Kit server is public, behind the remote
+		// Access Gate.
+		if core == contract.CloudCoreModuleRef {
+			return "remote-private"
+		}
+		if home == "" {
+			home = ownApplicationExposure(a)
+		}
+		return home
+	}
 	// The route and its issuer come from the signed applied bundle, with no
 	// caller-selected TLS, exposure or daemon endpoint.
 	for _, w := range a.AppliedWorkloads {
@@ -544,7 +573,7 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		if !strings.HasSuffix(route.Host, "."+domain) {
 			continue
 		}
-		return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLSIssuerRef, TLSProfileRef: route.TLSProfileRef, Exposure: exposure}, nil
+		return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLSIssuerRef, TLSProfileRef: route.TLSProfileRef, Exposure: exposure(route.CoreModuleRef)}, nil
 	}
 	// An application that is planned but not applied still has exact
 	// renderer-owned route inputs.
@@ -562,10 +591,10 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		if route.CoreModuleRef == "" {
 			route.CoreModuleRef = route.ModuleRef
 		}
-		if route.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
+		if route.CoreModuleRef != contract.HomeCoreModuleRef && route.CoreModuleRef != contract.CloudCoreModuleRef {
 			continue
 		}
-		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: exposure}, nil
+		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: exposure(route.CoreModuleRef)}, nil
 	}
 	// A home without any catalog application has no route in its plan. The core
 	// already serves its own addresses there with the node's certificate
@@ -574,10 +603,10 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 	domain := p.Network.Configuration.Domain.Base
 	for _, module := range p.Modules {
 		if domain != "" && p.Network.Configuration.TLS.DefaultMode == "internal" && module.ID == localbackuppolicy.CoreModuleRef && slices.Contains(module.NodeRefs, a.Owner.Binding.NodeRef) {
-			return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: module.ID, TLSIssuerRef: architecturev2renderer.InternalPKIIssuerRef, TLSProfileRef: architecturev2renderer.InternalPKIProfileRef, Exposure: exposure}, nil
+			return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: module.ID, TLSIssuerRef: architecturev2renderer.InternalPKIIssuerRef, TLSProfileRef: architecturev2renderer.InternalPKIProfileRef, Exposure: exposure(module.ID)}, nil
 		}
 	}
-	return contract.Installation{}, errors.New("own application requires an applied Direct Compose Home core with an address and certificates of its own")
+	return contract.Installation{}, errors.New("own application requires an applied Direct Compose Home core or Cloud Kit core with an address and certificates of its own")
 }
 
 // ownApplicationExposure is the reach of the home itself: an own application

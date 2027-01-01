@@ -107,8 +107,17 @@ func (b Bundle) Validate() error {
 	if b.Application.Hostname != b.Application.WorkloadRef()+"."+i.Domain || !label.MatchString(i.SiteRef) || !label.MatchString(i.NodeRef) {
 		return errors.New("own application must bind the installation domain and exact local node")
 	}
-	if i.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
-		return errors.New("own applications require an installed Direct Compose Home core")
+	switch i.CoreModuleRef {
+	case HomeCoreModuleRef:
+	case CloudCoreModuleRef:
+		if err := b.Application.AdmitCloudServer(); err != nil {
+			return err
+		}
+		if i.Exposure != "remote-private" {
+			return errors.New("an own application on a cloud server answers signed-in members over the Internet only")
+		}
+	default:
+		return errors.New("own applications require an installed Direct Compose Home core or Cloud Kit core")
 	}
 	if i.TLSIssuerRef == "" || i.TLSProfileRef == "" || (i.Exposure != "local-only" && i.Exposure != "remote-private" && i.Exposure != "public") {
 		return errors.New("own application requires existing routing, TLS and exposure authority")
