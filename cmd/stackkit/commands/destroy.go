@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/applicationimport"
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
@@ -323,6 +324,10 @@ func runRemove(cmd *cobra.Command, args []string) error {
 func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, purge bool) error {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// The original of an unfinished import is stopped: it must run again first.
+	if err := applicationimport.RequireNoneOpen(wd, ""); err != nil {
+		return err
 	}
 	printWarning("Removing the local StackKits Docker stack")
 	if deleteVolumes {

@@ -2006,6 +2006,220 @@
       }
     },
     {
+      "operation": "application.import",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Stop the reviewed original (kept, restart policy no), copy and verify its data into the installed vault, start that, check the owner's account and run a backup; any failure brings back the empty vault and starts the original (outcome rolled_back or rollback_failed).",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--from-container",
+        "{containerId}",
+        "--into",
+        "vault",
+        "--phase",
+        "adopt",
+        "--plan-digest",
+        "{planDigest}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-adoption/v1",
+          "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
+          "description": "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.import.plan",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Check whether an existing Vaultwarden container can hand its data to the installed, still empty vault; returns the plan digest. Changes nothing.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--from-container",
+        "{containerId}",
+        "--into",
+        "vault",
+        "--phase",
+        "plan",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-adoption/v1",
+          "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
+          "description": "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.import.release-original",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Remove the stopped original after the owner confirms and a backup of the imported data succeeded; its data source stays. Never automatic.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--from-container",
+        "{containerId}",
+        "--into",
+        "vault",
+        "--release-original",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-adoption/v1",
+          "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
+          "description": "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.import.restore-original",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Recover an unfinished import at any time, or return to the original within 7 days: keeps a verified second copy of the imported vault, puts the empty one back and starts the original.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--from-container",
+        "{containerId}",
+        "--into",
+        "vault",
+        "--restore-original",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-adoption/v1",
+          "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
+          "description": "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.import.verify",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Read the import: its record, the vault's release and owner account, the backup of the imported data and the retention deadline.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--from-container",
+        "{containerId}",
+        "--into",
+        "vault",
+        "--phase",
+        "verify",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-adoption/v1",
+          "schema": "schemas/stackkit-own-application-adoption-v1.schema.json",
+          "description": "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "application.inspect",
       "status": "available",
       "sinceRelease": "pending",

@@ -827,6 +827,101 @@ to every service, so a custom command, a mounted configuration file and the
 Docker socket stay refused. The project starts without outbound Internet; a v5
 project can get it afterwards through a reviewed update.
 
+### Bring an existing Vaultwarden into the installed vault
+
+`--into vault` does not rebuild the container. It copies the data of a
+Vaultwarden that runs in a container of its own on this server into the vault
+StackKits installed, with every account, entry, organisation and attachment. It
+works once: while the installed vault holds nothing but the owner's unused
+invitation.
+
+Install the vault first (`stackkit use-cases add vault` and `stackkit apply`) and
+do not create an account there. Then:
+
+```sh
+stackkit app own --from-container vaultwarden --into vault --phase plan --json
+stackkit app own --from-container vaultwarden --into vault --phase adopt \
+  --plan-digest sha256:<plan-digest> --operation-id my-vault-1 --owner-approve --json
+stackkit app own --from-container vaultwarden --into vault --phase verify --json
+```
+
+`plan` changes nothing. It reads a copy of both databases and lists what comes
+along and what stays behind. The result names settings and counts accounts,
+organisations and attachments; an e-mail address, a token or another value never
+appears in a result, a record or an error.
+
+**What the owner does afterwards**
+
+1. Open the vault through the Homelab Hub and sign in with the **same e-mail
+   address and the same master password** as before. An authenticator app keeps
+   working as second factor.
+2. Give every app and browser extension the **new address**: in the Hub choose
+   **Phone app** next to the vault, enter the address it shows as the
+   self-hosted server and sign in again.
+3. Open attachments in the vault's **web page**. The apps cannot load them behind
+   the homelab sign-in.
+4. Tell the other people in the vault. They need an account in this homelab to
+   reach it, then the same two steps apply to them. A security key, Duo or a
+   YubiKey set up at the old address may not work at the new one, so they should
+   add an authenticator app before the import.
+5. Look whether everything is there, within 7 days. Until then the way back is
+   open.
+
+**Adopt** keeps a checked copy of the empty vault, stops the original and sets
+its restart policy to `no`, copies its data, compares checksums and repeats every
+check on the copy. Then it starts the installed vault, which brings an older
+database up to date, and requires it to report the owner as registered; nobody is
+invited. After that it refreshes the vault's setup result and runs a backup.
+Neither of these two undoes the import when it fails; the result says what to
+repeat. On every earlier failure the empty vault and the original run again as
+before: `rolled_back`, or `rollback_failed` when `--restore-original` has to
+finish it. The original's data is only ever read.
+
+**An interrupted import** (power cut, killed process) leaves a record,
+`.stackkit/own-applications/imports/vault.json` (0600). While it is unfinished,
+apply, setup, upgrade, removal, restore and backup refuse with
+`application_import_open`. `--restore-original` recovers from every step:
+
+```sh
+stackkit app own --from-container vaultwarden --into vault \
+  --restore-original --operation-id my-vault-back-1 --owner-approve --json
+```
+
+If it reports that the copy of the empty vault is damaged, it starts the original
+and leaves the installed vault stopped. Remove that vault's container and its data
+volume (`target.volume`) by hand then; the same command finishes the recovery
+without them, and the next apply installs an empty vault.
+
+**Way back.** For 7 days (`retainUntil`) the same command returns to the original.
+It first keeps a checked second copy of the installed vault, puts the empty one
+back and starts the original. Entries saved since the import are **not** in the
+original. They exist only in the volume the result names (`target.keptVolume`).
+StackKits removes that volume only together with all data of this homelab.
+
+**Release.** `--release-original` removes the stopped original and the copy of the
+empty vault, and only after a backup that ran after the import
+(`import_backup_missing` otherwise). The original's volume or folder stays. It
+still holds every entry as of the import, so delete it yourself when you no longer
+need it.
+
+**What stays behind.** The original's environment settings and its `config.json`,
+because that file carries its own admin token and addresses. The installed vault
+keeps its own settings, its admin token and closed sign-ups. Set up mail and push
+notifications again if you used them.
+
+**Refused**, each with its own code
+([Plan row codes](APPLICATION_ADOPTION.md#plan-row-codes)): an image that is not an
+official Vaultwarden; data that is not in exactly one volume or folder at `/data`,
+or partly elsewhere (another database, storage folder or start file); a database
+newer than the installed vault; no ready account with the homelab owner's e-mail
+address; an owner whose second factor works only at the old address; accounts
+linked to another single sign-on; organisation groups; a container Docker removes
+when it stops; and an installed vault that is missing, is Passbolt, is stopped, is
+in use already or is not covered by the backup. Other servers, MySQL and
+PostgreSQL databases, forks and merging two used vaults are not supported. For
+those, export the entries in the old vault's web page and import the file in the
+new one; check first whether that file contains your attachments.
+
 ## Try a document first
 
 A drafted document says nothing about how its images behave. A trial starts it

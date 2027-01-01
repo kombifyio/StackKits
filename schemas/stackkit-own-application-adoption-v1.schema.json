@@ -58,7 +58,7 @@
     "planDigest": {
       "type": "string",
       "pattern": "^sha256:[a-f0-9]{64}$",
-      "description": "Binds container, document, rows and installation; volatile rows (data size, downtime, readiness) are excluded."
+      "description": "Binds container, document, rows and installation; volatile rows (data size, downtime, readiness, counts) are excluded."
     },
     "rows": {
       "type": "array",
@@ -88,6 +88,13 @@
               "hostname_route_with_sign_in",
               "http_port_routed",
               "image_pinned_by_digest",
+              "import_attachments_web_only",
+              "import_backup_missing",
+              "import_clients_new_address",
+              "import_config_file_left",
+              "import_other_accounts",
+              "import_plan_stale",
+              "import_settings_left",
               "integration_monitoring",
               "integration_security_observability",
               "outbound_kept_firewalled",
@@ -106,6 +113,7 @@
               "readiness_wrong_status",
               "refused_added_capabilities",
               "refused_already_managed",
+              "refused_backup_coverage",
               "refused_bind_outside_data_roots",
               "refused_compose_project",
               "refused_compose_too_many_services",
@@ -141,6 +149,21 @@
               "refused_shared_data_mount",
               "refused_shared_namespace",
               "refused_shared_user_network",
+              "refused_source_data_mount",
+              "refused_source_database",
+              "refused_source_external_data",
+              "refused_source_image",
+              "refused_source_newer",
+              "refused_source_not_kept",
+              "refused_source_org_groups",
+              "refused_source_owner_missing",
+              "refused_source_owner_not_ready",
+              "refused_source_second_factor",
+              "refused_source_sso_links",
+              "refused_source_state",
+              "refused_target_busy",
+              "refused_target_not_empty",
+              "refused_target_not_installed",
               "refused_unknown_secret_env",
               "refused_user_override",
               "refused_volumes_from",
@@ -333,6 +356,83 @@
     },
     "originalState": {
       "type": "string"
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workloadRef",
+        "accounts",
+        "organizations",
+        "attachments",
+        "configFileLeft"
+      ],
+      "description": "Only with --into: the installed application whose data the import replaces. Names, counts and states; never an e-mail address, a token or a value.",
+      "properties": {
+        "workloadRef": {
+          "const": "vault"
+        },
+        "release": {
+          "type": "string",
+          "description": "Release of the installed application; absent when it cannot take the data."
+        },
+        "sourceRelease": {
+          "type": "string",
+          "description": "Release the original's image names."
+        },
+        "volume": {
+          "type": "string",
+          "description": "The installed application's own data volume."
+        },
+        "ownerAccount": {
+          "enum": [
+            "missing",
+            "not-ready",
+            "registered"
+          ],
+          "description": "The homelab owner's account in the original; absent until it was read."
+        },
+        "accounts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "organizations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attachments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "configFileLeft": {
+          "type": "boolean",
+          "description": "The original's config.json was not taken over."
+        },
+        "keptVolume": {
+          "type": "string",
+          "description": "After --restore-original: the volume with the imported data and everything saved since."
+        },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state"
+          ],
+          "description": "The first backup that covers the imported data; the original is released only once it succeeded.",
+          "properties": {
+            "state": {
+              "enum": [
+                "missing",
+                "failed",
+                "succeeded"
+              ]
+            },
+            "operationId": {
+              "type": "string"
+            }
+          }
+        }
+      }
     },
     "portProbes": {
       "type": "object",

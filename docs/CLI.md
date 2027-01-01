@@ -125,7 +125,7 @@ bounded logs are the first post-install evidence; `status` and HTTP `verify` rem
 | `drift` | Detect native-v2 local drift read-only; reconciliation remains fail-closed until its required authority exists. |
 | `remove` | Destroy a StackKit deployment. |
 | `status` | Show deployment state and service health. |
-| `app own` | Render, try in isolation (`--action trial`) or operate an own application (one container or a Compose project) on this node, and adopt an existing container StackKits did not install as one (`--from-container`, "Stack it"). |
+| `app own` | Render, try in isolation (`--action trial`) or operate an own application (one container or a Compose project) on this node, and adopt an existing container StackKits did not install as one (`--from-container`, "Stack it"), or bring the data of an existing Vaultwarden into the installed vault (`--into vault`). |
 | `setup <workload>` | Run a Plan-bound Photos, Files, Media, Vault or Smart Home owner setup action on local standalone Compose. |
 | `validate [file]` | Validate stack specs, CUE files, and generated OpenTofu output where present. |
 | `resolve [file]` | Resolve canonical StackSpec v2 through the embedded CUE authority or return a typed v1 migration report. |
@@ -1365,6 +1365,28 @@ the same options as the plan it executes. `--installation-file` allows an offlin
 adoption still prints its result before the nonzero exit. Catalog operations:
 `application.stack.plan`, `application.stack`, `application.stack.verify`,
 `application.stack.restore-original` and `application.stack.release-original`.
+
+**`--into vault`** copies the data of an existing Vaultwarden container into the
+installed, still empty vault instead of rebuilding the container:
+
+```sh
+stackkit app own --from-container <id-or-name> --into vault --phase plan --json
+stackkit app own --from-container <id-or-name> --into vault --phase adopt \
+  --plan-digest sha256:<plan-digest> --operation-id <stable-id> --owner-approve --json
+stackkit app own --from-container <id-or-name> --into vault --phase verify --json
+stackkit app own --from-container <id> --into vault --restore-original --operation-id <id> --owner-approve --json
+stackkit app own --from-container <id> --into vault --release-original --operation-id <id> --owner-approve --json
+```
+
+It accepts only `vault` and refuses `--name` and every rebuild option. The result
+carries `target` with releases, counts and the first backup of the imported data.
+`--restore-original` also recovers an interrupted import; until then other changes
+refuse with `application_import_open`. `--release-original` needs a backup that
+ran after the import. What the owner does afterwards and every refusal:
+[Bring an existing Vaultwarden into the installed vault](OWN_APPLICATIONS.md#bring-an-existing-vaultwarden-into-the-installed-vault).
+Catalog operations: `application.import.plan`, `application.import`,
+`application.import.verify`, `application.import.restore-original` and
+`application.import.release-original`.
 
 ### `stackkit setup <workload>`
 

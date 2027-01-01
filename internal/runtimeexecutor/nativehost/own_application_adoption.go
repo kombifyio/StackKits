@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -53,6 +55,11 @@ bytes=$(find . -type f -exec stat -c %s {} + | awk '{s+=$1} END {printf "%.0f\n"
 digest=$(printf '%s\n' "$list" | sha256sum | cut -d' ' -f1)
 meta=$(find . -exec stat -c '%F %a %u %g %n' {} + | LC_ALL=C sort -k 5 | sha256sum | cut -d' ' -f1)
 echo "$files $bytes $digest $meta"`
+	// ownAdoptionSpecialScript counts the entries that are neither a file nor a
+	// directory: a symlink may point at data the copy does not carry.
+	ownAdoptionSpecialScript = `find "$1" ! -type f ! -type d | wc -l`
+	ownAdoptionRemoveScript  = `rm -f -- "$1/$2"
+test ! -e "$1/$2"`
 )
 
 var (
@@ -61,6 +68,8 @@ var (
 	ownAdoptionVolumeName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
 	ownAdoptionHelperImage  = regexp.MustCompile(`^[a-z0-9]+(?:[._/:-][a-z0-9]+)*@sha256:[a-f0-9]{64}$`)
 	ownAdoptionLabelValue   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$`)
+	ownAdoptionFilePath     = regexp.MustCompile(`^(?:/[A-Za-z0-9._-]+)+$`)
+	ownAdoptionFileName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,126}$`)
 )
 
 // OwnAdoptionMount is one data source or destination of an adoption copy.
@@ -151,6 +160,61 @@ func (d OwnAdoptionDocker) NetworkPeers(ctx context.Context, network string) ([]
 	return strings.Fields(string(raw)), nil
 }
 
+// RunningContainers lists the IDs of every running container.
+func (d OwnAdoptionDocker) RunningContainers(ctx context.Context) ([]string, error) {
+	raw, err := d.run(ctx, []string{"ps", "-q", "--no-trunc"})
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(raw)), nil
+}
+
+// StopHelpers ends the helpers of one label that outlived the process that
+// started them, so none writes into a volume behind a recovery.
+func (d OwnAdoptionDocker) StopHelpers(ctx context.Context, label string) error {
+	if !ownAdoptionLabelValue.MatchString(label) {
+		return errors.New("adoption helper identity is outside the closed contract")
+	}
+	raw, err := d.run(ctx, []string{"ps", "-q", "--no-trunc", "--filter", "label=io.stackkit.own-adoption=" + label})
+	if ids := strings.Fields(string(raw)); err == nil && len(ids) != 0 {
+		_, err = d.run(ctx, append([]string{"stop", "--time", "5"}, ids...))
+	}
+	return err
+}
+
+// CopyOut copies one file of an exact container, running or stopped, to a local
+// path. The container is only read. It reports false when the file is absent.
+func (d OwnAdoptionDocker) CopyOut(ctx context.Context, id, file, destination string) (bool, error) {
+	if !validOwnAdoptionContainerID(id) || !ownAdoptionFilePath.MatchString(file) || path.Clean(file) != file || !filepath.IsAbs(destination) {
+		return false, errors.New("container file copy is outside the closed contract")
+	}
+	_, err := d.run(ctx, []string{"cp", id + ":" + file, destination})
+	// Docker before 23 words the missing file differently.
+	if err != nil && (strings.Contains(err.Error(), "Could not find the file") || strings.Contains(err.Error(), "No such container:path")) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ChangedPaths lists what differs between one exact container and its image:
+// names only, without mounts and without reading a file.
+func (d OwnAdoptionDocker) ChangedPaths(ctx context.Context, id string) ([]string, error) {
+	if !validOwnAdoptionContainerID(id) {
+		return nil, errors.New("container identity is outside the closed contract")
+	}
+	raw, err := d.run(ctx, []string{"container", "diff", id})
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for line := range strings.Lines(string(raw)) {
+		if _, changed, found := strings.Cut(strings.TrimSpace(line), " "); found {
+			paths = append(paths, changed)
+		}
+	}
+	return paths, nil
+}
+
 // Stop stops one exact container with a 30-second grace period.
 func (d OwnAdoptionDocker) Stop(ctx context.Context, id string) error {
 	if !validOwnAdoptionContainerID(id) {
@@ -209,6 +273,25 @@ func (d OwnAdoptionDocker) InspectVolume(ctx context.Context, name string) ([]by
 		return nil, errors.New("volume name is outside the closed contract")
 	}
 	return d.run(ctx, []string{"volume", "inspect", name})
+}
+
+// VolumeExists reads the daemon's volume list, so a failed inspection never
+// counts as an absent volume.
+func (d OwnAdoptionDocker) VolumeExists(ctx context.Context, name string) (bool, error) {
+	if !ownAdoptionVolumeName.MatchString(name) {
+		return false, errors.New("volume name is outside the closed contract")
+	}
+	raw, err := d.run(ctx, []string{"volume", "ls", "--format", "{{.Name}}"})
+	return slices.Contains(strings.Fields(string(raw)), name), err
+}
+
+// ContainerExists reads the daemon's container list, for the same reason.
+func (d OwnAdoptionDocker) ContainerExists(ctx context.Context, id string) (bool, error) {
+	if !validOwnAdoptionContainerID(id) {
+		return false, errors.New("container identity is outside the closed contract")
+	}
+	raw, err := d.run(ctx, []string{"ps", "--all", "--quiet", "--no-trunc"})
+	return slices.Contains(strings.Fields(string(raw)), id), err
 }
 
 // CreateComposeVolume creates the named volume of the rebuilt application with
@@ -288,4 +371,34 @@ func (d OwnAdoptionDocker) Digest(ctx context.Context, helperImage, label string
 		return "", errors.New("adoption data digest is malformed")
 	}
 	return fmt.Sprintf("files=%s bytes=%s sha256:%s metadata=sha256:%s", fields[0], fields[1], fields[2], fields[3]), nil
+}
+
+// SpecialEntries counts the symlinks, sockets and devices of one data source.
+func (d OwnAdoptionDocker) SpecialEntries(ctx context.Context, helperImage, label string, source OwnAdoptionMount) (int, error) {
+	from, err := source.argument("/source", true)
+	if err != nil {
+		return 0, err
+	}
+	raw, err := d.helper(ctx, helperImage, label, []string{from}, ownAdoptionSpecialScript, "/source")
+	if err != nil {
+		return 0, err
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || count < 0 {
+		return 0, errors.New("adoption data inspection is malformed")
+	}
+	return count, nil
+}
+
+// RemoveFile removes one file at the root of a volume.
+func (d OwnAdoptionDocker) RemoveFile(ctx context.Context, helperImage, label, volume, name string) error {
+	if !ownAdoptionFileName.MatchString(name) {
+		return errors.New("adoption file name is outside the closed contract")
+	}
+	to, err := OwnAdoptionMount{Type: "volume", Source: volume}.argument("/target", false)
+	if err != nil {
+		return err
+	}
+	_, err = d.helper(ctx, helperImage, label, []string{to}, ownAdoptionRemoveScript, "/target", name)
+	return err
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	agentdocs "github.com/kombifyio/stackkits/docs/agent"
+	"github.com/kombifyio/stackkits/internal/applicationimport"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ func newOwnApplicationCommand() *cobra.Command {
 		if imageIdentityFile != "" && (action != "update" || adoption.container != "" || adoption.release || adoption.restore) {
 			return writeOwnApplicationFailure(cmd, action, name, imageTag != "", ownAppReasonInvalidRequest, errors.New("--image-identity-file belongs to an image update"))
 		}
-		if adoption.container != "" || adoption.release || adoption.restore {
+		if adoption.container != "" || adoption.release || adoption.restore || adoption.into != "" {
 			if cmd.Flags().Changed("action") || document != "" || secretsFile != "" || resolvedImage != "" || resolvedImagesFile != "" || review != "" || dry || deleteData || keepSecrets || decisionReceiptPresented() {
 				return errors.New("--from-container takes --phase, --name, --plan-digest, --operation-id and --owner-approve; it renders its own document")
 			}
@@ -293,6 +294,7 @@ func newOwnApplicationCommand() *cobra.Command {
 	c.Flags().StringVar(&restoreResult, "restore-result", "", "restore-data: ID (sha256:…) of the staged result stackkit backup restore returned; only this application's data goes back, with a data checkpoint, verification and automatic return")
 	c.Flags().StringVar(&capabilityFile, "capability", "", "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update, rollback, restore-data or discard-checkpoint")
 	c.Flags().StringVar(&adoption.container, "from-container", "", "Stack it: adopt this existing container (ID or name) StackKits did not install, rebuilt as an own application")
+	c.Flags().StringVar(&adoption.into, "into", "", "With --from-container: copy the data of this Vaultwarden container into the installed, still empty vault instead of rebuilding the container. The only value is vault; takes --phase plan, adopt or verify and no --name or rebuild option")
 	c.Flags().StringVar(&adoption.phase, "phase", "", "Adoption phase: inspect, plan, adopt or verify")
 	c.Flags().StringVar(&adoption.planDigest, "plan-digest", "", "Exact adoption plan digest returned by --phase plan; required for --phase adopt")
 	c.Flags().BoolVar(&adoption.release, "release-original", false, "Remove the stopped original of an adopted container (requires --owner-approve); never automatic")
@@ -337,7 +339,7 @@ func ownApplicationDecisionRequest(workspace, name, operationID, reviewDigest st
 }
 
 type ownApplicationAdoptionFlags struct {
-	container, phase, planDigest, httpService         string
+	container, into, phase, planDigest, httpService   string
 	release, restore, noOutbound, adoptComposeProject bool
 	securityObservability, monitoringIntegration      bool
 	secretEnv                                         []string
@@ -375,6 +377,23 @@ func runOwnApplicationAdoption(cmd *cobra.Command, f ownApplicationAdoptionFlags
 		if f.restore {
 			phase = "restore-original"
 		}
+	}
+	if f.into != "" {
+		if f.into != applicationimport.VaultWorkload {
+			return errors.New("--into accepts only vault")
+		}
+		for _, flag := range []string{"name", "installation-file", "http-port", "http-service", "adopt-compose-project", "no-outbound", "memory-mib", "cpus", "secret-env", "enable-security-observability", "enable-monitoring-integration"} {
+			if cmd.Flags().Changed(flag) {
+				return errors.New("--" + flag + " rebuilds a container; --into vault only copies its data")
+			}
+		}
+		if f.planDigest != "" && phase != "adopt" {
+			return errors.New("--plan-digest belongs to --phase adopt")
+		}
+		if f.container == "" {
+			return errors.New("--from-container is required")
+		}
+		return runVaultImport(cmd, phase, ownapplication.AdoptionRequest{Phase: phase, Container: f.container, PlanDigest: f.planDigest, OperationID: operation, OwnerApproved: approved})
 	}
 	if phase == "" {
 		phase = "inspect"
@@ -661,23 +680,29 @@ func checkOwnApplicationCollisions(a nativeV2AppliedAuthority, name string, appl
 }
 
 func requireOwnApplicationBackupCoverage(a nativeV2AppliedAuthority) error {
-	_, requirement, err := nativeV2BackupPolicyRequirement(a.Plan, a.Owner.Binding.SiteRef, a.Owner.Binding.NodeRef)
-	if err != nil {
-		return err
-	}
-	root, err := confinedfs.Open(a.WorkspaceRoot)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	transaction, err := root.BeginTransaction()
-	if err != nil {
-		return err
-	}
-	defer transaction.Close()
-	_, _, policy, err := readNativeV2BackupPolicyForArtifact(transaction, a.Manifest, requirement.ID)
+	policy, err := ownApplicationBackupPolicy(a)
 	if err != nil {
 		return err
 	}
 	return ownapplication.RequireBackupCoverage(policy)
+}
+
+// ownApplicationBackupPolicy reads the applied backup policy of this node.
+func ownApplicationBackupPolicy(a nativeV2AppliedAuthority) (localbackuppolicy.Policy, error) {
+	_, requirement, err := nativeV2BackupPolicyRequirement(a.Plan, a.Owner.Binding.SiteRef, a.Owner.Binding.NodeRef)
+	if err != nil {
+		return localbackuppolicy.Policy{}, err
+	}
+	root, err := confinedfs.Open(a.WorkspaceRoot)
+	if err != nil {
+		return localbackuppolicy.Policy{}, err
+	}
+	defer root.Close()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return localbackuppolicy.Policy{}, err
+	}
+	defer transaction.Close()
+	_, _, policy, err := readNativeV2BackupPolicyForArtifact(transaction, a.Manifest, requirement.ID)
+	return policy, err
 }

@@ -180,9 +180,12 @@ type AdoptionResult struct {
 	ReviewDigest    string              `json:"reviewDigest,omitempty"`
 	Checkpoint      *AdoptionCheckpoint `json:"checkpoint,omitempty"`
 	OwnApplication  *Result             `json:"ownApplication,omitempty"`
-	OriginalState   string              `json:"originalState,omitempty"`
-	PortProbes      map[string]string   `json:"portProbes,omitempty"`
-	Notice          string              `json:"notice"`
+	// Target is the installed application --into fills with the data instead
+	// of rebuilding the container.
+	Target        *ImportTarget     `json:"target,omitempty"`
+	OriginalState string            `json:"originalState,omitempty"`
+	PortProbes    map[string]string `json:"portProbes,omitempty"`
+	Notice        string            `json:"notice"`
 }
 
 func checkpointPath(name string) string { return adoptionDirectory + "/" + name + ".json" }

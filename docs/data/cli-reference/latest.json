@@ -1299,6 +1299,12 @@
           "required": false
         },
         {
+          "name": "into",
+          "type": "string",
+          "description": "With --from-container: copy the data of this Vaultwarden container into the installed, still empty vault instead of rebuilding the container. The only value is vault; takes --phase plan, adopt or verify and no --name or rebuild option",
+          "required": false
+        },
+        {
           "name": "json",
           "type": "bool",
           "description": "Return the versioned result as JSON",
@@ -12365,7 +12371,7 @@
       "group": "reference",
       "usage": "stackkit network watch [flags]",
       "short": "Re-bind automatically after the server moved (systemd timer)",
-      "description": "Install a systemd timer that runs \"stackkit network rebind --yes --auto\" every\nminute and shortly after boot. It is silent while the network is unchanged,\nruns one rebind at a time and waits five minutes after a failed attempt.\nstackkit apply enables it on systemd hosts; set STACKKIT_NETWORK_WATCH=off or\nrun \"stackkit network watch disable\" to opt out.",
+      "description": "Install a systemd timer that runs \"stackkit network rebind --yes --auto\" every\nminute and shortly after boot. It is silent while the network is unchanged,\nruns one rebind at a time and waits five minutes after a failed attempt.\nThe same run finishes the clean-up of an ended photo import's key.\nstackkit apply enables it on systemd hosts; set STACKKIT_NETWORK_WATCH=off or\nrun \"stackkit network watch disable\" to opt out.",
       "runnable": false,
       "examples": [],
       "flags": [],

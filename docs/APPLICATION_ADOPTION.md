@@ -1,11 +1,15 @@
 # Existing application adoption
 
-StackKits takes over an existing application in one of two ways:
+StackKits takes over an existing application in one of three ways:
 
 | Path | Container | Contract | Takes over |
 | --- | --- | --- | --- |
 | `stackkit application` (this page) | kept in place, same container ID | First-Class in-place lifecycle profiles (`home-assistant-container-in-place/v1`, `vaultwarden-container-in-place/v1`, `cloudreve-container-in-place/v1`) | power control and source verification only |
 | `stackkit app own --from-container` ("Stack it") | **recreated** as a new container (new ID, bounded downtime); the original is stopped and retained | `homelab.own-application/v4`, profile `own-application-adopted/v1` | the full own-application lifecycle: update (also to a newer tag), rollback, start, stop, restart, backup, logs, status |
+| `stackkit app own --from-container … --into vault` | stopped and retained; only its **data** is copied | the installed vault use case | the accounts, entries, organisations and attachments of a Vaultwarden; the vault itself stays the one StackKits installed |
+
+The last one needs the vault installed and still empty
+([Bring an existing Vaultwarden into the installed vault](OWN_APPLICATIONS.md#bring-an-existing-vaultwarden-into-the-installed-vault)).
 
 "Stack it" works for any single container that fits its rules, and with
 `--adopt-compose-project` for a Compose project of 2 to 8 services (then
@@ -58,6 +62,9 @@ reason text may change between releases, the codes do not.
 | `timezone_mount_dropped` | changed | `mountPath`, `source` |
 | `resources_bounded` | changed | `memoryMiB`, `cpus` |
 | `data_volume_replaced` | changed | `volume` |
+| `import_config_file_left`, `import_clients_new_address`, `import_attachments_web_only` | changed | none |
+| `import_settings_left` | changed | `names` |
+| `import_other_accounts` | changed | `count` |
 
 Refusals (status `refused`): `refused_already_managed` (`container`),
 `refused_compose_project` (`project`, `service`, `siblings`),
@@ -85,6 +92,19 @@ Refusals (status `refused`): `refused_already_managed` (`container`),
 (`bytes`, `freeBytes`), `refused_contract`, `refused_review` and
 `refused_review_outbound` (both carry the create review error as
 `reason`; the outbound one suggests `--no-outbound`).
+
+The `import_*` codes and these refusals belong to `--into vault`
+([Bring an existing Vaultwarden into the installed vault](OWN_APPLICATIONS.md#bring-an-existing-vaultwarden-into-the-installed-vault)):
+`refused_source_image` (`image`), `refused_source_data_mount` (`mountPath`),
+`refused_source_external_data` (`name`), `refused_source_not_kept`,
+`refused_source_state` (`state`), `refused_source_database`,
+`refused_source_newer`, `refused_source_owner_missing`,
+`refused_source_owner_not_ready`, `refused_source_second_factor`,
+`refused_source_sso_links` and `refused_source_org_groups` (`count`),
+`refused_target_not_installed`, `refused_target_busy`,
+`refused_target_not_empty` (`accounts`), `refused_backup_coverage`, and
+`import_plan_stale` and `import_backup_missing`, which refuse adopting and
+releasing.
 
 `stackkit application` adopts a supported existing native application without
 recreating its container or bootstrapping native accounts. All admitted

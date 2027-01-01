@@ -19,10 +19,12 @@ type observedContainer struct {
 		Entrypoint   []string                   `json:"Entrypoint"`
 		User         string                     `json:"User"`
 		Labels       map[string]string          `json:"Labels"`
+		WorkingDir   string                     `json:"WorkingDir"`
 		ExposedPorts map[string]json.RawMessage `json:"ExposedPorts"`
 		Healthcheck  json.RawMessage            `json:"Healthcheck"`
 	} `json:"Config"`
 	HostConfig struct {
+		AutoRemove     bool              `json:"AutoRemove"`
 		NetworkMode    string            `json:"NetworkMode"`
 		Privileged     bool              `json:"Privileged"`
 		CapAdd         []string          `json:"CapAdd"`

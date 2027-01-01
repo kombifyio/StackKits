@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
@@ -67,6 +68,9 @@ type FinishedRun struct {
 	// Sources are the volumes with a snapshot of their own; empty when the run
 	// wrote one snapshot.
 	Sources []localbackuppolicy.SnapshotSource
+	// CreatedAt is the time of the snapshot, Volumes what it covers.
+	CreatedAt time.Time
+	Volumes   []string
 }
 
 // FinishedRuns returns every finished backup run of this workspace.
@@ -94,7 +98,8 @@ func FinishedRuns(ctx context.Context, workspaceRoot string) ([]FinishedRun, err
 		if err != nil {
 			continue
 		}
-		runs = append(runs, FinishedRun{OperationID: request.OperationID, Sources: request.Sources})
+		runs = append(runs, FinishedRun{OperationID: request.OperationID, Sources: request.Sources,
+			CreatedAt: anchor.Snapshot.CreatedAt, Volumes: anchor.Policy.Source.ManagedVolumeNames})
 	}
 	return runs, nil
 }

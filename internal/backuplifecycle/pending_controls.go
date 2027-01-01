@@ -7,14 +7,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/applicationimport"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 )
 
 // RequireSettledRuntimeControls reads existing authenticated snapshot journals.
 // The shared lifecycle gate calls it before Plan/generation/ordinary mutation;
 // a new operation ID cannot evade an older pending manager dispatch. Only the
-// exact original snapshot may enter its observation/recovery path.
+// exact original snapshot may enter its observation/recovery path. The same gate
+// stays closed while an import of existing data is unfinished.
 func RequireSettledRuntimeControls(workspace, resumeOperation string) error {
+	if err := applicationimport.RequireNoneOpen(workspace, resumeOperation); err != nil {
+		return err
+	}
 	return eachSnapshotOperation(workspace, func(op snapshotOperation) error {
 		if op.Quiescence == nil || op.Input.OperationID == resumeOperation || transferSettled(op) {
 			return nil

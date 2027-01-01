@@ -71,7 +71,7 @@ func applicationOperations() []Operation {
 		Results: []Outcome{{Status: "success", ContractRef: ref("stackkit.smart-home-integrations-result/v1", "schemas/stackkit-smart-home-integrations-result-v1.schema.json"), Description: "Configuration outcome (configured, preserved, or consent_required with OAuth URL) plus live per-ecosystem readback."}},
 		Events:  []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
 	})
-	return append(operations, applicationStackOperations()...)
+	return append(append(operations, applicationStackOperations()...), applicationImportOperations()...)
 }
 
 // applicationStackOperations are "Stack it": one existing single container
@@ -92,7 +92,7 @@ func applicationStackOperations() []Operation {
 		{Argv: []string{"--enable-monitoring-integration"}, Description: "Opt into native integration with the active monitoring stack."},
 	}
 	entry := func(operation, summary string, argv []string, optional []OptionalArgs, mutates bool) Operation {
-		return Operation{Operation: operation, Status: StatusAvailable, SinceRelease: SincePending, Summary: summary, Command: "stackkit app own", Argv: append(append([]string{}, base...), argv...), OptionalArgs: optional, Mutates: mutates, Requires: Requirements{OwnerApproval: mutates}, Inputs: []Input{}, Results: result, Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed}}
+		return existingContainerOperation(operation, summary, append(append([]string{}, base...), argv...), optional, mutates, result)
 	}
 	return []Operation{
 		entry("application.stack.plan", "Inspect an existing container and plan its rebuild as an own application: kept, changed and refused settings, recreation and downtime, data copy size against free disk; returns the plan digest. Changes nothing.", []string{"--phase", "plan", "--json"}, planOptions, false),
@@ -101,4 +101,25 @@ func applicationStackOperations() []Operation {
 		entry("application.stack.restore-original", "Within the 7-day retention window: remove the rebuilt application (its volume retained) and start the original with its original restart policy.", []string{"--restore-original", "--operation-id", "{operationId}", "--owner-approve", "--json"}, []OptionalArgs{}, true),
 		entry("application.stack.release-original", "Remove the stopped original after the owner confirms; its volumes and bind sources stay. Never automatic.", []string{"--release-original", "--operation-id", "{operationId}", "--owner-approve", "--json"}, []OptionalArgs{}, true),
 	}
+}
+
+// applicationImportOperations bring only the data of an existing Vaultwarden
+// container into the vault StackKits installed.
+func applicationImportOperations() []Operation {
+	result := []Outcome{{Status: "success", ContractRef: ref("stackkit.own-application-adoption/v1", "schemas/stackkit-own-application-adoption-v1.schema.json"), Description: "The same result with target: releases, counts of accounts, organisations and attachments, and the first backup of the imported data; never an e-mail address or a value."}}
+	entry := func(operation, summary string, argv []string, mutates bool) Operation {
+		argv = append(append([]string{"app", "own", "--from-container", "{containerId}", "--into", "vault"}, argv...), "--json")
+		return existingContainerOperation(operation, summary, argv, []OptionalArgs{}, mutates, result)
+	}
+	return []Operation{
+		entry("application.import.plan", "Check whether an existing Vaultwarden container can hand its data to the installed, still empty vault; returns the plan digest. Changes nothing.", []string{"--phase", "plan"}, false),
+		entry("application.import", "Stop the reviewed original (kept, restart policy no), copy and verify its data into the installed vault, start that, check the owner's account and run a backup; any failure brings back the empty vault and starts the original (outcome rolled_back or rollback_failed).", []string{"--phase", "adopt", "--plan-digest", "{planDigest}", "--operation-id", "{operationId}", "--owner-approve"}, true),
+		entry("application.import.verify", "Read the import: its record, the vault's release and owner account, the backup of the imported data and the retention deadline.", []string{"--phase", "verify"}, false),
+		entry("application.import.restore-original", "Recover an unfinished import at any time, or return to the original within 7 days: keeps a verified second copy of the imported vault, puts the empty one back and starts the original.", []string{"--restore-original", "--operation-id", "{operationId}", "--owner-approve"}, true),
+		entry("application.import.release-original", "Remove the stopped original after the owner confirms and a backup of the imported data succeeded; its data source stays. Never automatic.", []string{"--release-original", "--operation-id", "{operationId}", "--owner-approve"}, true),
+	}
+}
+
+func existingContainerOperation(operation, summary string, argv []string, optional []OptionalArgs, mutates bool, result []Outcome) Operation {
+	return Operation{Operation: operation, Status: StatusAvailable, SinceRelease: SincePending, Summary: summary, Command: "stackkit app own", Argv: argv, OptionalArgs: optional, Mutates: mutates, Requires: Requirements{OwnerApproval: mutates}, Inputs: []Input{}, Results: result, Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed}}
 }

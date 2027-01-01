@@ -197,6 +197,45 @@ derived encryption keys and encrypted vault contents.
    declares `SIGNUPS_ALLOWED=false`; if the administrator panel exposes the
    setting, confirm it remains disabled after the invitation is prepared.
 
+## An existing Vaultwarden on this server
+
+A person who already runs Vaultwarden in a container of its own on this server
+can bring its data along instead of starting with an empty vault. Do this
+**before** anybody creates an account in the installed vault; an import never
+mixes two vaults.
+
+1. `stackkit app own --from-container <container> --into vault --phase plan --json`
+   changes nothing and says whether it is possible. Show the person every refused
+   and changed row in plain words. Two refusals the person can clear in the old
+   vault: the owner's account there must have the homelab owner's e-mail address,
+   and a second factor must be an authenticator app, because a security key, Duo
+   or YubiKey belongs to the old address.
+2. Only after the person agrees, run `--phase adopt` with the `planDigest` of that
+   plan, a new `--operation-id` and `--owner-approve`. The old vault stops for
+   good and there is no vault for about the time the plan names. On any failure
+   the old one runs again and the installed one is empty as before.
+3. The person then signs in through the Hub with the **same e-mail address and
+   master password** as before. No account is created and nobody is invited.
+4. Every phone, computer and browser extension needs the **new address** (see
+   [Native Vault clients](#native-vault-clients-hub-issued-app-oidc-session)) and
+   a new sign-in there.
+5. **Attachments** open only in the vault's web page, not in the apps.
+6. Other people in the old vault keep their accounts. Each needs an account in
+   this homelab to reach the vault, and then steps 3 to 5.
+
+The old container stays, stopped. Within 7 days `--restore-original` returns to
+it; entries saved since the import are then only in the second copy whose volume
+the result names. `--release-original` removes the old container once the person
+confirms and a backup ran after the import. Never delete its volume or folder for
+the person: it is the last copy of the old vault. After a power cut in the middle,
+StackKits refuses other changes with `application_import_open` until
+`--restore-original` has run.
+
+An agent never asks for the master password to check the result. Ask the person
+to open one old entry and one old attachment in the web page.
+Details and every refusal: `docs/OWN_APPLICATIONS.md`, "Bring an existing
+Vaultwarden into the installed vault".
+
 ## Invitation and personal account
 
 The closed-signup default means that an administrator must invite the owner's
