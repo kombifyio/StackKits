@@ -143,6 +143,7 @@ func (r *repairer) repairSSH(ctx context.Context) error {
 		} else if err == nil && !settled {
 			return blocked("ssh listens on other addresses or ports than sshd is set up for; reloading it could close the port you sign in on")
 		}
+		return r.repairCloudSignIn(ctx)
 	}
 	password, _ := r.control(ControlSSHPassword)
 	root, _ := r.control(ControlSSHRootLogin)
@@ -206,6 +207,41 @@ func (r *repairer) repairSSH(ctx context.Context) error {
 		return errors.New("the new sshd configuration would no longer accept your proven key login, so the previous one was restored")
 	}
 	return nil
+}
+
+// repairCloudSignIn switches the password sign-in of a Cloud server off for the
+// account this run was started from, with the same way back as its first setup.
+func (r *repairer) repairCloudSignIn(ctx context.Context) error {
+	e := r.engine
+	if r.apply {
+		if err := e.finishSSHReturn(ctx); err != nil {
+			return err
+		}
+	}
+	login, problem := r.obs.provenLogin(ctx)
+	if problem != "" {
+		return &blockedError{code: ReasonNoAuthorizedKey, reason: loginRefusal(problem)}
+	}
+	if !e.canBecomeRoot(ctx, login.user) {
+		return blocked("the account in use could not be shown to administer this server")
+	}
+	account, problem := r.obs.accountWithKey(ctx, login.user, loginProofWindow)
+	if problem != "" {
+		return &blockedError{code: ReasonNoAuthorizedKey, reason: loginRefusal(problem)}
+	}
+	content, goal := cloudSignInKeyOnly, CloudSignInKeyOnly
+	if root, _ := r.control(ControlSSHRootLogin); login.user == "root" || root.State == StateException {
+		content, goal = cloudSignInRootKey, CloudSignInRootKey
+	}
+	r.changes = append(r.changes, "write "+CloudSSHDropIn+" (0600)")
+	if !r.apply {
+		return nil
+	}
+	problem, err := e.changeCloudSignIn(ctx, content, goal, account)
+	if err == nil && problem != "" {
+		return blocked("%s", problem)
+	}
+	return err
 }
 
 func (r *repairer) readPrevious(path string) ([]byte, bool) {

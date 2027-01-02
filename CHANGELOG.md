@@ -903,7 +903,80 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.106 (2027-01-02)
+
+### Fixed
+
+* **catalog:** raise installed images to their newest versions
+* **api:** pin rollout init to the release provider mirror
+
+## 0.72.105 (2027-01-02)
+
+### Highlights
+
+- You can preview a server migration before the destination staging folder exists.
+- The migration itself still requires separate physical disks.
+
+### Added
+
+* **compiler:** admit a one-person business workplace
+* **homelab:** one approval sets up a cloud server too, and passwords can go off later
+
+### Fixed
+
+* **hostdrive:** allow server migration preview on missing staging parent and distinguish disk independence
+
+## 0.72.104 (2027-01-01)
+
+### Highlights
+
+- You can store a second backup copy on a mounted SMB or NFS share that passes the storage checks.
+
+### Added
+
+* **hostdrive:** support qualified SMB/NFS shares as backup copy targets
+
+### Fixed
+
+* **hostdrive:** qualify NAS app-user writes and fence stopped writers
+
+## 0.72.103 (2027-01-01)
+
+### Highlights
+
+- If a different StackKits release wrote a stored plan, the command line identifies that release and leaves the server unchanged.
+- App access checks keep working after the operating system updates its trusted root certificates.
+
+### Fixed
+
+* **cli:** a restored plan names the release that wrote it
+* **identity:** a system update of the public certificates no longer stops app access
+
+## 0.72.102 (2027-01-01)
+
+### Highlights
+
+- During the first setup of a cloud server, StackKits keeps your existing SSH sign-in settings until it verifies that your SSH key works.
+
+### Fixed
+
+* **hostsecurity:** the first setup of a cloud server no longer locks its owner out
+
+## 0.72.101 (2027-01-01)
+
+### Highlights
+
+- The release process skips builds for components whose inputs have stayed the same.
+
+### Changed
+
+* **delivery:** release only the parts whose inputs changed
+
 ## 0.72.100 (2027-01-01)
+
+### Highlights
+
+- You can use your homelab’s name, logo, colors and background on the Hub, the sign-in page and supported apps.
 
 ### Added
 
@@ -911,11 +984,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## 0.72.99 (2027-01-01)
 
+### Highlights
+
+- If Cloud cannot confirm that it emailed a guest, your home server sends a one-time sign-in link.
+- A device that already has a VPN connection can still check its status and confirm it while an app awaits its first connection at home.
+
 ### Fixed
 
 * **household:** mail a guest from home unless Cloud confirmed its own mail
 
 ## 0.72.98 (2027-01-01)
+
+### Highlights
+
+- You can share an app with someone who uses it away from home once their device has connected to your home network.
+- After a change to your server hardware or address, you can apply your plan again.
+- If a scheduled backup cannot start because a change to your server is still running, StackKits stops after three attempts and reports the missed backup.
 
 ### Added
 

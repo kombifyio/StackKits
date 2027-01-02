@@ -32,6 +32,47 @@ var hostPublicRootBundles = []string{
 	"/etc/ssl/cert.pem",
 }
 
+// hostPublicRoots are the public roots this server trusts now.
+func hostPublicRoots() []byte {
+	for _, path := range hostPublicRootBundles {
+		raw, err := os.ReadFile(path) // #nosec G304 -- fixed system CA bundle locations.
+		if err == nil && len(raw) > 0 {
+			if !bytes.HasSuffix(raw, []byte("\n")) {
+				raw = append(raw, '\n')
+			}
+			return raw
+		}
+	}
+	return nil
+}
+
+// homeCABundle splits a bundle made now into the public roots and the home's
+// own. Any other file answers false.
+func homeCABundle(content []byte) (home []byte, bundle bool) {
+	public := hostPublicRoots()
+	if len(public) == 0 {
+		return nil, false
+	}
+	return bytes.CutPrefix(content, public)
+}
+
+// installedRootsRecord names the digest of the CA bundle StackKits installed
+// beside it. The system updates its public roots by itself between two Applies;
+// with the record a bundle of older public roots is told from a changed one.
+func installedRootsRecord(name string) string { return name + ".sha256" }
+
+func installedRootsDigest(content []byte) []byte {
+	sum := sha256.Sum256(content)
+	return []byte(hex.EncodeToString(sum[:]))
+}
+
+// olderPublicRoots reports that installed is exactly the bundle StackKits wrote
+// and differs from the expected one in the public roots only.
+func olderPublicRoots(installed, recorded, expected []byte) bool {
+	home, bundle := homeCABundle(expected)
+	return bundle && bytes.HasSuffix(installed, home) && bytes.Equal(recorded, installedRootsDigest(installed))
+}
+
 // homeIdentityCABundle concatenates the host's public roots with the home CA
 // root (Basement). A Cloud node has no home CA: its identity route uses public
 // TLS, or, on a managed kombify.me home, the delivered Cloudflare origin
@@ -39,16 +80,7 @@ var hostPublicRootBundles = []string{
 // identity route inside the server, so it needs that root as well (ADR-0047).
 func homeIdentityCABundle(workspace string) ([]byte, error) {
 	var bundle bytes.Buffer
-	for _, path := range hostPublicRootBundles {
-		raw, err := os.ReadFile(path) // #nosec G304 -- fixed system CA bundle locations.
-		if err == nil && len(raw) > 0 {
-			bundle.Write(raw)
-			if !bytes.HasSuffix(raw, []byte("\n")) {
-				bundle.WriteByte('\n')
-			}
-			break
-		}
-	}
+	bundle.Write(hostPublicRoots())
 	root, _, err := localevidence.BasementStepCARootCAPEM(workspace)
 	switch {
 	case err == nil:

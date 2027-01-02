@@ -74,9 +74,13 @@ const loginGuidance = "keep this session open, sign in to this server over ssh a
 // of the running boot. The journal itself sets _UID, so an unprivileged
 // process cannot write such a line.
 func (o *observation) recentKeyLogins(ctx context.Context, user string) []keyLogin {
+	return o.keyLogins(ctx, user, loginProofWindow)
+}
+
+func (o *observation) keyLogins(ctx context.Context, user string, window time.Duration) []keyLogin {
 	now := o.now()
 	output, err := o.engine.run(ctx, "journalctl", "--boot", "--quiet", "--no-pager", "--output=json", "--output-fields=MESSAGE",
-		"--since=@"+strconv.FormatInt(now.Add(-loginProofWindow).Unix(), 10), "--grep=^Accepted publickey for ",
+		"--since=@"+strconv.FormatInt(now.Add(-window).Unix(), 10), "--grep=^Accepted publickey for ",
 		"_UID=0", "SYSLOG_IDENTIFIER=sshd", "SYSLOG_IDENTIFIER=sshd-session")
 	if err != nil || output.ExitCode != 0 {
 		return nil
@@ -96,7 +100,7 @@ func (o *observation) recentKeyLogins(ctx context.Context, user string) []keyLog
 			continue
 		}
 		at := time.UnixMicro(micros)
-		if at.After(now) || now.Sub(at) > loginProofWindow {
+		if at.After(now) || now.Sub(at) > window {
 			continue
 		}
 		logins = append(logins, keyLogin{address: match[2], fingerprint: match[3], at: at})
@@ -108,13 +112,27 @@ func (o *observation) recentKeyLogins(ctx context.Context, user string) []keyLog
 // the account by key alone, the key is still listed without restrictions, and
 // neither the key file nor sshd's configuration changed since the login.
 func (o *observation) stillValid(ctx context.Context, user string, login keyLogin) bool {
-	settings, ok := o.engine.keyLoginSettings(ctx, ownLogin{user: user, address: login.address})
+	key, files := o.listedKeyFiles(ctx, ownLogin{user: user, address: login.address}, login.fingerprint)
+	return key != nil && o.unchangedSince(ctx, login.at, files...)
+}
+
+// listedKey is the key of this login, if sshd admits the account by key alone
+// and the key is still listed for it without restrictions.
+func (o *observation) listedKey(ctx context.Context, login ownLogin, fingerprint string) (ssh.PublicKey, bool) {
+	key, _ := o.listedKeyFiles(ctx, login, fingerprint)
+	return key, key != nil
+}
+
+// listedKeyFiles also names the files that decide about the key.
+func (o *observation) listedKeyFiles(ctx context.Context, login ownLogin, fingerprint string) (ssh.PublicKey, []string) {
+	user := login.user
+	settings, ok := o.engine.keyLoginSettings(ctx, login)
 	if !ok {
-		return false
+		return nil, nil
 	}
 	home, found := o.accountHomes()[user]
 	if !found || o.accountExpired(user) {
-		return false
+		return nil, nil
 	}
 	patterns := strings.Fields(strings.Join(settings.values["authorizedkeysfile"], " "))
 	for _, pattern := range patterns {
@@ -129,16 +147,19 @@ func (o *observation) stillValid(ctx context.Context, user string, login keyLogi
 		if err != nil {
 			continue
 		}
-		listed, usable := ownKeyListed(raw, login.fingerprint)
-		if listed {
+		key, usable := ownKeyListed(raw, fingerprint)
+		if key != nil {
+			if !usable {
+				return nil, nil
+			}
 			files := []string{file}
 			if revoked := settings.values["revokedkeys"]; len(revoked) > 0 && !strings.EqualFold(revoked[0], "none") {
 				files = append(files, revoked[0])
 			}
-			return usable && o.unchangedSince(ctx, login.at, files...)
+			return key, files
 		}
 	}
-	return false
+	return nil, nil
 }
 
 // keyLoginSettings asks sshd what applies to this login and reports whether a
@@ -165,15 +186,15 @@ func (e Engine) keyLoginSettings(ctx context.Context, login ownLogin) (sshdObser
 // ownKeyListed finds the key in an authorized_keys file. sshd uses the first
 // entry of a key, so a restricted one (a forced command, an address or an end
 // date) is not passed over for a later one.
-func ownKeyListed(raw []byte, fingerprint string) (listed, usable bool) {
+func ownKeyListed(raw []byte, fingerprint string) (listed ssh.PublicKey, usable bool) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		key, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
 		if err != nil || ssh.FingerprintSHA256(key) != fingerprint {
 			continue
 		}
-		return true, len(options) == 0 && !strings.Contains(comment, kombifyChannelKeyComment)
+		return key, len(options) == 0 && !strings.Contains(comment, kombifyChannelKeyComment)
 	}
-	return false, false
+	return nil, false
 }
 
 // accountExpired reads the account's end date (days since 1970) from

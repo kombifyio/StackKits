@@ -14,7 +14,7 @@ package foundation
 
 _architectureV2RedroidImage:       {ref: "docker.io/redroid/redroid:16.0.0-250627", digest: "sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f"}
 _architectureV2DockurWindowsImage: {ref: "ghcr.io/dockur/windows:6.06", digest: "sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea"}
-_architectureV2BrowserlessImage:   {ref: "ghcr.io/browserless/chromium:v2.68.0", digest: "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4"}
+_architectureV2BrowserlessImage:   {ref: "ghcr.io/browserless/chromium:v2.69.0", digest: "sha256:b909e5649f45ad0588d2b1942c6877ed3b0bead76bf14c330bc9c1f5669fbe50"}
 
 _architectureV2RedroidStack:       _architectureV2WorkloadTerramateStack & {_slug: "redroid", _placement: {scope: "node-local", cardinality: "one-per-node"}}
 _architectureV2DockurWindowsStack: _architectureV2WorkloadTerramateStack & {_slug: "dockur-windows", _placement: {scope: "node-local", cardinality: "one-per-node"}}
@@ -374,7 +374,7 @@ _architectureV2DevTestEmulatorModules: [{
 	renderUnits: [{
 		id: "browserless", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"]
 		templateRef: "builtin://workloads/browserless/bundle/v2.json", version: "2.0.0"
-		contractHash: "sha256:e0d6390bf6b017de3c903e0c4930ae859228c9bba80eda617a0eaa592fd45233"
+		contractHash: "sha256:a5afa1a76d7dde4646393913f7669cc3e12fc4db03770350e63a953d0dff8944"
 		publicInputRefs: ["delivery-route"]
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		secretInputRefs: ["token"]

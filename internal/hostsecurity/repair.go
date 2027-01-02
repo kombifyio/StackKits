@@ -83,7 +83,7 @@ type RepairReport struct {
 }
 
 // blockedError marks a refusal made before the change that would have been
-// unsafe. Nothing the step was about to do has happened.
+// unsafe, or after its way back is proven. Nothing of the step is left.
 type blockedError struct {
 	reason string
 	code   string

@@ -905,22 +905,44 @@ type dockerWriters struct{}
 func DockerWriters() WriterControl { return dockerWriters{} }
 
 func (dockerWriters) Writers(ctx context.Context, folder string) ([]FencedWriter, error) {
-	reading, _, err := containersReading(ctx, folder)
+	reading, _, err := containersUsing(ctx, folder, true)
 	if err != nil || len(reading) == 0 {
 		return nil, err
 	}
-	out, err := run(ctx, "docker", append([]string{"inspect", "--format", "{{.Name}}\t{{.HostConfig.RestartPolicy.Name}}"}, reading...)...)
+	out, err := run(ctx, "docker", append([]string{"inspect", "--format", "{{.Name}}\t{{.HostConfig.RestartPolicy.Name}}\t{{.State.Running}}\t{{.State.ExitCode}}"}, reading...)...)
 	if err != nil {
 		return nil, err
 	}
+	return selectFencedWriters(out), nil
+}
+
+// selectFencedWriters parses docker inspect lines and keeps every running
+// container plus any stopped/restarting container whose restart policy would
+// bring it back or that exited non-zero (e.g. crashed on a NAS outage before
+// guard ran). Containers deliberately stopped cleanly with restart=no stay off.
+func selectFencedWriters(inspectOutput string) []FencedWriter {
 	var writers []FencedWriter
-	for line := range strings.Lines(out) {
-		name, policy, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if name = strings.TrimPrefix(name, "/"); name != "" {
-			writers = append(writers, FencedWriter{Name: name, RestartPolicy: policy})
+	for line := range strings.Lines(inspectOutput) {
+		fields := strings.Split(strings.TrimSpace(line), "\t")
+		if len(fields) < 2 {
+			continue
 		}
+		name := strings.TrimPrefix(fields[0], "/")
+		if name == "" {
+			continue
+		}
+		policy := fields[1]
+		running := len(fields) < 3 || fields[2] == "true"
+		exitCode := "0"
+		if len(fields) >= 4 && fields[3] != "" {
+			exitCode = fields[3]
+		}
+		if !running && (policy == "" || policy == "no") && exitCode == "0" {
+			continue
+		}
+		writers = append(writers, FencedWriter{Name: name, RestartPolicy: policy})
 	}
-	return writers, nil
+	return writers
 }
 
 func (dockerWriters) Stop(ctx context.Context, writers []FencedWriter) error {

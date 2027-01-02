@@ -370,10 +370,26 @@ func returnRestoredPhotos(ctx context.Context, workspace string, policy localbac
 	}
 }
 
-// withPhotoDrives mounts every named drive and reads all repositories at once.
+// withPhotoDrives mounts every named drive (or checks a selected NAS share) and
+// reads all repositories at once.
 func withPhotoDrives(ctx context.Context, driveIDs, repositories []string, read func([]string) error) error {
 	if len(driveIDs) == 0 {
 		return read(repositories)
+	}
+	if hostdrive.IsNASVolume(driveIDs[0]) {
+		selection, err := hostdrive.LoadSelection(getWorkDir())
+		if err != nil || !selection.IsNAS() || selection.UUID != driveIDs[0] {
+			return fmt.Errorf("%w: photos are on the share %s", hostdrive.ErrNotAttached, driveIDs[0])
+		}
+		root, err := hostdrive.CheckNASBackupMount(selection)
+		if err != nil {
+			return err
+		}
+		repository, err := hostdrive.FindLibraries(root)
+		if err != nil {
+			return err
+		}
+		return withPhotoDrives(ctx, driveIDs[1:], append(slices.Clone(repositories), repository), read)
 	}
 	drives, err := connectedDrives(ctx)
 	if err != nil {

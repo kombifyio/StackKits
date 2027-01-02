@@ -64,6 +64,9 @@ func prepareNASBinding(cmd *cobra.Command, point string, request hostdrive.Bindi
 	if decision := storagequalify.EvaluatePlacement(placement); decision.Reason != storagequalify.ReasonMountNotQualified {
 		return zero, fmt.Errorf("%s (%s)", decision.Detail, decision.Reason)
 	}
+	if selection, err := hostdrive.LoadSelection(workspace); err == nil && selection.UUID == share.VolumeID() {
+		return zero, errors.New("this share is in use for backups; use a separate share for application data")
+	}
 	records, err := hostdrive.LoadBindings(workspace)
 	if err != nil {
 		return zero, err
@@ -230,6 +233,95 @@ func storePlace(ctx context.Context, endpoint, reference string, server []storag
 	return target
 }
 
+// qualifyNASBackupTarget checks that an SMB or NFS share is admitted,
+// qualified, separate from live application bindings and independent of this
+// server's own disks before storing backup copies on it.
+func qualifyNASBackupTarget(cmd *cobra.Command, workspace, point, repository string) (hostdrive.NASShare, storagequalify.NASQualification, string, error) {
+	var zero hostdrive.NASShare
+	var zeroQ storagequalify.NASQualification
+	ctx := cmd.Context()
+	share, err := hostdrive.FindNAS(ctx, point)
+	if err != nil {
+		return zero, zeroQ, "", err
+	}
+	if records, err := hostdrive.LoadBindings(workspace); err != nil {
+		return zero, zeroQ, "", err
+	} else {
+		for _, record := range records {
+			if record.VolumeID == share.VolumeID() || record.MountPoint == share.MountPoint {
+				return zero, zeroQ, "", errors.New("this share is already in use for application data; use a separate share or drive for backups")
+			}
+		}
+	}
+	placement := storagequalify.PlacementRequest{
+		App:    storagequalify.AppBackup,
+		Class:  storagequalify.ClassBackup,
+		Target: share.Protocol,
+	}
+	if decision := storagequalify.EvaluatePlacement(placement); decision.Reason != storagequalify.ReasonMountNotQualified {
+		return zero, zeroQ, "", fmt.Errorf("%s (%s)", decision.Detail, decision.Reason)
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Checking %s: it is unmounted, cut off from this server and mounted again. This can take a few minutes.\n", share.Source)
+	qualified := share.Qualify(ctx, storagequalify.NeededAccess(placement.Class))
+	if !qualified.Qualified() {
+		return zero, qualified, "", nasRefusal(share, qualified)
+	}
+	placement.NAS = &qualified
+	if err := requirePlacement(placement); err != nil {
+		return zero, qualified, "", err
+	}
+	server := serverPlaces(ctx, repository)
+	place := nasAddressesPlace(share.Protocol, share.VolumeID(), share.Addresses, server)
+	if err := requireOwnPlace(share.Source, place, server); err != nil {
+		return zero, qualified, "", err
+	}
+	return share, qualified, place.BackingID, nil
+}
+
+func nasAddressesPlace(protocol storagequalify.TargetType, volumeID string, addresses []netip.Addr, server []storagequalify.CopyTarget) storagequalify.CopyTarget {
+	target := storagequalify.CopyTarget{Name: placeDrive, Type: protocol}
+	if len(addresses) == 0 {
+		return target
+	}
+	if slices.ContainsFunc(addresses, hostdrive.OwnAddress) {
+		target.BackingID = volumeID
+		for _, place := range server {
+			target.Members = append(append(target.Members, place.BackingID), place.Members...)
+		}
+		return target
+	}
+	home := slices.ContainsFunc(addresses, func(a netip.Addr) bool { a = a.Unmap(); return a.IsPrivate() || a.IsLinkLocalUnicast() })
+	if !home || !hostdrive.VirtualMachine() {
+		target.BackingID = volumeID
+	}
+	return target
+}
+
+func nasSelectionPlace(ctx context.Context, selection hostdrive.Selection, server []storagequalify.CopyTarget) storagequalify.CopyTarget {
+	target := storagequalify.CopyTarget{Name: placeDrive, Type: selection.NAS.Protocol}
+	if selection.NAS.Host != "" {
+		lookup, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if addresses, err := net.DefaultResolver.LookupNetIP(lookup, "ip", selection.NAS.Host); err == nil && len(addresses) != 0 {
+			return nasAddressesPlace(selection.NAS.Protocol, selection.UUID, addresses, server)
+		}
+	}
+	if selection.BackingID != "" {
+		target.BackingID = selection.BackingID
+	}
+	return target
+}
+
+func requireOwnPlace(name string, place storagequalify.CopyTarget, server []storagequalify.CopyTarget) error {
+	report := storagequalify.EvaluateIndependence(append(slices.Clone(server), place))
+	for _, reason := range report.NotIndependentReasons {
+		if reason.Code == storagequalify.ReasonSharedBacking && slices.Contains(reason.Targets, placeDrive) {
+			return fmt.Errorf("%s holds no second copy: %s (%s)", name, reason.Detail, reason.Code)
+		}
+	}
+	return nil
+}
+
 // backupPlaces says how many of the places chosen for this server's data and
 // its copies are lost one without the other. It says nothing about whether a
 // copy is current: each copy has a state of its own.
@@ -237,10 +329,15 @@ func backupPlaces(ctx context.Context, workspace, repository string) *storagequa
 	places := serverPlaces(ctx, repository)
 	server := slices.Clone(places)
 	if selection, err := hostdrive.LoadSelection(workspace); err == nil {
-		place := storagequalify.CopyTarget{Name: placeDrive, Type: storagequalify.TargetLocalHDD, BackingID: selection.BackingID}
-		if drives, err := connectedDrives(ctx); err == nil {
-			if drive, err := hostdrive.Find(drives, selection.UUID); err == nil {
-				place = drivePlace(drive)
+		var place storagequalify.CopyTarget
+		if selection.IsNAS() {
+			place = nasSelectionPlace(ctx, selection, server)
+		} else {
+			place = storagequalify.CopyTarget{Name: placeDrive, Type: storagequalify.TargetLocalHDD, BackingID: selection.BackingID}
+			if drives, err := connectedDrives(ctx); err == nil {
+				if drive, err := hostdrive.Find(drives, selection.UUID); err == nil {
+					place = drivePlace(drive)
+				}
 			}
 		}
 		places = append(places, place)

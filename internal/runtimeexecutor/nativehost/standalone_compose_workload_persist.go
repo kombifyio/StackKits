@@ -64,6 +64,11 @@ func (o *osStandaloneComposeWorkloadOperations) persistFiles(project standaloneC
 		if !result.Installed || !result.FileSynced {
 			return errors.New("standalone Compose persistence did not prove an installed private artifact")
 		}
+		if _, bundle := homeCABundle(content); bundle {
+			if _, err := view.WriteAtomic0600(installedRootsRecord(name), installedRootsDigest(content)); err != nil {
+				return fmt.Errorf("record the installed CA bundle %s: %w", name, err)
+			}
+		}
 	}
 	return nil
 }
@@ -188,6 +193,9 @@ func verifyPersistedFiles(project standaloneComposeProject, files map[string][]b
 			return errors.New("standalone Compose runtime custody is unavailable")
 		}
 		if !bytes.Equal(actual, expected) {
+			if recorded, _, err := transaction.ReadStable(installedRootsRecord(name)); err == nil && olderPublicRoots(actual, recorded, expected) {
+				continue
+			}
 			return &StandaloneComposeDriftError{projectRef: project.name}
 		}
 	}

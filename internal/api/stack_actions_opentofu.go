@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	skerrors "github.com/kombifyio/stackkits/internal/errors"
+	opentofu "github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	sshpin "github.com/kombifyio/stackkits/internal/ssh"
 	stackaction "github.com/kombifyio/stackkits/internal/stackaction"
 	"github.com/kombifyio/stackkits/internal/tofu"
@@ -27,16 +30,19 @@ func runOpenTofuRolloutStackAction(ctx context.Context, resp stackActionResponse
 		return resp, http.StatusBadGateway, runtimeTargetPrepareErrorStackAction("runtime_target_prepare_failed", "Runtime target preparation failed", remoteErr)
 	}
 	recordRuntimeTargetHostKeyStackAction(&resp, remote)
-	opts := []tofu.ExecutorOption{tofu.WithWorkDir(resp.TofuDir), tofu.WithAutoApprove(true), tofu.WithTimeout(stackActionExecutionTimeout)}
+	opts := []tofu.ExecutorOption{
+		tofu.WithWorkDir(resp.TofuDir), tofu.WithAutoApprove(true), tofu.WithTimeout(stackActionExecutionTimeout),
+		tofu.WithoutInheritedEnv(tofu.OfflineInheritedEnv...), tofu.WithoutEnvPrefix("TF_LOG", "TF_CLI_ARGS_"),
+		tofu.WithEnv(rolloutTofuEnv(resp.TofuDir, remoteEnv(remote))...),
+	}
 	if remote != nil {
-		opts = append(opts, tofu.WithEnv(remote.env...))
 		resp.Checks = append(resp.Checks, stackActionCheck{Name: "remote_docker_host", Status: "ok", Detail: remote.dockerHost})
 	}
 	exec := tofu.NewExecutor(opts...)
 	var result *tofu.Result
 	var err error
 	ctx, initSpan := startStackActionOperationSpan(ctx, resp, "tofu_init")
-	result, err = exec.Init(ctx)
+	result, err = exec.InitReadonly(ctx)
 	initErr := stackActionOperationResultError("tofu_init", result, err)
 	finishStackActionOperationSpan(initSpan, resp, "tofu_init", initErr)
 	if initErr != nil {
@@ -105,6 +111,32 @@ func runOpenTofuRolloutStackAction(ctx context.Context, resp stackActionResponse
 		}
 	}
 	return updated, http.StatusOK, nil
+}
+
+// rolloutTofuEnv pins init to the root's release provider mirror. A caller
+// environment cannot replace that file or point init at a plugin cache.
+func rolloutTofuEnv(tofuDir string, remote []string) []string {
+	env := []string{
+		"TF_CLI_CONFIG_FILE=" + filepath.Join(tofuDir, opentofu.CLIConfigFile),
+		"TF_CLI_ARGS=-no-color",
+	}
+	for _, entry := range remote {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "TF_CLI_CONFIG_FILE", "TF_CLI_ARGS", "TF_CLI_ARGS_init", "TF_PLUGIN_CACHE_DIR", "TF_DATA_DIR", "TF_ENCRYPTION", "TOFU_CLI_CONFIG_FILE":
+			continue
+		default:
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
+func remoteEnv(remote *preparedRuntimeTargetStackAction) []string {
+	if remote == nil {
+		return nil
+	}
+	return remote.env
 }
 
 func stackActionDeploymentRefs(refs []deploymentcontract.DeploymentRef) []stackaction.DeploymentRef {

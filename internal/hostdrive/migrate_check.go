@@ -111,8 +111,16 @@ func (s migrationSession) checkDrives(h BindingHost, drives []Drive, preview boo
 	if err != nil {
 		return err
 	}
-	if source.UUID == dest.UUID || !independent(source, dest) || s.Source.onDrive() && s.Destination.onDrive() && overlaps(source.MountPoint, dest.MountPoint) {
+	if source.UUID == dest.UUID || s.Source.onDrive() && s.Destination.onDrive() && overlaps(source.MountPoint, dest.MountPoint) {
 		return ErrChanged
+	}
+	if !independent(source, dest) {
+		if !preview {
+			return errors.New("source and destination are not proven to be separate physical disks")
+		}
+		if !source.Physical.Virtual && !dest.Physical.Virtual {
+			return errors.New("source and destination are on the same physical disk")
+		}
 	}
 	if !preview && !s.Recovery.valid(source, dest) {
 		return ErrRecoveryRequired

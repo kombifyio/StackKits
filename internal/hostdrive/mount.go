@@ -413,7 +413,19 @@ func mountForMedia(ctx context.Context, drive Drive, readOnly bool) (string, err
 // containersReading names the running containers that use the folder or one in
 // it, and those that only use one above it, also through a link.
 func containersReading(ctx context.Context, point string) (reading, above []string, _ error) {
-	out, err := run(ctx, "docker", "ps", "--quiet")
+	return containersUsing(ctx, point, false)
+}
+
+// containersUsing names the containers that mount point (or a path below it)
+// and those that mount an ancestor. When includeStopped is true it inspects
+// exited/restarting containers too so a writer that stopped on an outage before
+// the guard ran is still fenced and resumed.
+func containersUsing(ctx context.Context, point string, includeStopped bool) (reading, above []string, _ error) {
+	args := []string{"ps", "--quiet"}
+	if includeStopped {
+		args = append(args, "--all")
+	}
+	out, err := run(ctx, "docker", args...)
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, nil, nil
 	}

@@ -16,7 +16,7 @@ It does **not** install or configure a firewall, sshd hardening or fail2ban. Tho
 | Area | Owner |
 |------|-------|
 | Home sites | `stackkits-home-host-security-runtime`: nftables default-drop inbound admitting the LAN, overlay interfaces and container bridges; key-only sshd; fail2ban sshd jail; never cuts the management path |
-| Cloud sites | `stackkits-cloud-host-security-runtime`: nftables default-deny with declared-service ingress; key-only sshd without root login; fail2ban |
+| Cloud sites | `stackkits-cloud-host-security-runtime`: nftables default-deny with declared-service ingress; key-only sshd without root login as far as an own sign-in is proven, otherwise the open point is named; fail2ban |
 
 The earlier UFW-based script (`ModeLegacyV1`) has no live applier.
 

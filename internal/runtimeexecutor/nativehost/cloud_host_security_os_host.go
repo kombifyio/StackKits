@@ -226,14 +226,6 @@ func cloudFirewallPolicyFromExpectation(expectation CloudHostSecurityVerifyExpec
 	}
 }
 
-func cloudHardeningPolicyFromExpectation(expectation CloudHostSecurityVerifyExpectation) CloudHardeningPolicy {
-	return CloudHardeningPolicy{
-		Profile: expectation.HardeningProfile, TLSMinVersion: expectation.TLSMinVersion,
-		SSHKeyOnly: expectation.SSHKeyOnly, SSHRootLogin: expectation.SSHRootLogin,
-		BruteForceProtection: expectation.BruteForceProtection, AutomaticSecurityUpdates: expectation.AutomaticSecurityUpdates,
-	}
-}
-
 // observeFirewall lists the owned table and renders it back into the same
 // canonical form the owner installs, so the comparison is over meaning rather
 // than over nft's formatting.
@@ -271,57 +263,6 @@ func normalizeCloudHostRuleset(raw string) string {
 		}
 	}
 	return strings.Join(out, "\n") + "\n"
-}
-
-func (o *osCloudHostSecurityOperations) writeSSHHardening(ctx context.Context, policy CloudHardeningPolicy) error {
-	content := strings.Join([]string{
-		"# Managed by StackKits Cloud host security. Do not edit.",
-		"PasswordAuthentication no",
-		"KbdInteractiveAuthentication no",
-		"ChallengeResponseAuthentication no",
-		"PermitRootLogin no",
-		"PubkeyAuthentication yes",
-		"", // trailing newline
-	}, "\n")
-	if err := o.sshReloadMovesNothing(ctx); err != nil {
-		return err
-	}
-	if err := os.Remove(cloudHostSecurityLegacySSHDropIn); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove the superseded Cloud host-security sshd drop-in: %w", err)
-	}
-	if err := writeCloudHostSecuritySystemFile(cloudHostSecuritySSHDropIn, content); err != nil {
-		return err
-	}
-	if err := ensureCloudHostSecuritySSHDRuntimeDirectory(); err != nil {
-		return err
-	}
-	if _, err := o.runner.Run(ctx, cloudHostSecuritySSHDValidateArgs()); err != nil {
-		return fmt.Errorf("validate the hardened sshd configuration: %w", err)
-	}
-	if err := o.reloadSSHDIfActive(ctx); err != nil {
-		return err
-	}
-	_ = policy
-	return nil
-}
-
-// reloadSSHDIfActive hands the drop-in to an already running sshd. Ubuntu
-// socket-activates ssh, so ssh.service is normally inactive and systemd
-// refuses to reload it; every new connection then starts an sshd that reads
-// the drop-in anyway. The effective configuration is observed separately, so
-// declining an impossible reload does not weaken the postcondition.
-func (o *osCloudHostSecurityOperations) reloadSSHDIfActive(ctx context.Context) error {
-	raw, err := o.runner.Run(ctx, cloudHostSecurityIsActiveArgs("ssh"))
-	if err != nil {
-		return fmt.Errorf("observe the sshd service state: %w", err)
-	}
-	if strings.TrimSpace(string(raw)) != "active" {
-		return nil
-	}
-	if _, err := o.runner.Run(ctx, cloudHostSecurityReloadArgs("ssh")); err != nil {
-		return fmt.Errorf("reload sshd with the hardened configuration: %w", err)
-	}
-	return nil
 }
 
 // ensureManagedTooling installs the owner's own packages when the commands
@@ -398,25 +339,6 @@ func (o *osCloudHostSecurityOperations) verifyManagedUnits(ctx context.Context, 
 		if state := strings.TrimSpace(string(raw)); state != "enabled" && state != "static" && state != "enabled-runtime" {
 			return fmt.Errorf("%s is %q rather than enabled", unit, state)
 		}
-	}
-	return nil
-}
-
-type cloudHostSecuritySSHDSettings map[string]string
-
-func (s cloudHostSecuritySSHDSettings) satisfies(policy CloudHardeningPolicy) error {
-	if policy.SSHKeyOnly {
-		for _, key := range []string{"passwordauthentication", "kbdinteractiveauthentication"} {
-			if s[key] != "no" {
-				return fmt.Errorf("sshd still accepts %s", key)
-			}
-		}
-		if s["pubkeyauthentication"] != "yes" {
-			return errors.New("sshd does not accept public keys, which would lock out the execution channel")
-		}
-	}
-	if policy.SSHRootLogin == "disabled" && s["permitrootlogin"] != "no" {
-		return fmt.Errorf("sshd permits root login as %q", s["permitrootlogin"])
 	}
 	return nil
 }
@@ -675,25 +597,6 @@ func writeExecutionChannelFile(path, content string, mode os.FileMode, uid, gid 
 		_ = os.Chown(path, uid, gid)
 	}
 	return nil
-}
-
-func (o *osCloudHostSecurityOperations) observeSSHD(ctx context.Context) (cloudHostSecuritySSHDSettings, error) {
-	raw, err := o.runner.Run(ctx, cloudHostSecuritySSHDEffectiveArgs())
-	if err != nil {
-		return nil, fmt.Errorf("observe the effective sshd configuration: %w", err)
-	}
-	settings := cloudHostSecuritySSHDSettings{}
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
-		key, value, found := strings.Cut(strings.TrimSpace(line), " ")
-		if !found {
-			continue
-		}
-		settings[strings.ToLower(key)] = strings.TrimSpace(value)
-	}
-	if len(settings) == 0 {
-		return nil, errors.New("sshd reported no effective configuration")
-	}
-	return settings, nil
 }
 
 // ensureCloudHostSecuritySSHDRuntimeDirectory creates the privilege

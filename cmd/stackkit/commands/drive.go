@@ -146,18 +146,23 @@ empty drive is formatted, and only with --erase.`,
 		},
 	}
 	use := &cobra.Command{
-		Use: "use <drive>", Short: "Use a drive for backups, media or application libraries", Args: cobra.ExactArgs(1), Annotations: noObservation,
-		Long: `Use a drive for the second copy of the backup, media or application libraries.
+		Use: "use <drive|mount point>", Short: "Use a drive or NAS share for backups, media or application libraries", Args: cobra.ExactArgs(1), Annotations: noObservation,
+		Long: `Use a drive or mounted NAS share for the second copy of the backup, or a drive for media or application libraries.
 
 For a writable library, name each application with --app. This selects the
 drive without moving existing files. Use drive library move for that.
 
-For the backup, the first copy starts right away and every later backup run
-updates it. Existing media libraries are mounted read-only. For media only a new
-filesystem prepared with --erase is mounted for writing. The mount persists and
-the command prints the folder for storage.mediaRoot in the StackSpec.`,
+For the backup, name either a connected drive or a mounted SMB/NFS share from
+/etc/fstab (with nofail, x-systemd.mount-timeout and its own login). A NAS share
+is qualified before use. The first copy starts right away and every later backup
+run updates it. Existing media libraries are mounted read-only. For media only a
+new filesystem prepared with --erase is mounted for writing. The mount persists
+and the command prints the folder for storage.mediaRoot in the StackSpec.`,
 		Example: `  # Keep a second copy of the backup on a drive
   stackkit drive use 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --owner-approve
+
+  # Keep a second copy of the backup on a mounted NAS share
+  stackkit drive use /mnt/nas/backups --owner-approve
 
   # Prepare a new, empty drive and use it for the backup
   stackkit drive use /dev/sdb --erase --owner-approve
@@ -466,6 +471,22 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 			return fmt.Errorf("this server has no local backup to copy: %w", err)
 		}
 		repository = localRepositoryFolder(authority.Policy)
+		if filepath.IsAbs(id) && !strings.HasPrefix(id, "/dev/") {
+			if options.erase {
+				return errors.New("a network share is not formatted; repeat without --erase")
+			}
+			share, qualified, backingID, err := qualifyNASBackupTarget(cmd, workspace, id, repository)
+			if err != nil {
+				return err
+			}
+			if err := hostdrive.WithLock(workspace, func() error {
+				_, err := hostdrive.SelectNAS(workspace, share, qualified, backingID)
+				return err
+			}); err != nil {
+				return err
+			}
+			return runDriveSync(cmd, options)
+		}
 	}
 	drives, err := connectedDrives(ctx)
 	if err != nil {
@@ -622,7 +643,9 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 		}
 	case driveUseBackup:
 		selection, err := hostdrive.LoadSelection(workspace)
-		if len(args) == 1 && (err != nil || args[0] != selection.UUID && args[0] != selection.Label) {
+		matches := err == nil && (args[0] == selection.UUID || args[0] == selection.Label ||
+			selection.NAS != nil && (args[0] == selection.NAS.MountPoint || args[0] == selection.NAS.Source))
+		if len(args) == 1 && !matches {
 			if _, used := mediaDrive(cmd.Context(), args[0]); used {
 				return errors.New("this drive is in use for media; repeat with --for media to release it")
 			}
@@ -665,13 +688,27 @@ func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error 
 		return err
 	}
 	ctx := commandContext(cmd)
-	drives, err := connectedDrives(ctx)
-	if err != nil {
-		return err
-	}
-	drive, err := hostdrive.Find(drives, id)
-	if err != nil {
-		return err
+	var (
+		nasRoot, nasSource string
+		drive              hostdrive.Drive
+		fromNAS            bool
+	)
+	if filepath.IsAbs(id) && !strings.HasPrefix(id, "/dev/") {
+		var err error
+		nasRoot, nasSource, err = hostdrive.MountedNASRoot(id)
+		if err != nil {
+			return err
+		}
+		fromNAS = true
+	} else {
+		drives, err := connectedDrives(ctx)
+		if err != nil {
+			return err
+		}
+		drive, err = hostdrive.Find(drives, id)
+		if err != nil {
+			return err
+		}
 	}
 	secret, err := readRecoverySecret(cmd, options.keyFile, "Recovery key: ")
 	if err != nil {
@@ -681,17 +718,27 @@ func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error 
 	if err != nil {
 		return err
 	}
+	withSource := func(use func(root string) error) error {
+		if fromNAS {
+			return use(nasRoot)
+		}
+		return hostdrive.WithMounted(ctx, drive, true, use)
+	}
+	sourceName, useArg := drive.Name, drive.ID
+	if fromNAS {
+		sourceName, useArg = nasSource+" ("+nasRoot+")", nasRoot
+	}
 	if home {
-		return runDriveHomeRestore(cmd, drive, recovery, options)
+		return runDriveHomeRestore(cmd, sourceName, useArg, withSource, recovery, options)
 	}
 	result := driveRestoreResult{APIVersion: driveRestoreVersion, Folder: options.target}
-	err = hostdrive.WithMounted(ctx, drive, true, func(root string) error {
+	err = withSource(func(root string) error {
 		copies, err := hostdrive.FindCopies(root)
 		if err != nil {
 			return err
 		}
 		if len(copies) == 0 {
-			return fmt.Errorf("%s holds no complete backup copy", drive.Name)
+			return fmt.Errorf("%s holds no complete backup copy", sourceName)
 		}
 		result.Copy = copies[0].Copy
 		result.Restored, err = hostdrive.Restore(ctx, root, copies[0], recovery, options.target,
@@ -712,26 +759,26 @@ func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error 
 	return err // what could not be read, next to what was
 }
 
-// runDriveHomeRestore builds the lost home again from the drive, the same way
-// as from an off-site copy.
-func runDriveHomeRestore(cmd *cobra.Command, drive hostdrive.Drive, recovery age.Identity, options driveOptions) error {
+// runDriveHomeRestore builds the lost home again from the drive or NAS share,
+// the same way as from an off-site copy.
+func runDriveHomeRestore(cmd *cobra.Command, sourceName, useArg string, withSource func(func(string) error) error, recovery age.Identity, options driveOptions) error {
 	var result homeRestoreResult
-	err := hostdrive.WithMounted(commandContext(cmd), drive, true, func(root string) error {
+	err := withSource(func(root string) error {
 		store, err := hostdrive.OpenDrive(root, recovery)
 		if err != nil {
 			return err
 		}
 		defer store.Close()
-		place := homeRestorePlace{source: store, command: "drive restore", name: "the drive " + drive.Name, filesOnly: fmt.Sprintf(
+		place := homeRestorePlace{source: store, command: "drive restore", name: "the backup target " + sourceName, filesOnly: fmt.Sprintf(
 			"this copy on %s holds the files only, without the settings and keys of its server, so no home can be built from it; "+
-				"its files can still be restored with `stackkit drive restore %s --to <empty folder>`", drive.Name, drive.ID)}
+				"its files can still be restored with `stackkit drive restore %s --to <empty folder>`", sourceName, useArg)}
 		result, err = restoreHomeFrom(cmd, place, homeRestoreOptions{approved: options.approved, preview: options.preview,
 			nothingRemoved: options.nothingRemoved, copyID: options.copyID, openedWithRecoveryKey: true})
 		for _, reason := range store.Unreadable {
 			result.Missing = append(result.Missing, homeRestoreMissing{App: "another copy on the drive", Reason: reason})
 		}
 		if err != nil && len(store.Unreadable) != 0 {
-			err = fmt.Errorf("%w; a part of the drive cannot be read: %s", err, strings.Join(store.Unreadable, "; "))
+			err = fmt.Errorf("%w; a part of the backup target cannot be read: %s", err, strings.Join(store.Unreadable, "; "))
 		}
 		return err
 	})
@@ -739,24 +786,24 @@ func runDriveHomeRestore(cmd *cobra.Command, drive hostdrive.Drive, recovery age
 		return err
 	}
 	if !options.preview {
-		// The new server does not know the drive yet.
+		// The new server does not know the drive or share yet.
 		at := min(2, len(result.NextSteps))
-		result.NextSteps = slices.Insert(result.NextSteps, at, "stackkit backup run", "stackkit drive use "+drive.ID+" --owner-approve, to keep the copy on this drive")
+		result.NextSteps = slices.Insert(result.NextSteps, at, "stackkit backup run", "stackkit drive use "+useArg+" --owner-approve, to keep the copy on this target")
 	}
 	if options.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
 	}
-	writeDriveHomeRestore(cmd.OutOrStdout(), drive, result)
+	writeDriveHomeRestore(cmd.OutOrStdout(), sourceName, result)
 	return nil
 }
 
-func writeDriveHomeRestore(out io.Writer, drive hostdrive.Drive, result homeRestoreResult) {
+func writeDriveHomeRestore(out io.Writer, sourceName string, result homeRestoreResult) {
 	const layout = "2006-01-02 15:04"
 	what := "Restored from"
 	if result.State == homeRestoreFound {
 		what = "The home on"
 	}
-	_, _ = fmt.Fprintf(out, "%s %s: copy of %s, written by StackKits %s\n", what, drive.Name, result.Copy.At.Local().Format(layout), result.Copy.StackKitsVersion)
+	_, _ = fmt.Fprintf(out, "%s %s: copy of %s, written by StackKits %s\n", what, sourceName, result.Copy.At.Local().Format(layout), result.Copy.StackKitsVersion)
 	for _, group := range []struct {
 		title string
 		items []homeRestoreItem
@@ -822,27 +869,39 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 				returnErr = errors.Join(returnErr, recordErr)
 			}
 		}()
-		drives, err := connectedDrives(ctx)
-		if err != nil {
-			return err
-		}
-		drive, err := hostdrive.Find(drives, selection.UUID)
-		if err != nil && selection.Attached() {
-			return err
-		}
-		if err != nil {
-			return fmt.Errorf("%w: connect %s and run `stackkit drive sync`, or let the next backup run catch up", hostdrive.ErrNotAttached, selection.Name)
+		var (
+			withTarget func(func(string) error) error
+		)
+		if selection.IsNAS() {
+			root, err := hostdrive.CheckNASBackupMount(selection)
+			if err != nil {
+				return err
+			}
+			withTarget = func(use func(string) error) error { return use(root) }
+		} else {
+			drives, err := connectedDrives(ctx)
+			if err != nil {
+				return err
+			}
+			drive, err := hostdrive.Find(drives, selection.UUID)
+			if err != nil && selection.Attached() {
+				return err
+			}
+			if err != nil {
+				return fmt.Errorf("%w: connect %s and run `stackkit drive sync`, or let the next backup run catch up", hostdrive.ErrNotAttached, selection.Name)
+			}
+			withTarget = func(use func(string) error) error { return hostdrive.WithMounted(ctx, drive, false, use) }
 		}
 		authority, err := inspectHomeBackupAuthority(ctx, workspace, specFile)
 		if err != nil {
 			return err
 		}
 		if !hostdrive.HasRepository(localRepositoryFolder(authority.Policy)) {
-			// A drive chosen before the first backup is no failure: that backup
+			// A drive or share chosen before the first backup is no failure: that backup
 			// starts the first copy, and until then the status says it waits.
 			return nil
 		}
-		return hostdrive.WithMounted(ctx, drive, false, func(root string) error {
+		return withTarget(func(root string) error {
 			for {
 				started := time.Now()
 				// Read again for every pass: the owner may have made the recovery key
@@ -851,12 +910,12 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 				if err != nil {
 					return err
 				}
-				// After a failure, or on a drive this server has no record of, the owner
+				// After a failure, or on a target this server has no record of, the owner
 				// or a repair may have changed files without changing their size.
 				input.Recheck = selection.LastError != "" || selection.LastCopy == nil
 				written, copyErr := copyHomeToDrive(ctx, root, workspace, authority, input, log)
 				var recordErr error
-				selection, recordErr = hostdrive.RecordCopy(workspace, drive.UUID, written, copyErr)
+				selection, recordErr = hostdrive.RecordCopy(workspace, selection.UUID, written, copyErr)
 				recorded = true
 				// Without the files there is nothing the photos belong to.
 				if written.RepositoryID == "" || recordErr != nil {
@@ -871,7 +930,7 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 					}
 					continue
 				}
-				store, err := hostdrive.DriveLibraryStore(root, drive.UUID, written.RepositoryID)
+				store, err := hostdrive.DriveLibraryStore(root, selection.UUID, written.RepositoryID)
 				if err != nil {
 					return errors.Join(copyErr, err)
 				}

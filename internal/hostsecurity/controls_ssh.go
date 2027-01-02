@@ -147,7 +147,7 @@ func (o *observation) sshRoot(ctx context.Context, c Control, s sshdObservation)
 		return o.finish(c, StateCompliant, "permitrootlogin no", "")
 	case "prohibit-password", "without-password", "forced-commands-only":
 		if o.options.SiteKind == SiteCloud {
-			return o.finish(c, StateDrifted, "permitrootlogin "+value, "the Cloud baseline disables root login entirely")
+			return o.finish(c, StateDrifted, "permitrootlogin "+value, "the Cloud baseline disables root login entirely, once a sign-in of an ordinary account with its own key is proven")
 		}
 		return o.finish(c, StateCompliant, "permitrootlogin "+value+" (key-only)", "")
 	}

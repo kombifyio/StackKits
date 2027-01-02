@@ -27,7 +27,7 @@ func sourceReleaseServiceAction(action string, cause error) bool {
 		return false
 	}
 	detail, ok := actionableerror.FromError(sourceReleaseActionCause(cause))
-	return ok && (detail.ReasonCode == "stored_plan_invalid" || detail.ReasonCode == "stored_plan_regenerate_required")
+	return ok && (detail.ReasonCode == "stored_plan_invalid" || detail.ReasonCode == "stored_plan_other_release" || detail.ReasonCode == "stored_plan_regenerate_required")
 }
 
 // sourceReleaseActionCause unwraps a retained-Apply fallback wrapper so the
@@ -170,18 +170,17 @@ func storedPlanRefusal(planPath string, err error) error {
 	if !errors.As(err, &planError) || planError.Code != generationartifact.ErrInvalidPlan {
 		return err
 	}
-	const reason = "stored_plan_invalid"
 	running, versionErr := releaseindex.ExactTagForBuildVersion(version)
 	writer := storedPlanRelease(planPath)
 	if versionErr != nil || writer == "" || semver.Compare(writer, running) == 0 {
-		return actionableerror.WithDiagnostic(reason, err)
+		return actionableerror.WithDiagnostic("stored_plan_invalid", err)
 	}
 	action := fmt.Sprintf("Run this command with the StackKits %s CLI.", writer)
 	// Only a stable release takes over a home that an older release generated.
 	if semver.Compare(writer, running) < 0 && semver.Prerelease(running) == "" {
 		action = fmt.Sprintf("A rollback to %[1]s leaves this state and does not damage the home. Run this command with the StackKits %[1]s CLI, or upgrade again with `stackkit upgrade --to %[2]s --owner-approve`.", writer, running)
 	}
-	return actionableerror.WithObservedDiagnostic(reason,
+	return actionableerror.WithObservedDiagnostic("stored_plan_other_release",
 		fmt.Sprintf("StackKits %s wrote it; this CLI is %s.", writer, running), action, err)
 }
 

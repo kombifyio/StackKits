@@ -228,7 +228,31 @@ func serverMount(h BindingHost, b Binding, d Drive, writable bool) error {
 		return ErrChanged
 	}
 	parent := path.Dir(b.Path)
-	if real, err := filepath.EvalSymlinks(parent); err != nil || real != parent {
+	real, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		if !writable || !errors.Is(err, os.ErrNotExist) {
+			return ErrChanged
+		}
+		// Destination staging paths may not exist yet (notably during --preview).
+		// Walk up to the deepest existing ancestor and reject any symlink along it.
+		ancestor := path.Dir(parent)
+		for {
+			info, statErr := os.Lstat(ancestor)
+			if statErr == nil {
+				if !info.IsDir() {
+					return ErrChanged
+				}
+				if resolved, evalErr := filepath.EvalSymlinks(ancestor); evalErr != nil || resolved != ancestor {
+					return ErrChanged
+				}
+				break
+			}
+			if !errors.Is(statErr, os.ErrNotExist) || ancestor == "/" {
+				return ErrChanged
+			}
+			ancestor = path.Dir(ancestor)
+		}
+	} else if real != parent {
 		return ErrChanged
 	}
 	listed, err := h.facts().Mounts()

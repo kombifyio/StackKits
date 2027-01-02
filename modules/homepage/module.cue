@@ -73,7 +73,7 @@ Contract: foundation.#ModuleContract & {
 			name:  "homepage"
 			type:  "dashboard"
 			image: "ghcr.io/gethomepage/homepage"
-			tag:   "latest@sha256:4a82cc6e2cd63d709039a9ea8827274751a1bb04575ef354b8f7295c1d5403b3"
+			tag:   "latest@sha256:65d652fe02e7372763dbb75cd0d2f537cdbf9c0e9faf2803b27111f0212f4b76"
 			upstream: {
 				github: {repo: "gethomepage/homepage"}
 			}

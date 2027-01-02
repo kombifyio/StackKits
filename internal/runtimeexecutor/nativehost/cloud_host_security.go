@@ -133,7 +133,13 @@ type CloudHostSecurityVerifyObservation struct {
 	SSHRootLogin               string   `json:"sshRootLogin"`
 	BruteForceProtection       string   `json:"bruteForceProtection"`
 	AutomaticSecurityUpdates   string   `json:"automaticSecurityUpdates"`
+	// OpenPoints say what the setup left open, so that nobody is locked out.
+	OpenPoints []string `json:"openPoints,omitempty"`
 }
+
+// cloudHardeningOpen is the hardening status of a server whose SSH sign-in the
+// setup left open in part. Such a server is not fully protected.
+const cloudHardeningOpen = "open"
 
 type CloudHostSecurityEvidence struct {
 	SchemaVersion     string                             `json:"schemaVersion"`
@@ -433,10 +439,8 @@ func validateCloudHostSecurityVerifyObservation(observation CloudHostSecurityVer
 		observation.BaseRuleset != expectation.BaseRuleset || observation.PublicEdgeChain != expectation.PublicEdgeChain ||
 		observation.DefaultIngress != expectation.DefaultIngress || observation.DeclaredServicesOnly != expectation.DeclaredServicesOnly ||
 		!slices.Equal(observation.BaseIngressRuleRefs, expectation.BaseIngressRuleRefs) || observation.UnauthorizedExceptionCount != 0 ||
-		observation.HardeningStatus != "enforced" || observation.HardeningStateDigest != expectation.HardeningStateDigest ||
+		!cloudHardeningProven(observation, expectation) || observation.HardeningStateDigest != expectation.HardeningStateDigest ||
 		observation.HardeningProfile != expectation.HardeningProfile || observation.TLSMinVersion != expectation.TLSMinVersion ||
-		observation.SSHKeyOnly != expectation.SSHKeyOnly ||
-		observation.SSHRootLogin != expectation.SSHRootLogin ||
 		observation.BruteForceProtection != expectation.BruteForceProtection ||
 		observation.AutomaticSecurityUpdates != expectation.AutomaticSecurityUpdates {
 		return time.Time{}, errors.New("verification does not prove the exact enforced Cloud host policy")
@@ -446,6 +450,16 @@ func validateCloudHostSecurityVerifyObservation(observation CloudHostSecurityVer
 		return time.Time{}, fmt.Errorf("Cloud host-security verification is not fresh: %w", err)
 	}
 	return observedAt, nil
+}
+
+// cloudHardeningProven accepts the sign-in settings of the plan, or an open
+// point that is named. Everything else of the plan is enforced either way.
+func cloudHardeningProven(observation CloudHostSecurityVerifyObservation, expectation CloudHostSecurityVerifyExpectation) bool {
+	if observation.HardeningStatus == cloudHardeningOpen {
+		return len(observation.OpenPoints) > 0 && observation.OpenPoints[0] != ""
+	}
+	return observation.HardeningStatus == "enforced" && len(observation.OpenPoints) == 0 &&
+		observation.SSHKeyOnly == expectation.SSHKeyOnly && observation.SSHRootLogin == expectation.SSHRootLogin
 }
 
 func validateCloudHostSecurityEvidenceReceipt(receipt CloudHostSecurityEvidenceReceipt, digest string, evaluatedAt, notBefore, checkedAt time.Time) (time.Time, error) {

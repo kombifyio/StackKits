@@ -310,19 +310,53 @@ func (s NASShare) Qualify(ctx context.Context, need storagequalify.Access) stora
 // nasProbe measures the mounted share on this server.
 type nasProbe struct{ share NASShare }
 
-func (p nasProbe) Access(context.Context, storagequalify.NASMount) (storagequalify.NASAccessResult, error) {
+func (p nasProbe) Access(ctx context.Context, _ storagequalify.NASMount) (storagequalify.NASAccessResult, error) {
 	return askNAS(p.share.MountPoint, func(point string) (result storagequalify.NASAccessResult, err error) {
 		if err := listOne(point); err != nil {
 			return result, err
 		}
 		result.Readable = true
 		_, err = writeNASProbe(point)
+		if err == nil {
+			if uid, gid, checkAppUser := nasAppUserIDs(p.share.Options, point); checkAppUser {
+				err = writeNASProbeAsUser(ctx, point, uid, gid)
+			}
+		}
 		result.Writable = err == nil
 		if errors.Is(err, syscall.EROFS) || errors.Is(err, os.ErrPermission) {
 			err = nil
 		}
 		return result, err
 	})
+}
+
+// nasAppUserIDs resolves a non-root application UID/GID configured on the NAS
+// mount (explicit uid=/gid= mount options or non-root ownership of the mounted
+// directory) so write qualification verifies access as that application user,
+// not only as root.
+func nasAppUserIDs(options []string, point string) (uid, gid uint32, ok bool) {
+	values := optionValues(options)
+	if rawUID, hasUID := values["uid"]; hasUID {
+		parsedUID, err := strconv.ParseUint(rawUID, 10, 32)
+		if err == nil && parsedUID > 0 {
+			parsedGID := parsedUID
+			if rawGID, hasGID := values["gid"]; hasGID {
+				if g, gErr := strconv.ParseUint(rawGID, 10, 32); gErr == nil {
+					parsedGID = g
+				}
+			}
+			return uint32(parsedUID), uint32(parsedGID), true
+		}
+	}
+	info, err := os.Stat(point)
+	if err != nil {
+		return 0, 0, false
+	}
+	ownerUID, ownerGID, err := migrationOwner(info)
+	if err != nil || ownerUID <= 0 || ownerGID < 0 {
+		return 0, 0, false
+	}
+	return uint32(ownerUID), uint32(ownerGID), true // #nosec G115 -- POSIX UID/GID verified non-negative above.
 }
 
 func listOne(folder string) error {

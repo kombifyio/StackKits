@@ -55080,7 +55080,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:e0d6390bf6b017de3c903e0c4930ae859228c9bba80eda617a0eaa592fd45233",
+          "contractHash": "sha256:a5afa1a76d7dde4646393913f7669cc3e12fc4db03770350e63a953d0dff8944",
           "id": "browserless",
           "inputBindings": [
             {
@@ -55243,8 +55243,8 @@
             },
             "id": "browserless",
             "image": {
-              "digest": "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4",
-              "ref": "ghcr.io/browserless/chromium:v2.68.0"
+              "digest": "sha256:b909e5649f45ad0588d2b1942c6877ed3b0bead76bf14c330bc9c1f5669fbe50",
+              "ref": "ghcr.io/browserless/chromium:v2.69.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -55266,8 +55266,8 @@
         "entryComponentRef": "browserless",
         "execution": "executable",
         "image": {
-          "digest": "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4",
-          "ref": "ghcr.io/browserless/chromium:v2.68.0"
+          "digest": "sha256:b909e5649f45ad0588d2b1942c6877ed3b0bead76bf14c330bc9c1f5669fbe50",
+          "ref": "ghcr.io/browserless/chromium:v2.69.0"
         },
         "kind": "container"
       },

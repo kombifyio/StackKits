@@ -146,7 +146,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"},
 	}},
 	"stackkits-browserless-runtime": {Component: "browserless", Images: []workloadReleaseImage{
-		{Release: "v2.68.0", Ref: "ghcr.io/browserless/chromium:v2.68.0", Digest: "sha256:73ac8ef8dad161361ca3c4f1087db845670690b593861e7147f0d9b8ab02ceb4"},
+		{Release: "v2.69.0", Ref: "ghcr.io/browserless/chromium:v2.69.0", Digest: "sha256:b909e5649f45ad0588d2b1942c6877ed3b0bead76bf14c330bc9c1f5669fbe50"},
 	}},
 	"stackkits-calagopus-runtime": {Component: "panel", Images: []workloadReleaseImage{
 		{Release: "1.2.11", Ref: "ghcr.io/calagopus/panel:1.2.11", Digest: "sha256:b3ac101f6595296a2087bef3fab331a92bbe4534b14bbdb8077ffb81854301f1"},

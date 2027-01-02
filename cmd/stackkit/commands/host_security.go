@@ -556,8 +556,9 @@ controls are touched, and every change is checked first:
 
 A control that cannot be observed, or that the owner approved an exception for,
 is not touched. A Cloud site's firewall and root login are restored by 'stackkit
-apply'. Each step records the control before and after, and a repeated repair
-of a compliant control changes nothing.`,
+apply'; there, switching passwords off also ends root's sign-in, or leaves it to
+the key when that is the login in use. Each step records the control before and
+after, and a repeated repair of a compliant control changes nothing.`,
 		Example: `  # See what would be repaired
   sudo stackkit host security repair --site-kind home
 

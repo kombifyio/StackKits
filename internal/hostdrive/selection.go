@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/storagequalify"
 )
 
 const (
@@ -32,30 +33,88 @@ var ErrNotAttached = errors.New("the backup drive is not connected")
 // ErrCopyRunning reports that another process writes the same copy right now.
 var ErrCopyRunning = errors.New("a backup copy is already running")
 
-// Selection is the drive the owner chose for the second copy and what
-// happened with it last. It holds no secret.
+// NASSelection records the share details when the backup copy lives on a NAS
+// share rather than a locally attached disk.
+type NASSelection struct {
+	Protocol   storagequalify.TargetType `json:"protocol"`
+	Source     string                    `json:"source"`
+	MountPoint string                    `json:"mountPoint"`
+	Host       string                    `json:"host,omitempty"`
+}
+
+// Selection is the drive or NAS share the owner chose for the second copy and
+// what happened with it last. It holds no secret.
 type Selection struct {
 	APIVersion string `json:"apiVersion"`
 	UUID       string `json:"uuid"`
 	Name       string `json:"name"`
 	Label      string `json:"label,omitempty"`
 	SizeBytes  int64  `json:"sizeBytes"`
-	// BackingID is the disk the drive lies on, empty when that is not proven.
+	// BackingID is the disk or remote share identity, empty when independence is not proven.
 	BackingID     string    `json:"backingId,omitempty"`
 	SelectedAt    time.Time `json:"selectedAt"`
 	LastCopy      *Copy     `json:"lastCopy,omitempty"`
 	LastAttemptAt time.Time `json:"lastAttemptAt,omitzero"`
 	// LastError explains the last attempt when it failed.
-	LastError string `json:"lastError,omitempty"`
+	LastError string        `json:"lastError,omitempty"`
+	NAS       *NASSelection `json:"nas,omitempty"`
 }
 
-// Attached reports whether the drive is connected right now.
+// IsNAS reports whether the backup copy targets a mounted SMB or NFS share.
+func (s Selection) IsNAS() bool { return s.NAS != nil }
+
+func (s Selection) validNAS() bool {
+	if s.NAS == nil {
+		return true
+	}
+	return IsNASVolume(s.UUID) &&
+		(s.NAS.Protocol == storagequalify.TargetSMB || s.NAS.Protocol == storagequalify.TargetNFS) &&
+		s.NAS.Source != "" &&
+		path.IsAbs(s.NAS.MountPoint) && path.Clean(s.NAS.MountPoint) == s.NAS.MountPoint && s.NAS.MountPoint != "/"
+}
+
+// Attached reports whether the drive is connected or the NAS share is mounted
+// writable right now.
 func (s Selection) Attached() bool {
 	if !safeUUID.MatchString(s.UUID) {
 		return false
 	}
+	if s.NAS != nil {
+		at, mounted := nasMountAt(s.NAS.MountPoint)
+		return mounted && nasVolumeID(at.fsType, at.source) == s.UUID && !at.readOnly
+	}
 	_, err := os.Stat("/dev/disk/by-uuid/" + s.UUID)
 	return err == nil
+}
+
+// CheckNASBackupMount verifies that the selected NAS share is mounted writable
+// right now and still matches its recorded share identity.
+func CheckNASBackupMount(selection Selection) (string, error) {
+	if selection.NAS == nil {
+		return "", ErrNotSelected
+	}
+	at, mounted := nasMountAt(selection.NAS.MountPoint)
+	if !mounted || nasVolumeID(at.fsType, at.source) != selection.UUID {
+		return "", fmt.Errorf("%w: mount %s and run `stackkit drive sync`, or let the next backup run catch up", ErrNotAttached, selection.Name)
+	}
+	if at.readOnly {
+		return "", fmt.Errorf("%s is mounted read-only; mount it writable before copying the backup", selection.Name)
+	}
+	return selection.NAS.MountPoint, nil
+}
+
+// MountedNASRoot verifies that point is currently a mounted SMB or NFS share
+// and returns its clean mount path and source. Used for restore even before
+// /etc/fstab is configured on a replacement server.
+func MountedNASRoot(point string) (root, source string, err error) {
+	if !path.IsAbs(point) || path.Clean(point) != point || point == "/" {
+		return "", "", fmt.Errorf("%q is not the folder a share is mounted at", point)
+	}
+	at, mounted := nasMountAt(point)
+	if !mounted {
+		return "", "", fmt.Errorf("no SMB or NFS share is mounted at %s; mount it first", point)
+	}
+	return point, at.source, nil
 }
 
 // LoadSelection returns the chosen drive or ErrNotSelected.
@@ -73,10 +132,40 @@ func LoadSelection(workspace string) (Selection, error) {
 		return Selection{}, err
 	}
 	var selection Selection
-	if err := json.Unmarshal(raw, &selection); err != nil || selection.APIVersion != selectionAPIVersion || !safeUUID.MatchString(selection.UUID) {
+	if err := json.Unmarshal(raw, &selection); err != nil || selection.APIVersion != selectionAPIVersion || !safeUUID.MatchString(selection.UUID) || !selection.validNAS() {
 		return Selection{}, fmt.Errorf("the backup drive record in %s is damaged; choose the drive again", filepath.Join(workspace, filepath.FromSlash(selectionDirectory)))
 	}
 	return selection, nil
+}
+
+// SelectNAS makes a qualified SMB or NFS share the backup target. Choosing the
+// same share again keeps what is known about its copy.
+func SelectNAS(workspace string, share NASShare, q storagequalify.NASQualification, backingID string) (Selection, error) {
+	id := share.VolumeID()
+	if !q.Qualified() || !safeUUID.MatchString(id) || share.MountPoint == "" || !path.IsAbs(share.MountPoint) || share.MountPoint == "/" {
+		return Selection{}, fmt.Errorf("%s cannot hold the backup: %s", share.Source, q.Detail)
+	}
+	selection := Selection{
+		APIVersion: selectionAPIVersion,
+		UUID:       id,
+		Name:       share.Source + " (" + share.MountPoint + ")",
+		Label:      share.MountPoint,
+		BackingID:  backingID,
+		SelectedAt: time.Now().UTC().Truncate(time.Second),
+		NAS: &NASSelection{
+			Protocol:   share.Protocol,
+			Source:     share.Source,
+			MountPoint: share.MountPoint,
+			Host:       share.Host,
+		},
+	}
+	if !selection.validNAS() {
+		return Selection{}, fmt.Errorf("%s cannot hold the backup: invalid NAS share selection", share.Source)
+	}
+	if current, err := LoadSelection(workspace); err == nil && current.UUID == selection.UUID {
+		selection.SelectedAt, selection.LastCopy, selection.LastAttemptAt, selection.LastError = current.SelectedAt, current.LastCopy, current.LastAttemptAt, current.LastError
+	}
+	return selection, saveSelection(workspace, selection)
 }
 
 // Select makes drive the backup drive. Choosing the same drive again keeps

@@ -21,10 +21,6 @@ const (
 	cloudHostSecurityBaseChain  = hostsecurity.CloudFirewallChain
 	cloudHostSecurityEdgeChain  = "stackkits_cloud_public_edge"
 	cloudHostSecurityRelayChain = "stackkits_inter_site_relay"
-	// OpenSSH keeps the first value obtained across included drop-ins, so the
-	// StackKits authority must sort before provider and cloud-init defaults.
-	cloudHostSecuritySSHDropIn       = "/etc/ssh/sshd_config.d/00-stackkits-cloud-host-security.conf"
-	cloudHostSecurityLegacySSHDropIn = "/etc/ssh/sshd_config.d/60-stackkits-cloud-host-security.conf"
 	// sshd refuses to parse any configuration without this directory.
 	cloudHostSecuritySSHDRuntimeDirectory = "/run/sshd"
 	cloudHostSecurityAPTDropIn            = "/etc/apt/apt.conf.d/60-stackkits-cloud-host-security"
@@ -55,8 +51,12 @@ type osCloudHostSecurityOperations struct {
 	// firewallKept says it left the firewall alone.
 	firewallSSH  []string
 	firewallKept bool
-	mu           sync.Mutex
-	now          func() time.Time
+	// host changes and reads the sign-in over SSH. signIn is what the hardening
+	// step of this run left in force.
+	host   hostsecurity.Engine
+	signIn hostsecurity.CloudSignInResult
+	mu     sync.Mutex
+	now    func() time.Time
 }
 
 // NewOSCloudHostSecurityOperations explicitly selects the local operating
@@ -89,6 +89,7 @@ func newOSCloudHostSecurityOperations(workspaceRoot string, runner cloudHostSecu
 		workspaceRoot: root,
 		runner:        runner,
 		execution:     defaultCloudHostSecurityExecutionLayout(),
+		host:          hostsecurity.Engine{Host: hostsecurity.LocalHost{}},
 		now:           func() time.Time { return time.Now().UTC() },
 	}, nil
 }
@@ -206,20 +207,17 @@ func (o *osCloudHostSecurityOperations) ApplyHardening(ctx context.Context, poli
 	if err := o.preserveExecutionChannelAccount(ctx); err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
-	if err := o.writeSSHHardening(ctx, policy); err != nil {
-		return CloudHostSecurityApplyObservation{}, err
+	// A sign-in that could not be set up fails the step, but the server gets its
+	// updates and its protection against guessed passwords all the same.
+	signIn, signInErr := o.host.SecureCloudSignIn(ctx)
+	if signInErr != nil {
+		signInErr = fmt.Errorf("set up the SSH sign-in: %w", signInErr)
 	}
-	if err := o.writeAutomaticSecurityUpdates(ctx, policy); err != nil {
-		return CloudHostSecurityApplyObservation{}, err
+	o.signIn = signIn
+	if signIn.OpenPoint != "" {
+		fmt.Fprintln(os.Stderr, "kombify host security: this server is not fully protected yet: "+signIn.OpenPoint)
 	}
-	if err := o.enableBruteForceProtection(ctx, policy); err != nil {
-		return CloudHostSecurityApplyObservation{}, err
-	}
-	effective, err := o.observeSSHD(ctx)
-	if err != nil {
-		return CloudHostSecurityApplyObservation{}, err
-	}
-	if err := effective.satisfies(policy); err != nil {
+	if err := errors.Join(signInErr, o.writeAutomaticSecurityUpdates(ctx, policy), o.enableBruteForceProtection(ctx, policy)); err != nil {
 		return CloudHostSecurityApplyObservation{}, err
 	}
 	return CloudHostSecurityApplyObservation{
@@ -258,17 +256,17 @@ func (o *osCloudHostSecurityOperations) VerifyHostSecurity(ctx context.Context, 
 	if err := o.verifyCloudHostFirewallBoot(ctx, renderCloudHostFirewallRuleset(policy, ssh)); err != nil {
 		return CloudHostSecurityVerifyObservation{}, err
 	}
-	effective, err := o.observeSSHD(ctx)
+	signIn, err := o.host.CloudSignInState(ctx)
 	if err != nil {
 		return CloudHostSecurityVerifyObservation{}, err
 	}
-	if err := effective.satisfies(cloudHardeningPolicyFromExpectation(expectation)); err != nil {
-		return CloudHostSecurityVerifyObservation{}, err
+	if signIn.State != o.signIn.State {
+		return CloudHostSecurityVerifyObservation{}, errors.New("the SSH sign-in changed after the hardening step")
 	}
 	if err := o.verifyManagedUnits(ctx, expectation); err != nil {
 		return CloudHostSecurityVerifyObservation{}, err
 	}
-	return CloudHostSecurityVerifyObservation{
+	verified := CloudHostSecurityVerifyObservation{
 		PolicyDigest: expectation.PolicyDigest, RequestDigest: expectation.RequestDigest,
 		StackID: expectation.StackID, SiteRef: expectation.SiteRef, NodeRef: expectation.NodeRef,
 		ExecutionChannelRef: expectation.ExecutionChannelRef, EvaluatedAt: expectation.EvaluatedAt,
@@ -283,7 +281,17 @@ func (o *osCloudHostSecurityOperations) VerifyHostSecurity(ctx context.Context, 
 		HardeningProfile: expectation.HardeningProfile, TLSMinVersion: expectation.TLSMinVersion,
 		SSHKeyOnly: expectation.SSHKeyOnly, SSHRootLogin: expectation.SSHRootLogin,
 		BruteForceProtection: expectation.BruteForceProtection, AutomaticSecurityUpdates: expectation.AutomaticSecurityUpdates,
-	}, nil
+	}
+	if o.signIn.State != hostsecurity.CloudSignInKeyOnly {
+		verified.HardeningStatus = cloudHardeningOpen
+		verified.SSHKeyOnly = o.signIn.State == hostsecurity.CloudSignInRootKey
+		verified.SSHRootLogin = "unchanged"
+		if verified.SSHKeyOnly {
+			verified.SSHRootLogin = "key-only"
+		}
+		verified.OpenPoints = []string{o.signIn.OpenPoint}
+	}
+	return verified, nil
 }
 
 // CommitEvidence persists the executor's evidence record under owner custody
