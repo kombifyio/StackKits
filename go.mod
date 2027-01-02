@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cuelang.org/go v0.15.4
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/coder/websocket v1.8.17
 	github.com/fatih/color v1.19.0
 	github.com/getsentry/sentry-go v0.50.1
