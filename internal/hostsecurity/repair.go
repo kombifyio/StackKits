@@ -252,9 +252,11 @@ var repairOrder = []string{
 
 // A preinstalled default-deny firewall (for example UFW) protects the
 // machine but cannot supply the Home policy used to verify SSH ports.
-// Only the full managed installer may establish that policy alongside it.
+// The full Home installer can run locally even when Homelab started it.
+// Its baseline request identifies the install, independent of the channel.
 func (r *repairer) needsInitialHomePolicy() bool {
-	if !r.options.BaselineApply || r.options.Mode != ModeAdvanced || r.options.SiteKind != SiteHome ||
+	if !r.options.BaselineApply || r.options.SiteKind != SiteHome ||
+		(r.options.Mode != ModeStandard && r.options.Mode != ModeAdvanced) ||
 		!slices.Contains(r.options.Controls, ControlFirewall) || !slices.Contains(r.options.Controls, ControlSSHPort) {
 		return false
 	}
