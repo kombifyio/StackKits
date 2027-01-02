@@ -114,7 +114,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:       "ImmichPublicProxy"
+		displayName:       "Immich Public Proxy"
 		bundleKind:        "ImmichPublicProxyWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "none"

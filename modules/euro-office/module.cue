@@ -136,7 +136,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:       "Eurooffice"
+		displayName:       "Euro-Office"
 		bundleKind:        "EuroofficeWorkloadBundle"
 		routeProtocols:    ["https"]
 		routeAuthRequired: true

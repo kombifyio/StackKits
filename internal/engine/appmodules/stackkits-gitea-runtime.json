@@ -184,7 +184,11 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for gitea"
+      "purpose": "Custody secret slot owner-password for gitea",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [],
@@ -338,6 +342,7 @@
         "GITEA__security__REVERSE_PROXY_LIMIT": "0",
         "GITEA__server__DISABLE_SSH": "true",
         "GITEA__service__DISABLE_REGISTRATION": "true",
+        "GITEA__service__ENABLE_PASSKEY_AUTHENTICATION": "false",
         "GITEA__service__REQUIRE_SIGNIN_VIEW": "true"
       },
       "secretEnvironment": {},
@@ -386,7 +391,21 @@
         "memoryReservation": "256m"
       },
       "labels": {},
-      "traits": {}
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "SSL_CERT_FILE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "withoutPKCE": true,
+          "besideOwnLogin": true,
+          "callbackPath": "/user/oauth2/Homelab/callback",
+          "environment": {}
+        }
+      }
     }
   ],
   "effects": {

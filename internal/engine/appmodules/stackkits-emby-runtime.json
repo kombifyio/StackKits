@@ -3,8 +3,31 @@
   "moduleRef": "stackkits-emby-runtime",
   "workloadRef": "media",
   "alternativeRef": "emby",
-  "release": "4.10.3.0",
-  "entryComponent": "emby",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Emby",
+    "bundleKind": "EmbyWorkloadBundle",
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "allowAnyResources": true,
+    "forbidAccelerator": true
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,6 +35,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "emby",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
@@ -97,32 +121,8 @@
       ]
     }
   },
-  "settings": [],
-  "capabilities": {
-    "required": [
-      "runtime-paas",
-      "service-catalog",
-      "storage-data-policy",
-      "backup-core"
-    ],
-    "provided": [],
-    "conflicts": [],
-    "requiresWorkloads": []
-  },
-  "catalog": {
-    "displayName": "Emby",
-    "bundleKind": "EmbyWorkloadBundle",
-    "routeProtocols": [
-      "http",
-      "https"
-    ],
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
-    "allowAnyResources": true,
-    "forbidAccelerator": true
-  },
+  "ownAccount": "first-opening",
+  "release": "4.10.3.0",
   "route": {
     "serviceRef": "media",
     "targetPort": 8096,
@@ -136,6 +136,7 @@
       "public"
     ]
   },
+  "settings": [],
   "secrets": {},
   "configFiles": [],
   "backup": {

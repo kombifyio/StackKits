@@ -3,15 +3,6 @@
   "moduleRef": "stackkits-paperclip-runtime",
   "workloadRef": "ai-control-plane",
   "alternativeRef": "paperclip",
-  "release": "2026.1221.0",
-  "entryComponent": "paperclip",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
-  },
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -23,10 +14,35 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "Paperclip"
+  },
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "entryComponent": "paperclip",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "manual"
+  },
+  "ownAccount": "first-opening",
+  "release": "2026.1221.0",
+  "route": {
+    "serviceRef": "ai-control-plane",
+    "targetPort": 3100,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "paperclip-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
   },
   "settings": [
     {
@@ -76,18 +92,6 @@
       "unit": "days"
     }
   ],
-  "route": {
-    "serviceRef": "ai-control-plane",
-    "targetPort": 3100,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "paperclip-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
   "secrets": {
     "database-password": {
       "purpose": "Custody secret slot database-password for paperclip"

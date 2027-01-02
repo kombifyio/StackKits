@@ -121,7 +121,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:       "ImmichPowerTools"
+		displayName:       "Immich Power Tools"
 		bundleKind:        "ImmichPowerToolsWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"

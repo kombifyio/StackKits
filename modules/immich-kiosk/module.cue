@@ -113,7 +113,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:       "ImmichKiosk"
+		displayName:       "Immich Kiosk"
 		bundleKind:        "ImmichKioskWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"

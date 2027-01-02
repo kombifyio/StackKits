@@ -11,6 +11,7 @@ import (
 
 SingleServiceApplications: {
 	openhab: {
+		ownAccount: "first-opening"
 		workload:    "smart-home"
 		title:       "openHAB"
 		description: "An independent home automation hub for rules and bindings. Bridged networking needs explicit device addresses."
@@ -35,6 +36,7 @@ SingleServiceApplications: {
 	// localhost, so every login fails until the owner-approved setup stores
 	// the owner's IMAP and SMTP servers for the mailbox domain.
 	snappymail: {
+		ownAccount: "mailbox"
 		workload:    "mail"
 		title:       "SnappyMail"
 		description: "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included."
@@ -54,6 +56,7 @@ SingleServiceApplications: {
 		]
 	}
 	papra: {
+		ownAccount: "first-opening"
 		workload:          "documents"
 		title:             "Papra"
 		description:       "Single-container document archive with local disk storage, SQLite full-text search and built-in OCR. Private use only; no Paperless-ngx data import."
@@ -132,6 +135,8 @@ SingleServiceApplications: {
 		settings: *[] | [...#AppModuleV3Setting]
 		settingVariants: *[] | [...#AppModuleV3SettingVariant]
 		slots:     *[] | [...string]
+		// ownAccount is #AppModuleV3.ownAccount.
+		ownAccount?: string
 		limits:    *{memoryLimit: "512m", memoryReservation: "128m"} | {memoryLimit: string, memoryReservation: string}
 		ramGB:     *0.125 | number
 		image:     {ref: "\(repository):\(tag)", digest: parentDigest}

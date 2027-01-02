@@ -125,7 +125,8 @@ func (d HomeDevice) holdsSlot(now time.Time) bool {
 // the tombstones of revoked entries: key thumbprints that never enroll
 // again. RemovedAccounts are the Homelab accounts the removal chain ended;
 // they never enroll again and every Home trust refresh carries them as
-// revoked accounts.
+// revoked accounts. ForgotDevice stays set once an enrolled device left the
+// registry without a tombstone, so a later one never counts as the first.
 type homeDeviceRegistry struct {
 	Schema          string                  `json:"schema"`
 	Devices         []HomeDevice            `json:"devices"`
@@ -133,6 +134,7 @@ type homeDeviceRegistry struct {
 	Attempts        []homeEnrollmentAttempt `json:"attempts"`
 	RevokedKeys     []string                `json:"revokedKeys"`
 	RemovedAccounts []string                `json:"removedAccounts"`
+	ForgotDevice    bool                    `json:"forgotDevice,omitempty"`
 }
 
 // compactHomeRegistry turns revoked entries into tombstones once their
@@ -150,6 +152,7 @@ func compactHomeRegistry(registry *homeDeviceRegistry, now time.Time) {
 			removed[device.ID] = true
 		case !device.Revoked && device.Approval.Mode != HomeApprovalPending && now.Sub(device.ExpiresAt()) > homeLapsedRetention:
 			removed[device.ID] = true
+			registry.ForgotDevice = true
 		default:
 			kept = append(kept, device)
 		}

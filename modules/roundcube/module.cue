@@ -138,6 +138,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-roundcube-runtime"
 	workloadRef:    "mail"
 	alternativeRef: "roundcube"
+	ownAccount:     "mailbox"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "roundcube"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

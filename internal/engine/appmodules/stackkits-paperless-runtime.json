@@ -211,7 +211,11 @@
       "purpose": "Custody secret slot database-password for paperless-ngx"
     },
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for paperless-ngx"
+      "purpose": "Custody secret slot owner-password for paperless-ngx",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     },
     "session-key": {
       "purpose": "Custody secret slot session-key for paperless-ngx"

@@ -3,8 +3,43 @@
   "moduleRef": "stackkits-cloudreve-runtime",
   "workloadRef": "files",
   "alternativeRef": "cloudreve",
-  "release": "4.20.0",
-  "entryComponent": "cloudreve",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Cloudreve",
+    "bundleKind": "CloudreveWorkloadBundle",
+    "expectedStatuses": [
+      200,
+      302
+    ],
+    "admitsEarlierContract": true,
+    "healthPin": {
+      "port": 5212,
+      "path": "/",
+      "blocking": true
+    },
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routeAuthRequired": true,
+    "originOptional": true,
+    "originUnsetAdmitted": true,
+    "allowAnyResources": true
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,6 +47,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "cloudreve",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
@@ -160,6 +196,21 @@
       "starter": "cloudreve-files"
     }
   },
+  "ownAccount": "prepared",
+  "release": "4.20.0",
+  "route": {
+    "serviceRef": "files",
+    "targetPort": 5212,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "cloudreve-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
   "settings": [
     {
       "id": "instance-name",
@@ -220,56 +271,6 @@
       "min": 1
     }
   ],
-  "capabilities": {
-    "required": [
-      "runtime-paas",
-      "service-catalog",
-      "storage-data-policy",
-      "backup-core"
-    ],
-    "provided": [],
-    "conflicts": [],
-    "requiresWorkloads": []
-  },
-  "catalog": {
-    "displayName": "Cloudreve",
-    "bundleKind": "CloudreveWorkloadBundle",
-    "expectedStatuses": [
-      200,
-      302
-    ],
-    "admitsEarlierContract": true,
-    "healthPin": {
-      "port": 5212,
-      "path": "/",
-      "blocking": true
-    },
-    "routeProtocols": [
-      "http",
-      "https"
-    ],
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
-    "routeAuthRequired": true,
-    "originOptional": true,
-    "originUnsetAdmitted": true,
-    "allowAnyResources": true
-  },
-  "route": {
-    "serviceRef": "files",
-    "targetPort": 5212,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "cloudreve-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private",
-      "public"
-    ]
-  },
   "secrets": {},
   "configFiles": [],
   "backup": {

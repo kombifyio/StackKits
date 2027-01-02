@@ -4251,6 +4251,12 @@ _servicePublicationShape: {
 	homeAssistantNotify?: {settingRef: #ContractID, target: #AbsolutePath}
 	pocketIDClient?: {
 		publicClient?: bool
+		// withoutPKCE names an application that sends no PKCE challenge; its
+		// confidential client then does not demand one.
+		withoutPKCE?: true
+		// besideOwnLogin names an application that also has a password of its own.
+		// It starts without the home sign-in, which its setup adds afterwards.
+		besideOwnLogin?: true
 		// callbackPath is the single same-origin callback used by existing
 		// integrations. callbackURLs admits applications with several exact
 		// callbacks, including an application-owned mobile URI scheme.

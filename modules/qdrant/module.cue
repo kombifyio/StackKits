@@ -123,7 +123,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"api-key": purpose: "Custody secret slot api-key for qdrant"
+		"api-key": {purpose: "Custody secret slot api-key for qdrant", person: {use: "client"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"

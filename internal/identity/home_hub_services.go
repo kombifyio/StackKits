@@ -1,12 +1,16 @@
 package identity
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 const homeHubServicesPath = "/api/v1/identity/home/service-routes"
@@ -25,18 +29,23 @@ type homeHubService struct {
 // app whose person kept it at home. The application still asks for its own sign-in.
 type homeHubApp struct {
 	Service string `json:"service"`
-	Host    string `json:"host"`
-	Path    string `json:"path"`
-	Open    bool   `json:"open"`
+	// Name is the application's own name, as its declaration gives it. It is
+	// absent where more than one application stands behind the service.
+	Name string `json:"name,omitempty"`
+	Host string `json:"host"`
+	Path string `json:"path"`
+	Open bool   `json:"open"`
 	// PhoneApp is the app this person can open the application with, given the
 	// one address the Hub makes for it.
 	PhoneApp string `json:"phoneApp,omitempty"`
 	// PhoneHost says that this address is a host name of its own
 	// (HomeAppHostsPath) and not one with a key in its path.
 	PhoneHost bool `json:"phoneHost,omitempty"`
-	// AdminLogin is set for the Owner at an application whose admin login the
-	// Hub can show: "show", or "wait" on a device in its first 24 hours.
-	AdminLogin string `json:"adminLogin,omitempty"`
+	// Logins are the passwords and keys of this application the Hub can show the
+	// Owner (home_app_login.go). LoginsWait marks a device in its first 24 hours,
+	// which is refused.
+	Logins     []homeAppLogin `json:"logins,omitempty"`
+	LoginsWait bool           `json:"loginsWait,omitempty"`
 	// ActivateAtHome marks an application that opens on this device once it was
 	// connected in the home network.
 	ActivateAtHome bool `json:"activateAtHome,omitempty"`
@@ -184,10 +193,11 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		groups, _ := HomeAccountGroups(root, caller.Subject, now)
 		apps := homeHubApps(table, readHomeJoinedHubApps(root), listener, person.Owner, groups)
 		if person.Owner && options.Signer != nil {
-			offerVaultAdminLogin(root, table, apps, person, now)
+			offerAppLogins(r.Context(), root, options.Signer, table, apps, person, now)
 		}
-		// Only the home server's own vault offers that login.
+		// Only the home server's own applications offer their logins.
 		apps = append(apps, homeHubJoinedServerApps(root, listener, person.Owner, groups, now)...)
+		nameHomeHubApps(root, apps)
 		holdAppsToActivate(apps, HomeAppsToActivate(root, caller.Subject, caller.Device, now))
 		answer := map[string]any{"hubListener": listener, "services": services, "apps": apps}
 		if person.Owner && options.Arrivals != nil {
@@ -197,6 +207,53 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
+}
+
+// nameHomeHubApps adds the name of the application behind each address: a person
+// looks for Gitea, not for "Dev". The applied plan says which application it is
+// and the application's declaration what it is called. Without an answer the
+// address keeps the name of its area.
+func nameHomeHubApps(root string, apps []homeHubApp) {
+	raw, err := readHomePrivate(root, homeResolvedPlanPath, homeResolvedPlanMaxBytes)
+	if err != nil {
+		return
+	}
+	var plan appliedHomeJoinedAppsPlan
+	if json.Unmarshal(raw, &plan) != nil {
+		return
+	}
+	for index := range apps {
+		app := &apps[index]
+		if app.Name != "" {
+			continue
+		}
+		names, here := map[string]bool{}, map[string]bool{}
+		for _, route := range plan.Network.Routes {
+			if name := applicationName(route.ModuleRef); route.ServiceRef == app.Service && name != "" {
+				names[name] = true
+				if strings.EqualFold(route.Host, app.Host) {
+					here[name] = true
+				}
+			}
+		}
+		// The same area can be served by another application on a joined server.
+		if len(here) != 0 {
+			names = here
+		}
+		if len(names) == 1 {
+			for name := range names {
+				app.Name = name
+			}
+		}
+	}
+}
+
+func applicationName(moduleRef string) string {
+	module, ok, err := engine.EmbeddedAppModuleV3(moduleRef)
+	if !ok || err != nil || module.Catalog == nil {
+		return ""
+	}
+	return module.Catalog.DisplayName
 }
 
 // holdAppsToActivate closes what the Gate holds back until this device was
@@ -210,17 +267,24 @@ func holdAppsToActivate(apps []homeHubApp, held []string) {
 	}
 }
 
-// offerVaultAdminLogin marks the vault of this server when it is Vaultwarden,
-// which the Gate's own table tells by its app address.
-func offerVaultAdminLogin(root string, table accessgatetable.Table, apps []homeHubApp, person HomeActor, now time.Time) {
+// offerAppLogins adds the logins the signer can show to the applications of this
+// server, which the Gate's own table names. Without the signer there are none.
+func offerAppLogins(ctx context.Context, root string, signer HomeAuthoritySigner, table accessgatetable.Table, apps []homeHubApp, person HomeActor, now time.Time) {
+	logins, err := signer.AppLogins(ctx)
+	if err != nil {
+		slog.Warn("the Hub offers no application logins", "error", err)
+		return
+	}
+	registry, err := loadHomeDeviceRegistry(root)
+	wait := err != nil || homeActorWaitsForAppLogin(registry, person, now)
 	for index := range apps {
-		route, ok := table.Lookup(apps[index].Host, apps[index].Path)
-		if !ok || route.Service != vaultAdminLoginWorkload || route.AppAddress != accessgatetable.AppAddressModule(vaultAdminLoginModule) {
+		if route, ok := table.Lookup(apps[index].Host, apps[index].Path); !ok || route.Service != apps[index].Service {
 			continue
 		}
-		apps[index].AdminLogin = "show"
-		if registry, err := loadHomeDeviceRegistry(root); err != nil || homeActorInUndoWindow(registry.Devices, person, now) {
-			apps[index].AdminLogin = "wait"
+		for _, login := range logins {
+			if login.Service == apps[index].Service {
+				apps[index].Logins, apps[index].LoginsWait = append(apps[index].Logins, login), wait
+			}
 		}
 	}
 }

@@ -95,7 +95,7 @@
     ]
   },
   "catalog": {
-    "displayName": "ImmichPublicProxy",
+    "displayName": "Immich Public Proxy",
     "bundleKind": "ImmichPublicProxyWorkloadBundle",
     "routeProtocols": [
       "https"

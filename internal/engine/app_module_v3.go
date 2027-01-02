@@ -41,6 +41,7 @@ type AppModuleV3 struct {
 	Catalog        *AppModuleV3CatalogMeta          `json:"catalog,omitempty"`
 	Effects        *AppModuleV3Effects              `json:"effects,omitempty"`
 	Route          *AppModuleV3Route                `json:"route,omitempty"`
+	OwnAccount     string                           `json:"ownAccount,omitempty"`
 	Secrets        map[string]AppModuleV3SecretSlot `json:"secrets"`
 	ConfigFiles    []AppModuleV3ConfigFile          `json:"configFiles"`
 	Backup         *AppModuleV3Backup               `json:"backup,omitempty"`
@@ -203,7 +204,18 @@ type AppModuleV3Route struct {
 
 // AppModuleV3SecretSlot is one opaque custody secret slot.
 type AppModuleV3SecretSlot struct {
-	Purpose string `json:"purpose"`
+	Purpose string                   `json:"purpose"`
+	Person  *AppModuleV3SecretPerson `json:"person,omitempty"`
+}
+
+// AppModuleV3SecretPerson marks a secret the Owner types or hands on
+// themselves; the Hub shows it to them after their passkey.
+type AppModuleV3SecretPerson struct {
+	// Use is what it opens: "sign-in" the application, "client" the application
+	// for other programs, "administration" its administration page.
+	Use string `json:"use"`
+	// Account is the name that goes with it: "owner", "admin" or "owner-email".
+	Account string `json:"account,omitempty"`
 }
 
 // AppModuleV3ConfigFile is one generated, read-only configuration file.
@@ -462,11 +474,13 @@ type AppModuleV3Traits struct {
 		CABundleEnvironment []string `json:"caBundleEnvironment"`
 	} `json:"homeIdentityAccess,omitempty"`
 	PocketIDClient *struct {
-		PublicClient  bool              `json:"publicClient"`
-		CallbackPath  string            `json:"callbackPath,omitempty"`
-		CallbackURLs  []string          `json:"callbackURLs,omitempty"`
-		Environment   map[string]string `json:"environment"`
-		Configuration *struct {
+		PublicClient   bool              `json:"publicClient"`
+		WithoutPKCE    bool              `json:"withoutPKCE,omitempty"`
+		BesideOwnLogin bool              `json:"besideOwnLogin,omitempty"`
+		CallbackPath   string            `json:"callbackPath,omitempty"`
+		CallbackURLs   []string          `json:"callbackURLs,omitempty"`
+		Environment    map[string]string `json:"environment"`
+		Configuration  *struct {
 			Target string `json:"target"`
 			Body   string `json:"body"`
 		} `json:"configuration,omitempty"`

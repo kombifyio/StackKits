@@ -252,6 +252,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-pterodactyl-runtime"
 	workloadRef:    "game"
 	alternativeRef: "pterodactyl"
+	catalog: displayName: "Pterodactyl"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["pterodactyl"]
@@ -279,7 +280,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"database-password": purpose:      "MariaDB password of the Panel user"
 		"database-root-password": purpose: "MariaDB root password"
 		"hashids-salt": purpose:           "Salt of the public identifiers"
-		"owner-password": purpose:         "Password of the owner account the bootstrap creates"
+		"owner-password": {purpose: "Password of the owner account the bootstrap creates", person: {use: "sign-in", account: "owner"}}
 	}
 	// The startup files carry no secret; custody values arrive as secret files.
 	let _files = [

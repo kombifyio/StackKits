@@ -216,6 +216,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-activepieces-runtime"
 	workloadRef:    "automation-workflows"
 	alternativeRef: "activepieces"
+	ownAccount:     "first-opening"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "activepieces"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -229,7 +230,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		provided: []
 	}
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["activepieces"] & {
-		displayName:       "Activepieces workflows"
+		displayName:       "Activepieces"
 		bundleKind:        "ActivepiecesWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"

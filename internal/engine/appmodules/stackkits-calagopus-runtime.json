@@ -3,8 +3,6 @@
   "moduleRef": "stackkits-calagopus-runtime",
   "workloadRef": "game",
   "alternativeRef": "calagopus",
-  "release": "1.2.11",
-  "entryComponent": "panel",
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -17,6 +15,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Calagopus",
     "unitRef": "calagopus",
     "templateRef": "builtin://workloads/calagopus/bundle/v1.json",
     "templateVersion": "1.0.0"
@@ -28,6 +27,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "panel",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
@@ -40,6 +40,7 @@
       "calagopus-game-server-setup"
     ]
   },
+  "release": "1.2.11",
   "settings": [
     {
       "id": "time-zone",
@@ -107,7 +108,11 @@
       "purpose": "Encryption key of the Panel"
     },
     "owner-password": {
-      "purpose": "Password of the owner account the bootstrap creates"
+      "purpose": "Password of the owner account the bootstrap creates",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [

@@ -322,6 +322,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-ente-photos-runtime"
 	workloadRef:    "photos"
 	alternativeRef: "ente-photos"
+	ownAccount:     "first-opening"
+	catalog: displayName: "Ente Photos"
 	// Museum supplies the Photos release. The gateway is a proxy.
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef]["ente-museum"].release
 	entryComponent: "ente-gateway"

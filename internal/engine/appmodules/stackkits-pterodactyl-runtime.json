@@ -3,8 +3,6 @@
   "moduleRef": "stackkits-pterodactyl-runtime",
   "workloadRef": "game",
   "alternativeRef": "pterodactyl",
-  "release": "v2.0.0",
-  "entryComponent": "panel",
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -17,6 +15,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Pterodactyl",
     "unitRef": "pterodactyl",
     "templateRef": "builtin://workloads/pterodactyl/bundle/v1.json",
     "templateVersion": "1.0.0"
@@ -28,6 +27,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "panel",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
@@ -38,6 +38,7 @@
       "pterodactyl-game-server-setup"
     ]
   },
+  "release": "v2.0.0",
   "settings": [
     {
       "id": "time-zone",
@@ -114,7 +115,11 @@
       "purpose": "Salt of the public identifiers"
     },
     "owner-password": {
-      "purpose": "Password of the owner account the bootstrap creates"
+      "purpose": "Password of the owner account the bootstrap creates",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [

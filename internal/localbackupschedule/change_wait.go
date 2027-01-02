@@ -27,7 +27,7 @@ const (
 // running change. It is a file of its own, because the change holds the lock of
 // the signed schedule. It decides nothing about a backup.
 type ChangeWait struct {
-	// Slot is the backup that was due at the last try.
+	// Slot is the backup that was due when the last try began.
 	Slot    time.Time `json:"slot"`
 	Tries   int       `json:"tries"`
 	TriedAt time.Time `json:"triedAt"`
@@ -38,7 +38,7 @@ type ChangeWait struct {
 // GaveUp says that the backup that is due now was already tried as often as it
 // is while one change runs. The next slot begins anew.
 func (w ChangeWait) GaveUp(workspace string) bool {
-	return w.Tries >= changeWaitTries && !dueSlot(workspace).After(w.Slot)
+	return w.Tries >= changeWaitTries && !DueSlot(workspace).After(w.Slot)
 }
 
 // LoadChangeWait returns the zero value when no run waited in vain, or when that
@@ -52,9 +52,11 @@ func LoadChangeWait(workspace string) ChangeWait {
 	return wait
 }
 
-// WaitedInVain records one more try and says whether it was the last one.
-func WaitedInVain(workspace string) (gaveUp bool, err error) {
-	wait, slot, now := LoadChangeWait(workspace), dueSlot(workspace), time.Now().UTC()
+// WaitedInVain records one more try for slot, the backup that was due when it
+// began, and says whether it was the last one. A backup that became due during
+// the wait has tries of its own.
+func WaitedInVain(workspace string, slot time.Time) (gaveUp bool, err error) {
+	wait, now := LoadChangeWait(workspace), time.Now().UTC()
 	if wait.Tries >= changeWaitTries && slot.After(wait.Slot) || now.Sub(wait.TriedAt) > changeWaitGap {
 		wait.Tries = 0
 	}
@@ -74,8 +76,9 @@ func forgetChangeWait(workspace string) {
 	}
 }
 
-// dueSlot is the zero time when the schedule cannot be read.
-func dueSlot(workspace string) time.Time {
+// DueSlot is the backup that is due now, the zero time when the schedule cannot
+// be read.
+func DueSlot(workspace string) time.Time {
 	record, err := LoadAuthorization(workspace)
 	if err != nil {
 		return time.Time{}

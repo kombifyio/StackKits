@@ -95,7 +95,10 @@
   },
   "secrets": {
     "token": {
-      "purpose": "Access token of the browser API"
+      "purpose": "Access token of the browser API",
+      "person": {
+        "use": "client"
+      }
     }
   },
   "configFiles": [],

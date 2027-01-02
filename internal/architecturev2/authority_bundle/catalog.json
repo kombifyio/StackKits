@@ -32749,7 +32749,9 @@
               "0",
               "passbolt-mariadb:3306",
               "--",
-              "/docker-entrypoint.sh"
+              "/bin/bash",
+              "-c",
+              "sed -i -e 's#^  access_log .*#  access_log off;#' -e 's#^  error_log .*#  error_log /dev/null crit;#' /etc/nginx/sites-available/nginx-passbolt.conf \u0026\u0026 exec /docker-entrypoint.sh"
             ],
             "dependsOn": [
               "passbolt-mariadb"
@@ -39056,12 +39058,19 @@
               "GITEA__security__REVERSE_PROXY_LIMIT": "0",
               "GITEA__server__DISABLE_SSH": "true",
               "GITEA__service__DISABLE_REGISTRATION": "true",
+              "GITEA__service__ENABLE_PASSKEY_AUTHENTICATION": "false",
               "GITEA__service__REQUIRE_SIGNIN_VIEW": "true"
             },
             "health": {
               "kind": "http",
               "path": "/api/healthz",
               "port": 3000
+            },
+            "homeIdentityAccess": {
+              "caBundleEnvironment": [
+                "SSL_CERT_FILE"
+              ],
+              "caBundleTarget": "/etc/stackkit/ca-bundle.pem"
             },
             "id": "gitea",
             "image": {
@@ -39074,6 +39083,12 @@
             ],
             "ownerEnvironment": {
               "STACKKITS_OWNER_EMAIL": "email"
+            },
+            "pocketIDClient": {
+              "besideOwnLogin": true,
+              "callbackPath": "/user/oauth2/Homelab/callback",
+              "environment": {},
+              "withoutPKCE": true
             },
             "resources": {
               "memoryLimit": "2g",
@@ -39484,6 +39499,12 @@
               "path": "/api/healthz",
               "port": 3000
             },
+            "homeIdentityAccess": {
+              "caBundleEnvironment": [
+                "SSL_CERT_FILE"
+              ],
+              "caBundleTarget": "/etc/stackkit/ca-bundle.pem"
+            },
             "id": "forgejo",
             "image": {
               "digest": "sha256:721c0b67b67233cb5055ecd9203867aeb96a55d6a40b9011636649ee709ca9c9",
@@ -39495,6 +39516,11 @@
             ],
             "ownerEnvironment": {
               "STACKKITS_OWNER_EMAIL": "email"
+            },
+            "pocketIDClient": {
+              "besideOwnLogin": true,
+              "callbackPath": "/user/oauth2/Homelab/callback",
+              "environment": {}
             },
             "resources": {
               "memoryLimit": "2g",
@@ -40580,7 +40606,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:1c36abc7d690642ab6995a16cba216bb10884a3fa9d6110942e298f41be629ad",
+          "contractHash": "sha256:1e8904f1129eb8c8a0f5fb1bff8551942e1ade1cf9b2eb98c6ee7d86b9882701",
           "id": "stalwart",
           "inputBindings": [
             {
@@ -40691,7 +40717,7 @@
             "entrypoint": [
               "/bin/sh",
               "-c",
-              "set -eu; printf '%s' '{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}' \u003e /etc/stalwart/config.json; secret=$(cat \"$STACKKIT_ADMIN_SECRET_FILE\"); export STALWART_RECOVERY_ADMIN=\"admin:${secret:?}\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json \u0026 pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \"$i\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \"%s\"\\n' \"$STALWART_RECOVERY_ADMIN\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"x:Tracer/get\",{\"properties\":[\"id\"]},\"t0\"],[\"x:Tracer/set\",{\"#destroy\":{\"resultOf\":\"t0\",\"name\":\"x:Tracer/get\",\"path\":\"/list/*/id\"},\"create\":{\"stdout\":{\"@type\":\"Stdout\",\"level\":\"info\",\"ansi\":false}}},\"t1\"],[\"x:NetworkListener/set\",{\"create\":{\"submission\":{\"name\":\"submission\",\"bind\":{\"[::]:587\":true},\"protocol\":\"smtp\",\"tlsImplicit\":false}}},\"l1\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\"submission\":{\"id\"' /tmp/stackkit-seed.json; grep -q '\"stdout\":{\"id\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \"$pid\"; wait \"$pid\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"
+              "set -eu; if [ -f /var/lib/stalwart/CURRENT ] \u0026\u0026 [ ! -f /var/lib/stalwart/.stackkit-store-v1 ]; then echo 'Stalwart 1.x cannot open a store created before 1.0 at /var/lib/stalwart. Keep the v0.16.27 runtime and copy the store with stalwart-migrate into an empty directory.' \u003e\u00262; exit 1; fi; printf '%s' '{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}' \u003e /etc/stalwart/config.json; secret=$(cat \"$STACKKIT_ADMIN_SECRET_FILE\"); export STALWART_RECOVERY_ADMIN=\"admin:${secret:?}\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json \u0026 pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \"$i\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \"%s\"\\n' \"$STALWART_RECOVERY_ADMIN\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"x:Tracer/get\",{\"properties\":[\"id\"]},\"t0\"],[\"x:Tracer/set\",{\"#destroy\":{\"resultOf\":\"t0\",\"name\":\"x:Tracer/get\",\"path\":\"/list/*/id\"},\"create\":{\"stdout\":{\"@type\":\"Stdout\",\"level\":\"info\",\"ansi\":false}}},\"t1\"],[\"x:NetworkListener/set\",{\"create\":{\"submission\":{\"name\":\"submission\",\"bind\":{\"[::]:587\":true},\"protocol\":\"smtp\",\"implicitTls\":false}}},\"l1\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\"submission\":{\"id\"' /tmp/stackkit-seed.json; grep -q '\"stdout\":{\"id\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \"$pid\"; wait \"$pid\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; touch /var/lib/stalwart/.stackkit-store-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"
             ],
             "health": {
               "kind": "http",
@@ -40700,8 +40726,8 @@
             },
             "id": "stalwart",
             "image": {
-              "digest": "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c",
-              "ref": "docker.io/stalwartlabs/stalwart:v0.16.27"
+              "digest": "sha256:268bd7156574885e3ef61bda9875a3cf264210461a006930543af978854c1353",
+              "ref": "docker.io/stalwartlabs/stalwart:v1.4.0"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -40767,8 +40793,8 @@
         "entryComponentRef": "stalwart",
         "execution": "executable",
         "image": {
-          "digest": "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c",
-          "ref": "docker.io/stalwartlabs/stalwart:v0.16.27"
+          "digest": "sha256:268bd7156574885e3ef61bda9875a3cf264210461a006930543af978854c1353",
+          "ref": "docker.io/stalwartlabs/stalwart:v1.4.0"
         },
         "kind": "container"
       },
@@ -55419,7 +55445,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:9b801b0ca143d8b6cd2d15d11785127381aeccfe05b277df9a049c17343ef6d4",
+          "contractHash": "sha256:76c36fc1748bd20afaa92069932a4cce0041934e613a55aeef8f3c24a618226e",
           "id": "wiki",
           "inputBindings": [
             {
@@ -55606,8 +55632,8 @@
             },
             "id": "wiki",
             "image": {
-              "digest": "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c",
-              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059"
+              "digest": "sha256:6af909c0a33d0cf27521bbebb962d4e17353ba7f609eb621990ee953571e67e2",
+              "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-777e7230915071a31ddaf0eabd17f747868253e3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -55646,8 +55672,8 @@
         "entryComponentRef": "wiki",
         "execution": "executable",
         "image": {
-          "digest": "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c",
-          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059"
+          "digest": "sha256:6af909c0a33d0cf27521bbebb962d4e17353ba7f609eb621990ee953571e67e2",
+          "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-777e7230915071a31ddaf0eabd17f747868253e3"
         },
         "kind": "container"
       },

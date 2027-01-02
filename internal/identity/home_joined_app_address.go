@@ -315,6 +315,7 @@ func homeHubJoinedServerApps(root, listener string, owner bool, groups []string,
 		if owner || app.admits(groups) {
 			result = append(result, homeHubApp{
 				Service: accessgatetable.AppAddressService(app.App), Host: app.Host, Path: "/",
+				Name:     applicationName("stackkits-" + app.App + "-runtime"),
 				Open:     listener != accessgatetable.ListenerRemote || !app.HomeOnly,
 				PhoneApp: accessgatetable.Route{AppAddress: app.App}.AppAddressName(), Joined: true,
 			})

@@ -120,7 +120,7 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 // record, and the run ends without an error so that systemd leaves it at that;
 // the next change that ends well, or the next slot, begins anew.
 func awaitRunningChange(ctx context.Context, notes io.Writer, workspace string) (last *localbackupschedule.ScheduledExecution, state string, err error) {
-	deadline := time.Now().Add(backupScheduledChangeWait)
+	deadline, slot := time.Now().Add(backupScheduledChangeWait), localbackupschedule.DueSlot(workspace)
 	for announced := false; ; announced = true {
 		running, err := lifecyclemutation.Running(workspace)
 		if err != nil || !running {
@@ -138,7 +138,7 @@ func awaitRunningChange(ctx context.Context, notes io.Writer, workspace string) 
 		}
 		if time.Now().After(deadline) {
 			waited := fmt.Sprintf("the scheduled backup did not start, because a change of this server has been running for more than %.0f hours", backupScheduledChangeWait.Hours())
-			gaveUp, err := localbackupschedule.WaitedInVain(workspace)
+			gaveUp, err := localbackupschedule.WaitedInVain(workspace, slot)
 			if err != nil {
 				return nil, "", fmt.Errorf("%s; that could not be recorded: %w", waited, err)
 			}

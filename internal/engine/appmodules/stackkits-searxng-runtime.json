@@ -89,7 +89,7 @@
     ]
   },
   "catalog": {
-    "displayName": "Searxng",
+    "displayName": "SearXNG",
     "bundleKind": "SearxngWorkloadBundle",
     "routeProtocols": [
       "https"

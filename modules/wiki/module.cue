@@ -29,7 +29,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		provided: []
 	}
 	catalog: {
-		displayName:      "Wiki"
+		displayName:      "kombify Wiki"
 		bundleKind:       "WikiWorkloadBundle"
 		routeProtocols:   ["https"]
 		routeAuthRequired: true

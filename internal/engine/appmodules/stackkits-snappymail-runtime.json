@@ -1,49 +1,16 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-snappymail-runtime",
-  "workloadRef": "mail",
   "alternativeRef": "snappymail",
-  "release": "v3.3.3.1",
-  "entryComponent": "snappymail",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
+  "apiVersion": "stackkit.app-module/v3",
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "snappymail",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
   },
-  "lifecycle": {
-    "minFunctionalLevel": "clean",
-    "requiredSafetyInit": [],
-    "setupMode": "on-demand",
-    "setupActionRefs": [
-      "snappymail-mailbox-login"
-    ]
-  },
-  "settings": [
-    {
-      "id": "max-upload-size",
-      "type": "integer",
-      "required": false,
-      "default": 25,
-      "help": "Larger files are refused.",
-      "label": "Largest upload",
-      "max": 200,
-      "min": 1,
-      "unit": "MB"
-    },
-    {
-      "id": "script-memory",
-      "type": "integer",
-      "required": false,
-      "default": 128,
-      "help": "Raise this when large files or pages fail to load.",
-      "label": "Memory per page",
-      "max": 1024,
-      "min": 64,
-      "unit": "MB"
-    }
-  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -74,35 +41,6 @@
       "home",
       "cloud"
     ]
-  },
-  "route": {
-    "serviceRef": "mail",
-    "targetPort": 8888,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "snappymail-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
-  "secrets": {},
-  "configFiles": [],
-  "backup": {
-    "volumes": [
-      {
-        "componentRef": "snappymail",
-        "volumeRef": "data"
-      }
-    ],
-    "hookRef": "hook/quiesce-stop",
-    "probeRef": "probe/http-status"
-  },
-  "networks": {
-    "snappymail-internal": {
-      "internal": true
-    }
   },
   "components": [
     {
@@ -162,6 +100,14 @@
       "traits": {}
     }
   ],
+  "configFiles": [],
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
   "effects": {
     "egress": true,
     "hostNetwork": false,
@@ -177,5 +123,60 @@
     "dataClasses": [
       "personal"
     ]
-  }
+  },
+  "entryComponent": "snappymail",
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "snappymail-mailbox-login"
+    ]
+  },
+  "moduleRef": "stackkits-snappymail-runtime",
+  "networks": {
+    "snappymail-internal": {
+      "internal": true
+    }
+  },
+  "ownAccount": "mailbox",
+  "release": "v3.3.3.1",
+  "route": {
+    "serviceRef": "mail",
+    "targetPort": 8888,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "snappymail-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "settings": [
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 25,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 200,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "script-memory",
+      "type": "integer",
+      "required": false,
+      "default": 128,
+      "help": "Raise this when large files or pages fail to load.",
+      "label": "Memory per page",
+      "max": 1024,
+      "min": 64,
+      "unit": "MB"
+    }
+  ],
+  "workloadRef": "mail"
 }

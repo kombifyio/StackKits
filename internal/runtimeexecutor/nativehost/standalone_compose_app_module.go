@@ -612,7 +612,7 @@ func appModuleIdentityMatches(traits engine.AppModuleV3Traits, component archite
 	}
 	if client := component.PocketIDClient; client != nil {
 		declared := traits.PocketIDClient
-		if declared == nil || declared.PublicClient != client.Public || !maps.Equal(declared.Environment, client.Environment) ||
+		if declared == nil || declared.PublicClient != client.Public || declared.WithoutPKCE != client.WithoutPKCE || declared.BesideOwnLogin != client.BesideOwnLogin || !maps.Equal(declared.Environment, client.Environment) ||
 			(declared.Configuration == nil) != (client.Configuration == nil) {
 			return false
 		}

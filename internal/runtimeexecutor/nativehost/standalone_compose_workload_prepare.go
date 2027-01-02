@@ -142,6 +142,11 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 		if err := o.requireImmichApplySafety(ctx, bundle); err != nil {
 			return standaloneComposeProject{}, err
 		}
+		// Stalwart 1.x cannot open a store created before 1.0. Refuse the major
+		// before any container change so the running 0.16 runtime stays put.
+		if err := o.requireStalwartApplySafety(ctx, bundle); err != nil {
+			return standaloneComposeProject{}, err
+		}
 		// A selected earlier release starts only on data the scoped release
 		// rollback restored to its own checkpoint.
 		if err := o.requireApplicationReleaseTransition(ctx, bundle); err != nil {

@@ -132,7 +132,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"token": purpose: "Access token of the browser API"
+		"token": {purpose: "Access token of the browser API", person: {use: "client"}}
 	}
 	networks: "browserless-internal": {}
 	components: [

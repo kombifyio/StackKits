@@ -151,7 +151,11 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for opencloud"
+      "purpose": "Custody secret slot owner-password for opencloud",
+      "person": {
+        "use": "sign-in",
+        "account": "admin"
+      }
     }
   },
   "configFiles": [],

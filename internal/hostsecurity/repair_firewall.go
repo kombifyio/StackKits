@@ -19,7 +19,7 @@ const (
 )
 
 // firewallPolicyFor builds the home policy from the observed management path.
-func (r *repairer) firewallPolicyFor() FirewallPolicy {
+func (r *repairer) firewallPolicyFor(ctx context.Context) FirewallPolicy {
 	policy := FirewallPolicy{
 		SSHPorts: r.path.SSHPorts, Peers: r.path.peers, ManagementSources: r.path.sources,
 		// Every home site confines the connector bridge, whether or not a
@@ -47,6 +47,11 @@ func (r *repairer) firewallPolicyFor() FirewallPolicy {
 			case "udp":
 				policy.DeclaredUDP = append(policy.DeclaredUDP, listener.Port)
 			}
+		}
+	}
+	if r.path.SSHInstalled {
+		if only, _ := r.obs.sshAcceptsOnlyKeys(ctx); only {
+			policy.SSHFromAnywhere = true
 		}
 	}
 	return policy.normalized()
@@ -95,7 +100,11 @@ func (r *repairer) repairFirewall(ctx context.Context) error {
 	if r.path.SSHInstalled && len(r.path.SSHPorts) == 0 {
 		return blocked("the sshd ports could not be read, so a firewall that keeps the ssh path open cannot be built")
 	}
-	policy := r.firewallPolicyFor()
+	policy := r.firewallPolicyFor(ctx)
+	keysReason := ""
+	if r.path.SSHInstalled && !policy.SSHFromAnywhere {
+		_, keysReason = r.obs.sshAcceptsOnlyKeys(ctx)
+	}
 	if err := policy.Validate(); err != nil {
 		return blocked("%s", err)
 	}
@@ -106,31 +115,51 @@ func (r *repairer) repairFirewall(ctx context.Context) error {
 		return &blockedError{code: ReasonOwnAccessNotKept, reason: ReasonOwnAccessNotKept + ": " + problem}
 	}
 	r.firewall = &policy
+	// Say it before the firewall loads. The running session is established
+	// traffic, and the next sign-in is the one a narrower rule can cut.
+	r.sayWhoReachesSSH(keysReason)
 	if err := r.ensurePackages(ctx, "nftables"); err != nil {
 		return err
 	}
 	if err := r.installHomeFirewallPolicy(ctx, policy); err != nil {
 		return err
 	}
-	r.sayWhoReachesSSH()
 	return nil
 }
 
-// sayWhoReachesSSH tells the owner whom the firewall now in force lets reach SSH.
-func (r *repairer) sayWhoReachesSSH() {
-	if !r.apply || !r.path.SSHInstalled {
+// sayWhoReachesSSH tells the owner whom the firewall will let reach SSH, before
+// it is loaded. A key-only server stays open from everywhere. Any other server
+// keeps today's home path, and the sentence names that before the load.
+func (r *repairer) sayWhoReachesSSH(keysReason string) {
+	if !r.path.SSHInstalled || r.firewall == nil {
 		return
 	}
-	who := []string{"your home network", "your private connection (for example a VPN)"}
-	if len(r.path.ManagementSources) > 0 {
-		who = append(who, "the networks you named for managing this server ("+strings.Join(r.path.ManagementSources, ", ")+")")
+	var sentence string
+	if r.firewall.SSHFromAnywhere {
+		sentence = "SSH stays reachable from everywhere, because this server accepts only a key."
+	} else {
+		who := []string{"your home network", "your private connection (for example a VPN)"}
+		if len(r.path.ManagementSources) > 0 {
+			who = append(who, "the networks you named for managing this server ("+strings.Join(r.path.ManagementSources, ", ")+")")
+		}
+		if len(r.path.SessionPeers) > 0 {
+			who = append(who, "the outside addresses that are connected right now ("+strings.Join(r.path.SessionPeers, ", ")+")")
+		}
+		sentence = "SSH will be reachable only from " + strings.Join(who[:len(who)-1], ", ") + " and " + who[len(who)-1] + "."
+		if keysReason != "" {
+			sentence += " " + keysReason + ", so SSH is not opened to the internet."
+		}
 	}
-	if len(r.path.SessionPeers) > 0 {
-		who = append(who, "the outside addresses that are connected right now ("+strings.Join(r.path.SessionPeers, ", ")+")")
+	r.notices = append(r.notices, sentence)
+	if r.apply {
+		fmt.Fprintln(os.Stderr, "kombify host security: "+sentence)
 	}
-	r.notices = append(r.notices, "SSH is now reachable only from "+strings.Join(who[:len(who)-1], ", ")+" and "+who[len(who)-1]+".")
 	if err := r.path.listenersUnread; err != nil && !errors.Is(err, ErrNoSSHSeen) {
-		r.notices = append(r.notices, "The ports SSH listens on could not be read, so the firewall keeps to the ones it is set up for: "+err.Error()+".")
+		note := "The ports SSH listens on could not be read, so the firewall keeps to the ones it is set up for: " + err.Error() + "."
+		r.notices = append(r.notices, note)
+		if r.apply {
+			fmt.Fprintln(os.Stderr, "kombify host security: "+note)
+		}
 	}
 }
 

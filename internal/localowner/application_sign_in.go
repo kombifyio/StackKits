@@ -37,6 +37,7 @@ func ApplicationSignInRequests(bundle architecturev2renderer.ApplicationDelivery
 		}
 		requests = append(requests, ApplicationOIDCClientRequest{
 			Public:            component.PocketIDClient.Public,
+			WithoutPKCE:       component.PocketIDClient.WithoutPKCE,
 			ClientID:          ApplicationOIDCClientID(bundle.WorkloadRef),
 			RequiredPrivilege: bundle.RequiredPrivilege,
 			Audience:          bundle.Route.Audience,
@@ -58,7 +59,8 @@ func ApplicationSignInDeclaration(request ApplicationOIDCClientRequest) (string,
 		Privilege    string   `json:"requiredPrivilege"`
 		Audience     any      `json:"audience"`
 		Public       bool     `json:"public"`
-	}{request.ClientID, request.CallbackURLs, request.RequiredPrivilege, request.Audience, request.Public})
+		WithoutPKCE  bool     `json:"withoutPKCE,omitempty"`
+	}{request.ClientID, request.CallbackURLs, request.RequiredPrivilege, request.Audience, request.Public, request.WithoutPKCE})
 	if err != nil {
 		return "", err
 	}
@@ -133,28 +135,35 @@ func applicationSignInRefused(workloadRef string, err error) error {
 }
 
 // RequireJoinedApplicationSignIn reports whether this server is joined and, if
-// it is, refuses an application whose clients the Authority has not issued for
-// exactly what its bundle declares, or whose secret is not in custody.
+// it is, refuses an application whose only door is the home sign-in and that
+// VerifyJoinedApplicationClients refuses.
 func RequireJoinedApplicationSignIn(workspace string, bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) (bool, error) {
 	if _, err := localevidence.LoadJoinedCore(workspace); errors.Is(err, localevidence.ErrJoinedCoreMissing) {
 		return false, nil
 	} else if err != nil {
 		return true, err
 	}
-	if !bundle.RegistersOwnSignIn() {
+	if !bundle.RegistersOwnSignIn() || bundle.SignInBesideOwnLogin() {
 		return true, nil
 	}
+	return true, VerifyJoinedApplicationClients(workspace, bundle)
+}
+
+// VerifyJoinedApplicationClients refuses an application of a joined server
+// whose clients the Authority has not issued for exactly what its bundle
+// declares, or whose secret is not in custody.
+func VerifyJoinedApplicationClients(workspace string, bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
 	requests := ApplicationSignInRequests(bundle)
 	if len(requests) == 0 {
-		return true, applicationSignInRefused(bundle.WorkloadRef, localevidence.ErrJoinedApplicationClientMissing)
+		return applicationSignInRefused(bundle.WorkloadRef, localevidence.ErrJoinedApplicationClientMissing)
 	}
 	for _, request := range requests {
 		declaration, err := ApplicationSignInDeclaration(request)
 		if err != nil {
-			return true, err
+			return err
 		}
 		if _, err := localevidence.JoinedApplicationClientFor(workspace, bundle.WorkloadRef, declaration); err != nil {
-			return true, applicationSignInRefused(bundle.WorkloadRef, err)
+			return applicationSignInRefused(bundle.WorkloadRef, err)
 		}
 		if request.Public {
 			continue
@@ -162,10 +171,10 @@ func RequireJoinedApplicationSignIn(workspace string, bundle architecturev2rende
 		secret, err := localevidence.ResolveLocalSecretMaterial(workspace, request.SecretRef)
 		clear(secret)
 		if err != nil {
-			return true, applicationSignInRefused(bundle.WorkloadRef, localevidence.ErrJoinedApplicationClientMissing)
+			return applicationSignInRefused(bundle.WorkloadRef, localevidence.ErrJoinedApplicationClientMissing)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // joinedApplicationClientIDPrefix starts the client id of every application of
@@ -196,7 +205,7 @@ func ValidateJoinedApplicationRequest(request ApplicationOIDCClientRequest) erro
 	workloadRef := strings.TrimPrefix(request.ClientID, "stackkit-")
 	admitted := householdapps.IsGrantable(workloadRef) && request.RequiredPrivilege == "user" ||
 		workloadRef == "vault" && request.RequiredPrivilege == "vault"
-	if !admitted || request.ClientID != ApplicationOIDCClientID(workloadRef) || (request.Public && workloadRef != "smart-home") {
+	if !admitted || request.ClientID != ApplicationOIDCClientID(workloadRef) || (request.Public && (workloadRef != "smart-home" || request.WithoutPKCE)) {
 		return fmt.Errorf("localowner: %s with admission %q is no application a joined server can register", workloadRef, request.RequiredPrivilege)
 	}
 	if _, err := applicationOIDCCallbackURLs(request); err != nil {
@@ -244,7 +253,7 @@ func (s *Service) EnsureJoinedApplicationOIDCClient(ctx context.Context, serverR
 	clientID := JoinedApplicationClientIDPrefix(serverRef) + workloadRef
 	desired := pocketid.RegisterClientRequest{
 		ID: clientID, Name: request.Name, CallbackURLs: callbackURLs,
-		IsPublic: request.Public, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
+		IsPublic: request.Public, PkceEnabled: !request.WithoutPKCE, IsGroupRestricted: true, SkipConsent: true,
 	}
 	if request.Audience != nil {
 		if desired.Description, err = applicationAudienceDescription(*request.Audience); err != nil {
@@ -286,7 +295,7 @@ func (s *Service) EnsureJoinedApplicationOIDCClient(ctx context.Context, serverR
 		return "", nil, errors.New("localowner: Pocket ID joined application client group binding failed")
 	}
 	observed, err := client.GetOIDCClient(ctx, clientID)
-	if err != nil || observed == nil || observed.ID != clientID || observed.IsPublic != request.Public || !observed.PkceEnabled ||
+	if err != nil || observed == nil || observed.ID != clientID || observed.IsPublic != request.Public || observed.PkceEnabled != desired.PkceEnabled ||
 		!observed.IsGroupRestricted || !observed.SkipConsent || (request.Audience != nil && observed.Description != desired.Description) || !slices.Equal(observed.CallbackURLs, callbackURLs) || !samePocketIDGroupIDs(observed.AllowedUserGroups, groupIDs) {
 		return "", nil, errors.New("localowner: joined application client admission readback differs")
 	}

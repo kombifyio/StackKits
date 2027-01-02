@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -115,16 +116,26 @@ func (o *observation) independentAccess(ctx context.Context) *IndependentAccess 
 	return access
 }
 
-// passesCloudRules: a Cloud server admits SSH over IPv4 only on port 22 and where CloudSSHRule opens another port. Which of several listeners
-// the login used is not known, so each of them must be admitted, and none may
-// move when the setup reloads sshd.
+// passesCloudRules: a Cloud server admits SSH on the ports sshd really uses,
+// over IPv4 and, where sshd listens, over IPv6. Which of several listeners the
+// login used is not known, so each of them must be admitted, and none may move
+// when the setup reloads sshd. An IPv6 login survives only when a rule in front
+// of the IPv6 drop admits that family.
 func (o *observation) passesCloudRules(ctx context.Context, record ownAccessRecord) bool {
 	source, err := netip.ParseAddr(record.Address)
-	if err != nil || !source.Unmap().Is4() {
+	if err != nil {
 		return false
 	}
-	_, every, settled, err := o.cloudSSHRules(ctx)
-	return err == nil && every && settled
+	rules, every, settled, err := o.cloudSSHRules(ctx)
+	if err != nil || !every || !settled {
+		return false
+	}
+	if source.Unmap().Is4() {
+		return true
+	}
+	return slices.ContainsFunc(rules, func(rule string) bool {
+		return strings.HasPrefix(rule, "ip6 ") || strings.HasPrefix(rule, "meta nfproto ipv6 ")
+	})
 }
 
 // Advanced repairs of the first firewall need independent access while SSH
@@ -170,7 +181,7 @@ func (o *observation) holdFirstFirewall(ctx context.Context, c Control) Control 
 	}
 	settings, _ := o.sshdEffective(ctx)
 	r := &repairer{engine: o.engine, obs: o, options: RepairOptions{Options: o.options}, path: o.detectManagementPath(ctx, settings)}
-	if problem := r.firstFirewallProblem(ctx, r.firewallPolicyFor()); problem != "" {
+	if problem := r.firstFirewallProblem(ctx, r.firewallPolicyFor(ctx)); problem != "" {
 		c.ReasonCode, c.Reason = ReasonOwnAccessNotKept, ReasonOwnAccessNotKept+": "+problem
 	}
 	return c

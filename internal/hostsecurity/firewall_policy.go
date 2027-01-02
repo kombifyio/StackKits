@@ -68,6 +68,10 @@ type FirewallPolicy struct {
 	// SSHPorts are the ports sshd listens on. They are never closed to the
 	// management path.
 	SSHPorts []int
+	// SSHFromAnywhere admits those ports from every source. A repair sets it
+	// only when sshd accepts nothing but a public key, including every Match
+	// block and included file. Otherwise the home path stays as it is.
+	SSHFromAnywhere bool `json:"ssh_from_anywhere,omitempty"`
 	// Peers are the client addresses of SSH sessions in use when the policy was
 	// built; they keep reaching sshd after the policy loads.
 	Peers []netip.Addr
@@ -350,6 +354,11 @@ func (p FirewallPolicy) rules() []firewallRule {
 	sshAllowed := func(k Packet) bool { return k.Protocol == "tcp" && containsPort(p.SSHPorts, k.Port) }
 	mgmtV4, mgmtV6 := splitFamilies(p.ManagementSources)
 	hasSSH := len(p.SSHPorts) > 0
+	if hasSSH && p.SSHFromAnywhere {
+		// Key-only SSH stays reachable from public IPv4, public IPv6, a router
+		// port forward and a VPN interface this policy does not name.
+		add("tcp dport "+portSet(p.SSHPorts)+" accept", true, sshAllowed)
+	}
 	if hasSSH && len(mgmtV4) > 0 {
 		add("ip saddr "+prefixSet(mgmtV4)+" tcp dport "+portSet(p.SSHPorts)+" accept", true,
 			func(k Packet) bool { return sshAllowed(k) && matchAny(mgmtV4, k.Source) })

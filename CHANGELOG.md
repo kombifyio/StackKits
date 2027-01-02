@@ -903,7 +903,85 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.72.112 (2027-01-02)
+
+### Fixed
+
+* **catalog:** raise installed images to their newest versions
+
+## 0.72.111 (2027-01-02)
+
+### Highlights
+
+- The owner can start setting up the first Passbolt administrator account in the Homelab Hub, even without an email server.
+
+### Added
+
+* **hub:** the owner creates Passbolt's first account in the Hub
+
+## 0.72.110 (2027-01-02)
+
+### Highlights
+
+- When a scheduled backup waits for a server change, StackKits counts the wait against the backup that was due when it started.
+
+### Fixed
+
+* **homelab:** finished tasks by ID, the lock of a dead watcher, and a waiting backup's own tries
+
+## 0.72.109 (2027-01-02)
+
+### Highlights
+
+- New mail installations use Stalwart 1.4.0. If the existing mail store predates Stalwart 1.0, StackKits stops the upgrade to protect the mail already there.
+
+### Fixed
+
+* **mail:** pin Stalwart v1.4.0 and refuse a pre-1.0 store
+
+## 0.72.108 (2027-01-02)
+
+### Highlights
+
+- When an installation fails to pull a container image, StackKits can now tell a missing image from a registry refusing access.
+
+### Added
+
+* **hub:** the owner reads the passwords and keys of the setup in the Hub
+* **release-feed:** order Ente commit-SHA tags by date and observe Forgejo advisories on Codeberg
+
+### Fixed
+
+* **homelab:** the finished page and the Hub say what a person sees and does
+* **catalog:** install the verified Wiki image with the current catalog
+* **apply:** classify containerd image-not-found and surface redacted OpenTofu/security-baseline causes
+
+## 0.72.107 (2027-01-02)
+
+### Highlights
+
+- Apply connects the existing Gitea or Forgejo owner account to the same home identity when Pocket ID is available. The owner can then use **Sign in with Homelab** or the app password. If the connection fails, the next Apply tries again.
+- The first firewall setup helps prevent SSH lockouts.
+
+### Added
+
+* **dev:** the owner opens Gitea and Forgejo with the home sign-in
+
+### Fixed
+
+* **release:** verify the signed Windows installer before updating the Homelab feed
+* **host-security:** keep the first firewall from locking out SSH
+
+### Changed
+
+* **ci:** halve Homelab live-version readback poll overshoot in deploy.yml
+
 ## 0.72.106 (2027-01-02)
+
+### Highlights
+
+- The Browserless module now uses Chromium image v2.69.0.
+- API rollouts use the release’s own OpenTofu provider mirror and keep the lockfile unchanged.
 
 ### Fixed
 

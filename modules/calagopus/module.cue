@@ -243,6 +243,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-calagopus-runtime"
 	workloadRef:    "game"
 	alternativeRef: "calagopus"
+	catalog: displayName: "Calagopus"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["calagopus"]
@@ -268,7 +269,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"client-api-key": purpose:      "The owner's client key"
 		"database-password": purpose:   "PostgreSQL password of the Panel database"
 		"encryption-key": purpose:      "Encryption key of the Panel"
-		"owner-password": purpose:      "Password of the owner account the bootstrap creates"
+		"owner-password": {purpose: "Password of the owner account the bootstrap creates", person: {use: "sign-in", account: "owner"}}
 	}
 	// The startup files carry no secret; custody values arrive as secret files.
 	let _files = [

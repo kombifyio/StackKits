@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -61,6 +62,10 @@ var (
 	// ErrHomeAgentLinkExpired ends a question the Owner did not answer in time or
 	// that this server's restart ended. The same request never asks again.
 	ErrHomeAgentLinkExpired = errors.New("identity: the Owner did not confirm the agent link in time")
+	// ErrHomeAgentLinkDeclined ends a question the Owner answered with "Not now".
+	// For whoever asked it is an unanswered question; only a new request of the
+	// Owner asks again.
+	ErrHomeAgentLinkDeclined = fmt.Errorf("%w: the Owner chose \"Not now\"", ErrHomeAgentLinkExpired)
 	// ErrHomeAgentLinkAskedTooOften means the Owner was asked homeAgentLinkAskMost
 	// times within homeAgentLinkAskWithin.
 	ErrHomeAgentLinkAskedTooOften = errors.New("identity: the Owner was asked to confirm the agent link too often today")
@@ -72,6 +77,7 @@ var (
 // the name, so every later reading gets the same answer.
 var homeAgentLinkEndings = map[string]error{
 	"expired":  ErrHomeAgentLinkExpired,
+	"declined": ErrHomeAgentLinkDeclined,
 	"rejected": ErrHomeStepUpDenied,
 	"account":  ErrHomeAgentLinkAccount,
 	"refused":  ErrHomeAgentLinkRefused,
@@ -90,6 +96,9 @@ type homeAgentLinkState struct {
 	// Rights are what the Owner confirmed with the pinned link, nil for a link
 	// from before the confirmation named them.
 	Rights HomeAgentRights `json:"rights,omitempty"`
+	// Declined are the rights the Owner answered with "Not now". Neither the use of
+	// an app, a new device nor a new request by itself asks for them again.
+	Declined HomeAgentRights `json:"declined,omitempty"`
 	// AskedAt is when the Owner was asked, for the last homeAgentLinkAskWithin. A
 	// removal keeps it.
 	AskedAt []time.Time `json:"askedAt,omitempty"`
@@ -114,6 +123,11 @@ func (q homeAgentLinkQuestion) action() (HomeStepUpAction, error) {
 		Request HomeAgentLinkRequest `json:"request"`
 		Rights  HomeAgentRights      `json:"rights"`
 	}{q.Request, q.Rights})
+}
+
+// declined reports that the Owner said "Not now" to at least these rights.
+func (s homeAgentLinkState) declined(rights HomeAgentRights) bool {
+	return s.Declined != nil && s.Declined.covers(rights)
 }
 
 func (s homeAgentLinkState) confirmedRights() HomeAgentRights {
@@ -163,10 +177,32 @@ func saveHomeAgentLinkState(root string, state homeAgentLinkState) error {
 	return localevidence.HandCoreCustodyToWorkspaceOwner(root, homeAgentLinkDir)
 }
 
-// dropHomeAgentLinkQuestion takes the question and its answer out of the Hub.
-// The caller holds the lock and saves the state.
-func dropHomeAgentLinkQuestion(root string, state *homeAgentLinkState) error {
+// dropHomeAgentLinkQuestion saves the state change leads to and only then takes
+// the question and its answer out of the Hub, so that no moment loses the
+// answer. A "Not now" the Owner already gave is noted first. The caller holds the
+// agent link lock.
+func dropHomeAgentLinkQuestion(root string, state *homeAgentLinkState, change func(*homeAgentLinkState)) error {
+	unlock, err := lockHomeOwnerStepUpRequests(root)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if state.Question != nil {
+		if stepUp, loadErr := loadHomeOwnerStepUpRequest(root, state.Question.StepUpID); loadErr == nil && stepUp.Declined {
+			state.Declined = state.Question.Rights
+		}
+	}
 	state.Question = nil
+	change(state)
+	if err := saveHomeAgentLinkState(root, *state); err != nil {
+		return err
+	}
+	return deleteHomeAgentLinkStepUps(root)
+}
+
+// deleteHomeAgentLinkStepUps removes every agent link request from the Hub. The
+// caller holds both locks.
+func deleteHomeAgentLinkStepUps(root string) error {
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(homeStepUpRequestsDir)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -177,7 +213,7 @@ func dropHomeAgentLinkQuestion(root string, state *homeAgentLinkState) error {
 	for _, entry := range entries {
 		id, _ := cutSuffix(entry.Name(), ".json")
 		if request, loadErr := loadHomeOwnerStepUpRequest(root, id); loadErr == nil && request.Action.Class == HomeStepUpAgentLink {
-			removeHomeOwnerStepUpRequest(root, id)
+			deleteHomeOwnerStepUpRequest(root, id)
 		}
 	}
 	return nil
@@ -290,11 +326,9 @@ func DeliverHomeAgentLink(root string, request HomeAgentLinkRequest, accounts Ho
 		return HomeAgentLinkAnswer{Asked: true, StepUpID: state.Question.StepUpID, ExpiresAt: state.Question.ExpiresAt}, saveHomeAgentLinkState(root, state)
 	}
 	// Whatever this request leads to, the one before it no longer counts.
-	if err := dropHomeAgentLinkQuestion(root, &state); err != nil {
-		return HomeAgentLinkAnswer{}, err
-	}
-	state.Attempt, state.Digest, state.State, state.Ended, state.Request = request.Attempt, digest, "", "", nil
-	if err := saveHomeAgentLinkState(root, state); err != nil {
+	if err := dropHomeAgentLinkQuestion(root, &state, func(state *homeAgentLinkState) {
+		state.Attempt, state.Digest, state.State, state.Ended, state.Request = request.Attempt, digest, "", "", nil
+	}); err != nil {
 		return HomeAgentLinkAnswer{}, err
 	}
 	if !pinned {
@@ -318,6 +352,12 @@ func DeliverHomeAgentLink(root string, request HomeAgentLinkRequest, accounts Ho
 		answer.Changed, answer.MoreRights = !pinned, more
 		state.State = homeAgentLinkLinked
 		return answer, saveHomeAgentLinkState(root, state)
+	}
+	// Homelab numbers its requests and marks the ones the Owner asked for. A
+	// request without a number is the Owner at the console.
+	if state.declined(rights) && request.Attempt != 0 && !request.Ask {
+		state.State, state.Ended = homeAgentLinkEnded, "declined"
+		return HomeAgentLinkAnswer{}, errors.Join(ErrHomeAgentLinkDeclined, saveHomeAgentLinkState(root, state))
 	}
 	answer, err = askHomeAgentLinkOwner(root, state, homeAgentLinkQuestion{Request: request, Rights: rights}, summary, now)
 	if errors.Is(err, ErrHomeAgentLinkAskedTooOften) {
@@ -357,6 +397,8 @@ func AskHomeAgentLinkAgain(root, serverID string, accounts HomeAgentAccounts, ri
 	switch {
 	case state.State == homeAgentLinkAsked:
 		return true, nil
+	case state.declined(rights):
+		return false, nil
 	case kept && !state.confirmedRights().covers(rights):
 	case state.State == homeAgentLinkEnded && slices.Contains([]string{"expired", "rejected", "limited"}, state.Ended):
 		if err := CheckHomeAgentLink(root, request, accounts); err != nil {
@@ -495,7 +537,9 @@ func newestHomeOwnerDevice(root string, now time.Time) (newest time.Time) {
 }
 
 // beginHomeAgentLinkWait shows every command that somebody waits and ends the
-// question an earlier signer left behind, both before a command can ask.
+// question an earlier signer left behind, both before a command can ask. One the
+// Owner has answered stays for settleHomeAgentLinkQuestion: the device was told
+// that the answer counts.
 func beginHomeAgentLinkWait(root string) (func(), bool, error) {
 	none := func() {}
 	unlock, err := lockHomeAgentLink(root)
@@ -508,7 +552,7 @@ func beginHomeAgentLinkWait(root string) (func(), bool, error) {
 		return none, false, err
 	}
 	state, err := loadHomeAgentLinkState(root)
-	if err == nil && state.State == homeAgentLinkAsked {
+	if err == nil && state.State == homeAgentLinkAsked && !homeAgentLinkQuestionAnswered(root, state) {
 		err = endHomeAgentLinkQuestion(root, state, "expired")
 	}
 	if err != nil {
@@ -518,14 +562,22 @@ func beginHomeAgentLinkWait(root string) (func(), bool, error) {
 	return release, true, nil
 }
 
+func homeAgentLinkQuestionAnswered(root string, state homeAgentLinkState) bool {
+	if state.Question == nil {
+		return false
+	}
+	stepUp, err := loadHomeOwnerStepUpRequest(root, state.Question.StepUpID)
+	return err == nil && stepUp.answered()
+}
+
 func endHomeAgentLinkQuestion(root string, state homeAgentLinkState, ended string) error {
 	kept := state.Question != nil && state.Question.Kept
-	dropErr := dropHomeAgentLinkQuestion(root, &state)
-	state.State, state.Ended = homeAgentLinkEnded, ended
-	if kept {
-		state.State, state.Ended = homeAgentLinkLinked, ""
-	}
-	return errors.Join(saveHomeAgentLinkState(root, state), dropErr)
+	return dropHomeAgentLinkQuestion(root, &state, func(state *homeAgentLinkState) {
+		state.State, state.Ended = homeAgentLinkEnded, ended
+		if kept {
+			state.State, state.Ended = homeAgentLinkLinked, ""
+		}
+	})
 }
 
 // settleHomeAgentLinkQuestion pins the link as soon as the Owner approved it.
@@ -548,8 +600,10 @@ func settleHomeAgentLinkQuestion(root string, authority func() (HomeAgentAccount
 	question := *state.Question
 	stepUp, err := loadHomeOwnerStepUpRequest(root, question.StepUpID)
 	switch {
-	case err != nil, stepUp.IDToken == "" && !now.Before(question.ExpiresAt):
+	case err != nil, !stepUp.answered() && !now.Before(question.ExpiresAt):
 		return endHomeAgentLinkQuestion(root, state, "expired")
+	case stepUp.Declined:
+		return endHomeAgentLinkQuestion(root, state, "declined")
 	case stepUp.IDToken == "":
 		return nil
 	}
@@ -576,9 +630,9 @@ func settleHomeAgentLinkQuestion(root string, authority func() (HomeAgentAccount
 	case err != nil:
 		return errors.Join(err, endHomeAgentLinkQuestion(root, state, "account"))
 	}
-	dropErr := dropHomeAgentLinkQuestion(root, &state)
-	state.State, state.Rights = homeAgentLinkLinked, question.Rights
-	return errors.Join(saveHomeAgentLinkState(root, state), dropErr)
+	return dropHomeAgentLinkQuestion(root, &state, func(state *homeAgentLinkState) {
+		state.State, state.Rights, state.Declined = homeAgentLinkLinked, question.Rights, nil
+	})
 }
 
 // AuthorityHomeAgentAccounts resolves the accounts of a link at this Authority's

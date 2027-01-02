@@ -239,6 +239,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-speechkit-runtime"
 	workloadRef:    "ai-speech"
 	alternativeRef: "speechkit"
+	catalog: displayName: "kombify SpeechKit"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "speechkit"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -256,7 +257,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"server-token": purpose: "Custody secret slot server-token for speechkit"
+		"server-token": {purpose: "Custody secret slot server-token for speechkit", person: {use: "client"}}
 	}
 	configFiles: [
 		{componentRef: "speechkit", target: "/etc/speechkit/config.toml", configRendererRef: "config/speechkit-server-profile"},

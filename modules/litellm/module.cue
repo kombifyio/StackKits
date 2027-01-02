@@ -110,7 +110,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:      "Litellm"
+		displayName:      "LiteLLM"
 		bundleKind:       "LitellmWorkloadBundle"
 		routeProtocols:   ["https"]
 		routeAuthRequired: true
@@ -128,7 +128,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"master-key": purpose: "Custody secret slot master-key for litellm"
+		"master-key": {purpose: "Custody secret slot master-key for litellm", person: {use: "client"}}
 	}
 	networks: {
 		"litellm-internal": {}

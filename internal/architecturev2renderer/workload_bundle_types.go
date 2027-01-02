@@ -168,11 +168,13 @@ type selectedPaaSHomeIdentityAccess struct {
 }
 
 type selectedPaaSPocketIDClient struct {
-	Public        bool                                     `json:"publicClient,omitempty"`
-	CallbackPath  string                                   `json:"callbackPath,omitempty"`
-	CallbackURLs  []string                                 `json:"callbackURLs,omitempty"`
-	Environment   map[string]string                        `json:"environment"`
-	Configuration *selectedPaaSPocketIDClientConfiguration `json:"configuration,omitempty"`
+	Public         bool                                     `json:"publicClient,omitempty"`
+	WithoutPKCE    bool                                     `json:"withoutPKCE,omitempty"`
+	BesideOwnLogin bool                                     `json:"besideOwnLogin,omitempty"`
+	CallbackPath   string                                   `json:"callbackPath,omitempty"`
+	CallbackURLs   []string                                 `json:"callbackURLs,omitempty"`
+	Environment    map[string]string                        `json:"environment"`
+	Configuration  *selectedPaaSPocketIDClientConfiguration `json:"configuration,omitempty"`
 }
 
 type selectedPaaSPocketIDClientConfiguration struct {

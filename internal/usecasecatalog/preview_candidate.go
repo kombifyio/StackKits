@@ -68,6 +68,9 @@ func GeneratePreviewCatalog(sourceRoot, catalogRoot, declaredVersion string, sou
 	if err := attachAuthoringVocabulary(&facts, facts.catalogWorkloads, facts.catalogModules); err != nil {
 		return output, err
 	}
+	if err := attachSignIns(catalogRoot, &facts); err != nil {
+		return output, err
+	}
 	generatedAt, err := generatedTime(sourceRoot, source.Commit)
 	if err != nil {
 		return output, err

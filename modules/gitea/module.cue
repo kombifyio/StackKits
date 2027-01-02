@@ -158,7 +158,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for gitea"
+		"owner-password": {purpose: "Custody secret slot owner-password for gitea", person: {use: "sign-in", account: "owner"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"
@@ -191,6 +191,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				GITEA__security__REVERSE_PROXY_LIMIT: "0"
 				GITEA__server__DISABLE_SSH: "true"
 				GITEA__service__DISABLE_REGISTRATION: "true"
+				// Gitea's own passkeys; the home's passkey works through Homelab.
+				GITEA__service__ENABLE_PASSKEY_AUTHENTICATION: "false"
 				GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
 			}
 			settingVariants: [
@@ -225,7 +227,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/api/healthz", port: 3000}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}
 			labels: {}
-			traits: {}
+			traits: {
+				homeIdentityAccess: {caBundleTarget: "/etc/stackkit/ca-bundle.pem", caBundleEnvironment: ["SSL_CERT_FILE"]}
+				pocketIDClient: {
+					// The setup adds the sign-in to the running application and joins
+					// the owner's account; without it the password still opens the door.
+					besideOwnLogin:  true
+					// Gitea 29 sends no PKCE challenge.
+					withoutPKCE:  true
+					callbackPath: "/user/oauth2/Homelab/callback"
+					environment: {}
+				}
+			}
 		},
 	]
 }

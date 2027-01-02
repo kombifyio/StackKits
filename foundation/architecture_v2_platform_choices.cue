@@ -3,6 +3,7 @@ package foundation
 
 SingleServiceApplications: {
 	dokuwiki: {
+		ownAccount: "first-opening"
 		workload:    "wiki"
 		title:       "DokuWiki"
 		description: "File-based wiki with revision history and search. No kombify Wiki replication or native MCP."

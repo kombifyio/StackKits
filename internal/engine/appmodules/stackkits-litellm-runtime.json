@@ -74,7 +74,7 @@
     ]
   },
   "catalog": {
-    "displayName": "Litellm",
+    "displayName": "LiteLLM",
     "bundleKind": "LitellmWorkloadBundle",
     "routeProtocols": [
       "https"
@@ -98,7 +98,10 @@
   },
   "secrets": {
     "master-key": {
-      "purpose": "Custody secret slot master-key for litellm"
+      "purpose": "Custody secret slot master-key for litellm",
+      "person": {
+        "use": "client"
+      }
     }
   },
   "configFiles": [],

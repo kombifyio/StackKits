@@ -131,13 +131,15 @@ func CloudSSHSettled(listeners []netip.AddrPort, configured []string) bool {
 }
 
 // CloudSSHRule is the rule of the Cloud firewall that admits exactly this
-// listener. It is empty where there is none: port 22 is admitted anyway, an
-// address only this server or a private network reaches is not opened, and an
-// earlier rule keeps the port of the relay between two sites for that relay. The
-// unspecified address of a family stands for every address of that family.
+// listener. It is empty where there is none: IPv4 port 22 is admitted by the
+// base rule, which sits after the line that closes IPv6, so an IPv6 listener
+// on port 22 needs its own rule in front of that line. An address only this
+// server or a private network reaches is not opened, and an earlier rule keeps
+// the port of the relay between two sites for that relay. The unspecified
+// address of a family stands for every address of that family.
 func CloudSSHRule(listener netip.AddrPort) string {
 	address, family, number := listener.Addr(), "ip", "4"
-	if listener.Port() == 22 || listener.Port() == federationdataplane.ServicePort || address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast() || sharedAddresses.Contains(address) {
+	if listener.Port() == federationdataplane.ServicePort || address.IsLoopback() || address.IsPrivate() || address.IsLinkLocalUnicast() || sharedAddresses.Contains(address) || (listener.Port() == 22 && address.Is4()) {
 		return ""
 	}
 	if !address.Is4() {
@@ -150,8 +152,8 @@ func CloudSSHRule(listener netip.AddrPort) string {
 	return match + " tcp dport " + strconv.Itoa(int(listener.Port())) + " accept"
 }
 
-// cloudSSHRules are the rules the listeners beyond port 22 need on a Cloud
-// server. every is false when one of them gets none.
+// cloudSSHRules are the rules a Cloud server needs for SSH beyond the IPv4
+// port 22 base rule. every is false when one of them gets none.
 func (o *observation) cloudSSHRules(ctx context.Context) (rules []string, every, settled bool, err error) {
 	listeners, settled, err := o.sshListeners(ctx)
 	if err != nil {
@@ -159,7 +161,7 @@ func (o *observation) cloudSSHRules(ctx context.Context) (rules []string, every,
 	}
 	every = true
 	for _, listener := range listeners {
-		if listener.Port() == 22 || listener.Addr().IsLoopback() {
+		if listener.Addr().IsLoopback() || (listener.Port() == 22 && listener.Addr().Is4()) {
 			continue
 		}
 		rule := CloudSSHRule(listener)

@@ -32,7 +32,7 @@
     ]
   },
   "catalog": {
-    "displayName": "Tika",
+    "displayName": "Apache Tika",
     "bundleKind": "TikaWorkloadBundle",
     "routeProtocols": [
       "https"

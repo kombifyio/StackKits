@@ -72,6 +72,9 @@ func generate(repoRoot string, release ReleaseIdentity, generatorVersion string,
 	if err := attachAuthoringVocabulary(&source, source.catalogWorkloads, source.catalogModules); err != nil {
 		return UseCaseManifest{}, CompatibilityManifest{}, nil, err
 	}
+	if err := attachSignIns(repoRoot, &source); err != nil {
+		return UseCaseManifest{}, CompatibilityManifest{}, nil, err
+	}
 	generatedAt, err := generatedTime(repoRoot, release.SourceSHA)
 	if err != nil {
 		return UseCaseManifest{}, CompatibilityManifest{}, nil, err

@@ -115,6 +115,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-emby-runtime"
 	workloadRef:    "media"
 	alternativeRef: "emby"
+	ownAccount:     "first-opening"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "emby"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

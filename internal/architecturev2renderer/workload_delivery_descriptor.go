@@ -1,6 +1,7 @@
 package architecturev2renderer
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/contracts/ownapplication"
@@ -252,6 +253,15 @@ func (bundle ApplicationDeliveryBundleDescriptor) OwnRoutes() []ApplicationDeliv
 // cannot derive different paths for the same generated file.
 func StandaloneComposeConfigRelPath(containerPath string) string {
 	return "files/" + strings.ReplaceAll(strings.TrimPrefix(containerPath, "/"), "/", "_")
+}
+
+// SignInBesideOwnLogin reports an application whose home sign-in stands beside a
+// password of its own: no step may keep it from running because that sign-in is
+// missing.
+func (bundle ApplicationDeliveryBundleDescriptor) SignInBesideOwnLogin() bool {
+	return slices.ContainsFunc(bundle.Components, func(component ApplicationDeliveryComponentDescriptor) bool {
+		return component.PocketIDClient != nil && component.PocketIDClient.BesideOwnLogin
+	})
 }
 
 // RegistersOwnSignIn reports an application that signs people in itself: it

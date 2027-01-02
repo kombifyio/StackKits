@@ -9,6 +9,10 @@ type NativeActionDescription struct {
 	CredentialsFile              string
 	GuideURL                     string
 	SupportsOnboardingCompletion bool
+	// OwnerAccount says that CredentialsFile holds the Owner's own account in this
+	// very application, which the Hub may show them. Without the word a file is
+	// never offered: others hold a mailbox login, an API key's maker or a server.
+	OwnerAccount bool
 }
 
 // NativeActionSupport is implemented by an executable runtime adapter setup
@@ -34,7 +38,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 	case AudiobookshelfOwnerBootstrapAction:
 		return NativeActionDescription{Title: "Audiobook owner and library setup", CredentialFields: []string{"username", "password"}, CredentialsFile: ".stackkit/setup/media-audiobooks-owner.json", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/audiobook-library/SKILL.md"}, true
 	case NavidromeOwnerBootstrapAction:
-		return NativeActionDescription{Title: "Music owner and library setup", CredentialFields: []string{"username", "password"}, CredentialsFile: ".stackkit/setup/media-music-owner.json", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/music-library/SKILL.md"}, true
+		return NativeActionDescription{Title: "Music owner and library setup", CredentialFields: []string{"username", "password"}, CredentialsFile: ".stackkit/setup/media-music-owner.json", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/music-library/SKILL.md", OwnerAccount: true}, true
 	case DokuWikiOwnerBootstrapAction:
 		return NativeActionDescription{
 			Title:                        "Wiki (DokuWiki) owner setup",
@@ -42,6 +46,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/wiki-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/wiki/agent/file-wiki/SKILL.md",
 			SupportsOnboardingCompletion: false,
+			OwnerAccount:                 true,
 		}, true
 	case AdguardHomePolicyAction:
 		return NativeActionDescription{Title: "Selected-client DNS policy check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/network/agent/dns-policy/SKILL.md"}, true
@@ -62,6 +67,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/documents-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/papra-archive/SKILL.md",
 			SupportsOnboardingCompletion: false,
+			OwnerAccount:                 true,
 		}, true
 	case NextcloudOwnerLoginAction:
 		return NativeActionDescription{Title: "Nextcloud owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/nextcloud-office/SKILL.md"}, true
@@ -87,6 +93,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/media-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/emby-setup/SKILL.md#emby-administrator",
 			SupportsOnboardingCompletion: false,
+			OwnerAccount:                 true,
 		}, true
 	case "cloudreve-owner-bootstrap":
 		return NativeActionDescription{
@@ -95,6 +102,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/files-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/owner-setup/SKILL.md#owner-setup",
 			SupportsOnboardingCompletion: false,
+			OwnerAccount:                 true,
 		}, true
 	case "immich-add-on-api-key":
 		// The Immich owner credentials of the photos owner setup issue the key.
@@ -127,6 +135,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/openhab-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/smart-home/agent/openhab-bindings/SKILL.md#first-owner-setup-and-verification",
 			SupportsOnboardingCompletion: false,
+			OwnerAccount:                 true,
 		}, true
 	case "pterodactyl-game-server-setup", "pelican-game-server-setup", "calagopus-game-server-setup":
 		return NativeActionDescription{

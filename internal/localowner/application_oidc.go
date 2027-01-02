@@ -25,9 +25,12 @@ type ApplicationOIDCClientRequest struct {
 	Audience          *householdapps.Audience
 	// Public is admitted only for the governed Smart Home and kombify account
 	// link PKCE clients.
-	Public   bool
-	ClientID string
-	Name     string
+	Public bool
+	// WithoutPKCE is for an application that sends no PKCE challenge. Only a
+	// client with a secret may leave it out.
+	WithoutPKCE bool
+	ClientID    string
+	Name        string
 	// CallbackURL keeps the single-callback contract for existing callers.
 	// CallbackURLs is used by applications such as Immich that own several
 	// exact browser and mobile callbacks. Callers set exactly one form.
@@ -112,7 +115,8 @@ func applicationAudienceDescriptionDiffers(existing, desired string) bool {
 }
 
 // EnsureApplicationOIDCClient registers or converges a governed,
-// PKCE-enabled Pocket ID client for one application, restricted to the same
+// Pocket ID client for one application, PKCE-enabled unless the application
+// sends no challenge, restricted to the same
 // owner groups as the TinyAuth gate, and keeps its secret in local custody as
 // an issued secret. An existing client keeps its secret while custody holds
 // it; a client whose secret custody was lost receives a new secret. The exact
@@ -121,7 +125,7 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 	callbackURLs, callbackErr := applicationOIDCCallbackURLs(request)
 	if !applicationOIDCClientIDPattern.MatchString(request.ClientID) || strings.TrimSpace(request.Name) == "" ||
 		callbackErr != nil || (!request.Public && !strings.HasPrefix(request.SecretRef, "secret://")) ||
-		(request.Public && ((request.ClientID != ApplicationOIDCClientID("smart-home") && request.ClientID != KombifyLinkClientID) || request.SecretRef != "" || request.RequiredPrivilege != "user")) {
+		(request.Public && (request.WithoutPKCE || (request.ClientID != ApplicationOIDCClientID("smart-home") && request.ClientID != KombifyLinkClientID) || request.SecretRef != "" || request.RequiredPrivilege != "user")) {
 		return ApplicationOIDCClient{}, errors.New("localowner: application OIDC client request is invalid")
 	}
 	_, client, err := s.ready(ctx)
@@ -141,7 +145,7 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 	}
 	desired := pocketid.RegisterClientRequest{
 		ID: request.ClientID, Name: request.Name, CallbackURLs: callbackURLs,
-		IsPublic: request.Public, PkceEnabled: true, IsGroupRestricted: true,
+		IsPublic: request.Public, PkceEnabled: !request.WithoutPKCE, IsGroupRestricted: true,
 		// An application of the home asks nobody for consent: the home itself put it
 		// there. The kombify account is somebody else's service, so it asks.
 		SkipConsent: request.ClientID != KombifyLinkClientID,
@@ -168,7 +172,7 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 		return ApplicationOIDCClient{}, errors.New("localowner: Pocket ID application client readback failed")
 	default:
 		if existing.Name != desired.Name || !slices.Equal(existing.CallbackURLs, desired.CallbackURLs) ||
-			existing.IsPublic != request.Public || !existing.PkceEnabled || !existing.IsGroupRestricted ||
+			existing.IsPublic != request.Public || existing.PkceEnabled != desired.PkceEnabled || !existing.IsGroupRestricted ||
 			existing.SkipConsent != desired.SkipConsent || applicationAudienceDescriptionDiffers(existing.Description, desired.Description) {
 			updater, ok := client.(oidcClientUpdater)
 			if !ok {
@@ -194,7 +198,7 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 	if (request.RequiredPrivilege != "" && request.RequiredPrivilege != "user") || request.Public || request.Audience != nil {
 		observed, err := client.GetOIDCClient(ctx, request.ClientID)
 		if err != nil || observed == nil || observed.ID != request.ClientID || observed.Name != desired.Name ||
-			observed.IsPublic != request.Public || !observed.PkceEnabled || !observed.IsGroupRestricted ||
+			observed.IsPublic != request.Public || observed.PkceEnabled != desired.PkceEnabled || !observed.IsGroupRestricted ||
 			!slices.Equal(observed.CallbackURLs, callbackURLs) || !samePocketIDGroupIDs(observed.AllowedUserGroups, groupIDs) ||
 			(request.Audience != nil && observed.Description != desired.Description) {
 			return ApplicationOIDCClient{}, errors.New("localowner: application OIDC admission readback differs")

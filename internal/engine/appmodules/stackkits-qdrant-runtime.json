@@ -101,7 +101,10 @@
   },
   "secrets": {
     "api-key": {
-      "purpose": "Custody secret slot api-key for qdrant"
+      "purpose": "Custody secret slot api-key for qdrant",
+      "person": {
+        "use": "client"
+      }
     }
   },
   "configFiles": [],

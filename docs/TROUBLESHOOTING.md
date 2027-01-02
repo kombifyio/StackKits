@@ -31,11 +31,11 @@ A missing managed Origin CA certificate is a typed degraded completion; Standard
 | --- | --- | --- | --- |
 | `acme_rate_limited` | The public certificate authority refused a certificate for a declared route because its issuance rate limit for that name is exhausted. | Retry after the reported retry-after time; an earlier retry, or a new server for the same address, requests the same certificate and is refused again. | true |
 | `agent_link_account_unavailable` | The homelab's sign-in does not confirm an account the agent link names. | Finish the Owner's sign-in and check that every linked member has an enabled account; Homelab then delivers the link again. | true |
-| `agent_link_asked_too_often` | The Owner was asked ten times within a day to confirm the agent link. | Ask again tomorrow and confirm in the Hub within five minutes. | false |
+| `agent_link_asked_too_often` | The Owner was asked ten times within a day to confirm the agent link. | Ask again tomorrow and confirm in the Hub within 15 minutes. | false |
 | `agent_link_attempt_superseded` | A newer request or a removal ended this agent link request. | Confirm the newest question in the Hub, or ask again. | true |
 | `agent_link_authority_unavailable` | This server does not hold the Owner custody and sign-in the agent link needs. | Finish the homelab's setup on the server that runs its sign-in; a joined server takes no agent link of its own. | false |
-| `agent_link_confirmation_expired` | The Owner did not confirm the agent link while the question was open. | Ask again and confirm in the Hub within five minutes. | true |
-| `agent_link_confirmation_limit` | Too many confirmations wait for the Owner in the Hub, so no further one was opened. | Answer the open ones in the Hub or wait five minutes until they end, then ask again. | true |
+| `agent_link_confirmation_expired` | The Owner did not confirm the agent link while the question was open. | Ask again and confirm in the Hub within 15 minutes. | true |
+| `agent_link_confirmation_limit` | Too many confirmations wait for the Owner in the Hub, so no further one was opened. | Answer the open ones in the Hub or wait 15 minutes until they end, then ask again. | true |
 | `agent_link_confirmation_rejected` | The Owner's confirmation for the agent link was not accepted. | Ask again and confirm in the Hub with the Owner's passkey on an enrolled device. | true |
 | `agent_link_confirmation_unavailable` | The homelab could not open the Owner's confirmation for the agent link. | Check that `stackkit status` reports the sign-in as running and that an Owner device is connected in the Hub, then ask again. | true |
 | `agent_link_request_refused` | The agent link request is not one this homelab can accept. | Let Homelab deliver a new request. Never edit a request or replace the pinned key by hand. | false |

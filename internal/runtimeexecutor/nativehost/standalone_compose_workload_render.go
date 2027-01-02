@@ -235,7 +235,9 @@ func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
 	if err := applyHomeAssistantOIDC(o.workspaceRoot, bundle.Route.CoreModuleRef, component.HomeAssistantOIDC, service, configFiles); err != nil {
 		return err
 	}
-	if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, service, configFiles); err != nil {
+	// It changes the service only after its last refusal, so an application with a
+	// password of its own runs without the home sign-in; its setup says why.
+	if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, service, configFiles); err != nil && !bundle.SignInBesideOwnLogin() {
 		return err
 	}
 	if err := applyDevCIFabricTrust(o.workspaceRoot, bundle, component, service, configFiles); err != nil {

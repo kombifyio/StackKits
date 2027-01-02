@@ -467,6 +467,9 @@ type automaticOwnerSetup struct {
 	// that is already set up: a restored backup or a failed release can leave a
 	// link single sign-on refuses.
 	keepVaultSignIn func(ctx context.Context) error
+	// keepGitSignIn adds the home sign-in to a running Git application and joins
+	// the owner's account.
+	keepGitSignIn func(ctx context.Context, workload, action string) error
 	// checkMandatoryGate verifies mandatory per-service safety gates before
 	// optional Tier-2 setup runs. A failed gate isolates only that service.
 	checkMandatoryGate func(ctx context.Context, contract applicationlifecycle.Contract) (bool, error)
@@ -713,6 +716,13 @@ func newAutomaticOwnerSetupFromAuthority(ctx context.Context, workspace string, 
 			}
 			return refreshFilesOwnerSignIn(ctx, authority.WorkspaceRoot, deployment, credentials)
 		},
+		keepGitSignIn: func(ctx context.Context, workload, action string) error {
+			return waitForNodeWriter(ctx, workload, &lockWait, func() error {
+				ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
+				defer cancel()
+				return keepGitOwnerSignIn(ctx, authority, workload, action)
+			})
+		},
 		keepVaultSignIn: func(ctx context.Context) error {
 			deployment, err := nativeAppliedWorkloadDeployment(authority, "vault")
 			if err != nil {
@@ -921,17 +931,11 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 				refreshCalled, refreshErr = true, s.keepVaultSignIn(ctx)
 			case action == "cloudreve-owner-bootstrap" && s.keepFilesSignIn != nil:
 				refreshCalled, refreshErr = true, s.keepFilesSignIn(description.CredentialsFile)
+			case gitOwnerSetup(action) && s.keepGitSignIn != nil:
+				refreshCalled, refreshErr = true, s.keepGitSignIn(ctx, contract.WorkloadRef, action)
 			}
 			if refreshCalled {
-				refresh := automaticOwnerSetupOutcome{
-					Scope: "target", WorkloadRef: contract.WorkloadRef, TargetRef: contract.WorkloadRef + "-owner-sign-in",
-					ActionRef: "refresh-owner-sign-in", Category: applyledger.PostApplyCategoryPersonalization,
-					BootstrapLevel: string(level), Status: automaticSetupSucceeded,
-				}
-				if refreshErr != nil {
-					refresh.Status, refresh.Detail = automaticSetupPersonalizationDegraded, refreshErr.Error()
-				}
-				outcomes = append(outcomes, refresh)
+				outcomes = append(outcomes, signInRefreshOutcome(contract.WorkloadRef, level, refreshErr))
 			}
 			outcome.Status = automaticSetupAlreadyDone
 			outcomes = append(outcomes, outcome)
@@ -968,6 +972,9 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			} else {
 				outcome.Status = automaticSetupSucceeded
 				outcomes = append(outcomes, outcome)
+				if gitOwnerSetup(action) && s.keepGitSignIn != nil {
+					outcomes = append(outcomes, signInRefreshOutcome(contract.WorkloadRef, level, s.keepGitSignIn(ctx, contract.WorkloadRef, action)))
+				}
 			}
 			continue
 		}
@@ -1024,6 +1031,24 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		outcomes = append(outcomes, outcomesFromPersonalization(s.levels.Install.Level, s.personalize(ctx, s.levels.Install.Level))...)
 	}
 	return outcomes
+}
+
+func gitOwnerSetup(action string) bool {
+	return action == appsetup.GiteaOwnerLoginAction || action == appsetup.ForgejoOwnerLoginAction
+}
+
+// signInRefreshOutcome reports the owner's sign-in of an application that is
+// set up: a failure there never undoes the setup.
+func signInRefreshOutcome(workload string, level stackspecintent.BootstrapLevel, err error) automaticOwnerSetupOutcome {
+	refresh := automaticOwnerSetupOutcome{
+		Scope: "target", WorkloadRef: workload, TargetRef: workload + "-owner-sign-in",
+		ActionRef: "refresh-owner-sign-in", Category: applyledger.PostApplyCategoryPersonalization,
+		BootstrapLevel: string(level), Status: automaticSetupSucceeded,
+	}
+	if err != nil {
+		refresh.Status, refresh.Detail = automaticSetupPersonalizationDegraded, err.Error()
+	}
+	return refresh
 }
 
 // unfinishedPrerequisite names a workload whose recorded setup does not yet

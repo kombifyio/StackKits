@@ -1,35 +1,24 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-openhab-runtime",
-  "workloadRef": "smart-home",
   "alternativeRef": "openhab",
-  "release": "5.3.0",
-  "entryComponent": "openhab",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
+  "apiVersion": "stackkit.app-module/v3",
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "openhab",
+        "volumeRef": "conf"
+      },
+      {
+        "componentRef": "openhab",
+        "volumeRef": "userdata"
+      },
+      {
+        "componentRef": "openhab",
+        "volumeRef": "addons"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
   },
-  "lifecycle": {
-    "minFunctionalLevel": "clean",
-    "requiredSafetyInit": [],
-    "setupMode": "on-demand",
-    "setupActionRefs": [
-      "openhab-owner-bootstrap"
-    ]
-  },
-  "settings": [
-    {
-      "id": "time-zone",
-      "type": "time-zone",
-      "required": false,
-      "default": "Etc/UTC",
-      "label": "Time zone",
-      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
-    }
-  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -60,43 +49,6 @@
       "home",
       "cloud"
     ]
-  },
-  "route": {
-    "serviceRef": "smart-home",
-    "targetPort": 8080,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "openhab-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
-  "secrets": {},
-  "configFiles": [],
-  "backup": {
-    "volumes": [
-      {
-        "componentRef": "openhab",
-        "volumeRef": "conf"
-      },
-      {
-        "componentRef": "openhab",
-        "volumeRef": "userdata"
-      },
-      {
-        "componentRef": "openhab",
-        "volumeRef": "addons"
-      }
-    ],
-    "hookRef": "hook/quiesce-stop",
-    "probeRef": "probe/http-status"
-  },
-  "networks": {
-    "openhab-internal": {
-      "internal": true
-    }
   },
   "components": [
     {
@@ -160,6 +112,14 @@
       "traits": {}
     }
   ],
+  "configFiles": [],
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
   "effects": {
     "egress": true,
     "hostNetwork": false,
@@ -175,5 +135,46 @@
     "dataClasses": [
       "personal"
     ]
-  }
+  },
+  "entryComponent": "openhab",
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "openhab-owner-bootstrap"
+    ]
+  },
+  "moduleRef": "stackkits-openhab-runtime",
+  "networks": {
+    "openhab-internal": {
+      "internal": true
+    }
+  },
+  "ownAccount": "first-opening",
+  "release": "5.3.0",
+  "route": {
+    "serviceRef": "smart-home",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "openhab-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "Etc/UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    }
+  ],
+  "workloadRef": "smart-home"
 }

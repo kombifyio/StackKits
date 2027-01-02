@@ -281,7 +281,7 @@ func loadCurrentHomeTrust(root string, now time.Time) (HomePublicTrust, error) {
 func validHomeStepUpClass(class HomeStepUpClass) bool {
 	switch class {
 	case HomeStepUpEnrollConfirm, HomeStepUpJoin, HomeStepUpClientRegistration, HomeStepUpCustodyChange, HomeStepUpAgentLink, HomeStepUpKombifySignIn,
-		HomeStepUpMemberKeyReplace, HomeStepUpVaultAdminLogin:
+		HomeStepUpMemberKeyReplace, HomeStepUpAppLogin:
 		return true
 	}
 	return false

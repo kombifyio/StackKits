@@ -21,7 +21,9 @@ services:
             - "0"
             - passbolt-mariadb:3306
             - --
-            - /docker-entrypoint.sh
+            - /bin/bash
+            - -c
+            - sed -i -e 's#^  access_log .*#  access_log off;#' -e 's#^  error_log .*#  error_log /dev/null crit;#' /etc/nginx/sites-available/nginx-passbolt.conf && exec /docker-entrypoint.sh
         depends_on:
             passbolt-mariadb:
                 condition: service_started

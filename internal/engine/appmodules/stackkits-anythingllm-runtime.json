@@ -3,15 +3,6 @@
   "moduleRef": "stackkits-anythingllm-runtime",
   "workloadRef": "ai",
   "alternativeRef": "anythingllm",
-  "release": "1.21.0",
-  "entryComponent": "anythingllm",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
-  },
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -23,11 +14,23 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "AnythingLLM"
+  },
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "entryComponent": "anythingllm",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "manual"
   },
+  "release": "1.21.0",
   "settings": [
     {
       "id": "session-days",
@@ -96,7 +99,10 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for anythingllm"
+      "purpose": "Custody secret slot owner-password for anythingllm",
+      "person": {
+        "use": "sign-in"
+      }
     },
     "session-key": {
       "purpose": "Custody secret slot session-key for anythingllm"

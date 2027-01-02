@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-wiki-runtime",
   "workloadRef": "wiki",
   "alternativeRef": "wiki",
-  "release": "git-0a985fa5d7e9b575aa4fa32482812b33d6652059",
+  "release": "git-777e7230915071a31ddaf0eabd17f747868253e3",
   "entryComponent": "wiki",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -33,7 +33,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "displayName": "Wiki",
+    "displayName": "kombify Wiki",
     "bundleKind": "WikiWorkloadBundle",
     "routeProtocols": [
       "https"
@@ -97,8 +97,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-0a985fa5d7e9b575aa4fa32482812b33d6652059",
-        "digest": "sha256:dc8782f02661f76465f93acfc6ecb7fe026aed4f82ade4a674f625d87f6ee40c"
+        "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-777e7230915071a31ddaf0eabd17f747868253e3",
+        "digest": "sha256:6af909c0a33d0cf27521bbebb962d4e17353ba7f609eb621990ee953571e67e2"
       },
       "command": [
         "serve",

@@ -3,8 +3,6 @@
   "moduleRef": "stackkits-stalwart-runtime",
   "workloadRef": "mail-server",
   "alternativeRef": "stalwart",
-  "release": "v0.16.27",
-  "entryComponent": "stalwart",
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -17,6 +15,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Stalwart",
     "unitRef": "stalwart",
     "templateRef": "builtin://workloads/stalwart/bundle/v1.json",
     "templateVersion": "1.0.0"
@@ -28,6 +27,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "stalwart",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
@@ -36,6 +36,7 @@
       "stalwart-mail-domain-setup"
     ]
   },
+  "release": "v1.4.0",
   "settings": [],
   "route": {
     "serviceRef": "mail-server",
@@ -50,7 +51,11 @@
   },
   "secrets": {
     "admin-password": {
-      "purpose": "Password of the recovery administrator"
+      "purpose": "Password of the recovery administrator",
+      "person": {
+        "use": "administration",
+        "account": "admin"
+      }
     }
   },
   "configFiles": [],
@@ -76,13 +81,13 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/stalwartlabs/stalwart:v0.16.27",
-        "digest": "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"
+        "ref": "docker.io/stalwartlabs/stalwart:v1.4.0",
+        "digest": "sha256:268bd7156574885e3ef61bda9875a3cf264210461a006930543af978854c1353"
       },
       "entrypoint": [
         "/bin/sh",
         "-c",
-        "set -eu; printf '%s' '{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}' > /etc/stalwart/config.json; secret=$(cat \"$STACKKIT_ADMIN_SECRET_FILE\"); export STALWART_RECOVERY_ADMIN=\"admin:${secret:?}\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \"$i\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \"%s\"\\n' \"$STALWART_RECOVERY_ADMIN\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"x:Tracer/get\",{\"properties\":[\"id\"]},\"t0\"],[\"x:Tracer/set\",{\"#destroy\":{\"resultOf\":\"t0\",\"name\":\"x:Tracer/get\",\"path\":\"/list/*/id\"},\"create\":{\"stdout\":{\"@type\":\"Stdout\",\"level\":\"info\",\"ansi\":false}}},\"t1\"],[\"x:NetworkListener/set\",{\"create\":{\"submission\":{\"name\":\"submission\",\"bind\":{\"[::]:587\":true},\"protocol\":\"smtp\",\"tlsImplicit\":false}}},\"l1\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\"submission\":{\"id\"' /tmp/stackkit-seed.json; grep -q '\"stdout\":{\"id\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \"$pid\"; wait \"$pid\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"
+        "set -eu; if [ -f /var/lib/stalwart/CURRENT ] && [ ! -f /var/lib/stalwart/.stackkit-store-v1 ]; then echo 'Stalwart 1.x cannot open a store created before 1.0 at /var/lib/stalwart. Keep the v0.16.27 runtime and copy the store with stalwart-migrate into an empty directory.' >&2; exit 1; fi; printf '%s' '{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}' > /etc/stalwart/config.json; secret=$(cat \"$STACKKIT_ADMIN_SECRET_FILE\"); export STALWART_RECOVERY_ADMIN=\"admin:${secret:?}\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \"$i\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \"%s\"\\n' \"$STALWART_RECOVERY_ADMIN\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"x:Tracer/get\",{\"properties\":[\"id\"]},\"t0\"],[\"x:Tracer/set\",{\"#destroy\":{\"resultOf\":\"t0\",\"name\":\"x:Tracer/get\",\"path\":\"/list/*/id\"},\"create\":{\"stdout\":{\"@type\":\"Stdout\",\"level\":\"info\",\"ansi\":false}}},\"t1\"],[\"x:NetworkListener/set\",{\"create\":{\"submission\":{\"name\":\"submission\",\"bind\":{\"[::]:587\":true},\"protocol\":\"smtp\",\"implicitTls\":false}}},\"l1\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\"submission\":{\"id\"' /tmp/stackkit-seed.json; grep -q '\"stdout\":{\"id\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \"$pid\"; wait \"$pid\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; touch /var/lib/stalwart/.stackkit-store-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"
       ],
       "dependsOn": [],
       "environment": {},

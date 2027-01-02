@@ -43,6 +43,9 @@ SingleServiceModules: {
 				moduleRef:      app.moduleID
 				workloadRef:    app.workload
 				alternativeRef: slug
+				if app.ownAccount != _|_ {
+					ownAccount: app.ownAccount
+				}
 				release:        app.tag
 				entryComponent: slug
 				delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -82,6 +85,9 @@ SingleServiceModules: {
 						}
 						if slot != "session-key" {
 							(slot): {purpose: "Application administrator access"}
+							if slot == "owner-password" {
+								(slot): person: use: "sign-in"
+							}
 						}
 					}
 				}

@@ -125,14 +125,19 @@ _architectureV2PelicanWingsImage: {ref: "ghcr.io/pelican/wings:v1.0.0", digest: 
 _architectureV2RoundcubeImage: {ref: "docker.io/roundcube/roundcubemail:1.7.7-apache", digest: "sha256:b8aacdf414af64f9d5dd457189fbbca24421f85560a03113ccb22289cc9b595d"}
 
 // Stalwart Mail Server is the own-mail-server default (ADR-0046). The pin is
-// the official v0.16 multi-arch index (amd64 and arm64 included).
-_architectureV2StalwartImage: {ref: "docker.io/stalwartlabs/stalwart:v0.16.27", digest: "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"}
+// the official v1.4.0 multi-arch index (amd64 and arm64 included). Stalwart
+// 1.x cannot open a store created before 1.0. Apply refuses that major
+// transition, and this entrypoint exits before exec when a pre-1.0 RocksDB is
+// present. Moving an existing store is an operator copy with stalwart-migrate
+// into an empty directory. This entrypoint does not run that copy.
+_architectureV2StalwartImage: {ref: "docker.io/stalwartlabs/stalwart:v1.4.0", digest: "sha256:268bd7156574885e3ef61bda9875a3cf264210461a006930543af978854c1353"}
 
-// The governed Stalwart entrypoint (ADR-0046): it writes the data-store
-// pointer, binds the custody password to the recovery administrator and, on
-// the first start only, seeds the submission listener (587) and stdout
-// logging before the server's real start. No secret enters a file or argument.
-_architectureV2StalwartEntrypointScript: ##"set -eu; printf '%s' '{"@type":"RocksDb","path":"/var/lib/stalwart/"}' > /etc/stalwart/config.json; secret=$(cat "$STACKKIT_ADMIN_SECRET_FILE"); export STALWART_RECOVERY_ADMIN="admin:${secret:?}"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ "$i" -lt 90 ] || exit 1; sleep 1; done; printf 'user = "%s"\n' "$STALWART_RECOVERY_ADMIN" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],"methodCalls":[["x:Tracer/get",{"properties":["id"]},"t0"],["x:Tracer/set",{"#destroy":{"resultOf":"t0","name":"x:Tracer/get","path":"/list/*/id"},"create":{"stdout":{"@type":"Stdout","level":"info","ansi":false}}},"t1"],["x:NetworkListener/set",{"create":{"submission":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","tlsImplicit":false}}},"l1"]]}' http://127.0.0.1:8080/jmap/; grep -q '"submission":{"id"' /tmp/stackkit-seed.json; grep -q '"stdout":{"id"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill "$pid"; wait "$pid" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"##
+// The governed Stalwart entrypoint (ADR-0046): it refuses a pre-1.0 RocksDB,
+// writes the v1 data-store pointer, binds the custody password to the recovery
+// administrator and, on the first start only, seeds the submission listener
+// (587, implicitTls false) and stdout logging before the server's real start.
+// No secret enters a file or argument.
+_architectureV2StalwartEntrypointScript: ##"set -eu; if [ -f /var/lib/stalwart/CURRENT ] && [ ! -f /var/lib/stalwart/.stackkit-store-v1 ]; then echo 'Stalwart 1.x cannot open a store created before 1.0 at /var/lib/stalwart. Keep the v0.16.27 runtime and copy the store with stalwart-migrate into an empty directory.' >&2; exit 1; fi; printf '%s' '{"@type":"RocksDb","path":"/var/lib/stalwart/"}' > /etc/stalwart/config.json; secret=$(cat "$STACKKIT_ADMIN_SECRET_FILE"); export STALWART_RECOVERY_ADMIN="admin:${secret:?}"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ "$i" -lt 90 ] || exit 1; sleep 1; done; printf 'user = "%s"\n' "$STALWART_RECOVERY_ADMIN" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],"methodCalls":[["x:Tracer/get",{"properties":["id"]},"t0"],["x:Tracer/set",{"#destroy":{"resultOf":"t0","name":"x:Tracer/get","path":"/list/*/id"},"create":{"stdout":{"@type":"Stdout","level":"info","ansi":false}}},"t1"],["x:NetworkListener/set",{"create":{"submission":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","implicitTls":false}}},"l1"]]}' http://127.0.0.1:8080/jmap/; grep -q '"submission":{"id"' /tmp/stackkit-seed.json; grep -q '"stdout":{"id"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill "$pid"; wait "$pid" || true; touch /var/lib/stalwart/.stackkit-seed-v1; touch /var/lib/stalwart/.stackkit-store-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"##
 
 _architectureV2CoreCapabilities: [
 	"topology-core",
@@ -8511,7 +8516,7 @@ _architectureV2Modules: list.Concat([[
 					}
 					dependsOn: ["passbolt-mariadb"]
 					// Upstream waits for MariaDB before its install and migrations run.
-					command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/docker-entrypoint.sh"]
+					command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/bin/bash", "-c", "sed -i -e 's#^  access_log .*#  access_log off;#' -e 's#^  error_log .*#  error_log /dev/null crit;#' /etc/nginx/sites-available/nginx-passbolt.conf && exec /docker-entrypoint.sh"]
 					networkRefs: ["passbolt-internal"]
 					environment: {
 						DATASOURCES_DEFAULT_HOST:                   "passbolt-mariadb"
@@ -10373,6 +10378,7 @@ _architectureV2Modules: list.Concat([[
 						"GITEA__database__PATH":                "/var/lib/gitea/data/gitea.db"
 						"GITEA__security__INSTALL_LOCK":        "true"
 						"GITEA__service__DISABLE_REGISTRATION": "true"
+						"GITEA__service__ENABLE_PASSKEY_AUTHENTICATION": "false"
 						"GITEA__service__REQUIRE_SIGNIN_VIEW":  "true"
 						"GITEA__repository__FORCE_PRIVATE":     "true"
 						"GITEA__repository__DEFAULT_PRIVATE":   "private"
@@ -10414,6 +10420,16 @@ _architectureV2Modules: list.Concat([[
 					"resources": {
 						"memoryLimit":       "2g"
 						"memoryReservation": "256m"
+					}
+					"homeIdentityAccess": {
+						"caBundleTarget": "/etc/stackkit/ca-bundle.pem"
+						"caBundleEnvironment": ["SSL_CERT_FILE"]
+					}
+					"pocketIDClient": {
+						"besideOwnLogin": true
+						"withoutPKCE": true
+						"callbackPath": "/user/oauth2/Homelab/callback"
+						"environment": {}
 					}
 				},
 			]
@@ -10575,6 +10591,15 @@ _architectureV2Modules: list.Concat([[
 					"resources": {
 						"memoryLimit":       "2g"
 						"memoryReservation": "256m"
+					}
+					"homeIdentityAccess": {
+						"caBundleTarget": "/etc/stackkit/ca-bundle.pem"
+						"caBundleEnvironment": ["SSL_CERT_FILE"]
+					}
+					"pocketIDClient": {
+						"besideOwnLogin": true
+						"callbackPath": "/user/oauth2/Homelab/callback"
+						"environment": {}
 					}
 				},
 			]
@@ -10884,7 +10909,7 @@ _architectureV2Modules: list.Concat([[
 			id: "stalwart", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/stalwart/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:1c36abc7d690642ab6995a16cba216bb10884a3fa9d6110942e298f41be629ad"
+			contractHash: "sha256:1e8904f1129eb8c8a0f5fb1bff8551942e1ade1cf9b2eb98c6ee7d86b9882701"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["admin-password"]

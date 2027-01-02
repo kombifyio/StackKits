@@ -3,8 +3,31 @@
   "moduleRef": "stackkits-navidrome-runtime",
   "workloadRef": "media-music",
   "alternativeRef": "navidrome",
-  "release": "0.66.0",
-  "entryComponent": "navidrome",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Navidrome",
+    "bundleKind": "NavidromeWorkloadBundle",
+    "routeProtocols": [
+      "http",
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "allowAnyResources": true,
+    "forbidAccelerator": true
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,12 +35,28 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "navidrome",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "on-demand",
     "setupActionRefs": [
       "navidrome-owner-bootstrap"
+    ]
+  },
+  "ownAccount": "prepared",
+  "release": "0.66.0",
+  "route": {
+    "serviceRef": "media-music",
+    "targetPort": 4533,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "navidrome-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
     ]
   },
   "settings": [
@@ -122,44 +161,6 @@
       "help": "Pictures and biographies come from outside services, which see the artist names."
     }
   ],
-  "capabilities": {
-    "required": [
-      "runtime-paas",
-      "service-catalog",
-      "storage-data-policy",
-      "backup-core"
-    ],
-    "provided": [],
-    "conflicts": [],
-    "requiresWorkloads": []
-  },
-  "catalog": {
-    "displayName": "Navidrome",
-    "bundleKind": "NavidromeWorkloadBundle",
-    "routeProtocols": [
-      "http",
-      "https"
-    ],
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
-    "allowAnyResources": true,
-    "forbidAccelerator": true
-  },
-  "route": {
-    "serviceRef": "media-music",
-    "targetPort": 4533,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "navidrome-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private",
-      "public"
-    ]
-  },
   "secrets": {},
   "configFiles": [],
   "backup": {

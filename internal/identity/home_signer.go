@@ -21,7 +21,7 @@ import (
 // only party that uses the Owner key, the step-ca root and the Pocket ID admin
 // key for the Basement core: it keeps the Owner-signed Home trust, the public
 // Authority record, the recovery notice projection and the household groups
-// current, and answers exactly three requests from the core over a Unix socket
+// current, and answers only these requests from the core over a Unix socket
 // that only the core server's account may use:
 //
 //	POST /v1/listener-certificate   a CSR for the LAN enrollment listener's own
@@ -29,8 +29,13 @@ import (
 //	POST <recovery routes>          the Owner device recovery routes, which
 //	                                authenticate the device proof and the code
 //	                                themselves and mint the recovery link
-//	POST /v1/vault-admin-login      the vault's admin token, sealed to the browser
-//	                                key an Owner passkey step-up names
+//	GET  /v1/app-logins             which application logins the Owner can read,
+//	                                without any value
+//	POST /v1/app-login              one of them, sealed to the browser key an
+//	                                Owner passkey step-up names. For an
+//	                                application without an administrator it
+//	                                has the application make the Owner's
+//	                                account and seals its one-time link
 //
 // It never signs data the core chooses and never returns a key.
 const (
@@ -52,9 +57,11 @@ type HomeAuthoritySigner interface {
 	IssueListenerCertificate(ctx context.Context, csrDER []byte) ([]byte, error)
 	// RecoveryHandler serves the Owner device recovery routes at the signer.
 	RecoveryHandler() http.Handler
-	// RevealVaultAdminLogin returns the vault's admin token sealed to the
-	// browser key that the Owner's step-up names.
-	RevealVaultAdminLogin(ctx context.Context, key, stepUp string) (RecoveryEnvelope, error)
+	// AppLogins lists the application logins the Owner can read, without values.
+	AppLogins(ctx context.Context) ([]homeAppLogin, error)
+	// RevealAppLogin returns one of them sealed to the browser key that the
+	// Owner's step-up names.
+	RevealAppLogin(ctx context.Context, request appLoginRequest) (RecoveryEnvelope, error)
 }
 
 // ServeHomeAuthoritySigner runs the signer until ctx ends: the background
@@ -164,7 +171,8 @@ func homeSignerHandler(root string) http.Handler {
 	// The device notices are the signer's too: the pin that addresses them is
 	// host custody the core cannot read.
 	mux.Handle("GET "+RecoveryDeviceNoticesPath, recovery)
-	mux.HandleFunc("POST "+HomeSignerVaultAdminLoginPath, homeSignerVaultAdminLoginHandler(root))
+	mux.HandleFunc("GET "+HomeSignerAppLoginsPath, homeSignerAppLoginsHandler(root))
+	mux.HandleFunc("POST "+HomeSignerAppLoginPath, homeSignerAppLoginHandler(root))
 	return mux
 }
 

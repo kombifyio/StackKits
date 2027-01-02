@@ -128,7 +128,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"dashboard-password": purpose: "Custody secret slot dashboard-password for hermes"
+		"dashboard-password": {purpose: "Custody secret slot dashboard-password for hermes", person: {use: "sign-in", account: "owner"}}
 		"dashboard-session-secret": purpose: "Custody secret slot dashboard-session-secret for hermes"
 	}
 	configFiles: [

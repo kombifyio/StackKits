@@ -1,57 +1,16 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-dokuwiki-runtime",
-  "workloadRef": "wiki",
   "alternativeRef": "dokuwiki",
-  "release": "2026-07-14d",
-  "entryComponent": "dokuwiki",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
+  "apiVersion": "stackkit.app-module/v3",
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "dokuwiki",
+        "volumeRef": "storage"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
   },
-  "lifecycle": {
-    "minFunctionalLevel": "clean",
-    "requiredSafetyInit": [],
-    "setupMode": "on-demand",
-    "setupActionRefs": [
-      "dokuwiki-owner-bootstrap"
-    ]
-  },
-  "settings": [
-    {
-      "id": "time-zone",
-      "type": "time-zone",
-      "required": false,
-      "default": "UTC",
-      "label": "Time zone",
-      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
-    },
-    {
-      "id": "max-upload-size",
-      "type": "integer",
-      "required": false,
-      "default": 128,
-      "help": "Larger files are refused.",
-      "label": "Largest upload",
-      "max": 2048,
-      "min": 2,
-      "unit": "MB"
-    },
-    {
-      "id": "script-memory",
-      "type": "integer",
-      "required": false,
-      "default": 256,
-      "help": "Raise this when large files or pages fail to load.",
-      "label": "Memory per page",
-      "max": 2048,
-      "min": 64,
-      "unit": "MB"
-    }
-  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -83,36 +42,6 @@
       "home",
       "cloud"
     ]
-  },
-  "route": {
-    "serviceRef": "wiki",
-    "targetPort": 8080,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "dokuwiki-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private",
-      "public"
-    ]
-  },
-  "secrets": {},
-  "configFiles": [],
-  "backup": {
-    "volumes": [
-      {
-        "componentRef": "dokuwiki",
-        "volumeRef": "storage"
-      }
-    ],
-    "hookRef": "hook/quiesce-stop",
-    "probeRef": "probe/http-status"
-  },
-  "networks": {
-    "dokuwiki-internal": {
-      "internal": true
-    }
   },
   "components": [
     {
@@ -173,6 +102,14 @@
       "traits": {}
     }
   ],
+  "configFiles": [],
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
   "effects": {
     "egress": true,
     "hostNetwork": false,
@@ -188,5 +125,69 @@
     "dataClasses": [
       "personal"
     ]
-  }
+  },
+  "entryComponent": "dokuwiki",
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "dokuwiki-owner-bootstrap"
+    ]
+  },
+  "moduleRef": "stackkits-dokuwiki-runtime",
+  "networks": {
+    "dokuwiki-internal": {
+      "internal": true
+    }
+  },
+  "ownAccount": "first-opening",
+  "release": "2026-07-14d",
+  "route": {
+    "serviceRef": "wiki",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "dokuwiki-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "settings": [
+    {
+      "id": "time-zone",
+      "type": "time-zone",
+      "required": false,
+      "default": "UTC",
+      "label": "Time zone",
+      "help": "Dates, times and schedules in the app follow this time zone, for example Europe/Berlin."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 128,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2048,
+      "min": 2,
+      "unit": "MB"
+    },
+    {
+      "id": "script-memory",
+      "type": "integer",
+      "required": false,
+      "default": 256,
+      "help": "Raise this when large files or pages fail to load.",
+      "label": "Memory per page",
+      "max": 2048,
+      "min": 64,
+      "unit": "MB"
+    }
+  ],
+  "workloadRef": "wiki"
 }

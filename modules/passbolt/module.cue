@@ -185,6 +185,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-passbolt-runtime"
 	workloadRef:    "vault"
 	alternativeRef: "passbolt"
+	ownAccount:     "hub-link"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "passbolt"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef][entryComponent] & {
@@ -231,7 +232,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["passbolt"]
 			// Passbolt env.sh uses file_env.
 			nativeSecretReader: "file-suffix"
-			command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/docker-entrypoint.sh"]
+			// nginx would write the one-time links of Passbolt into the container's log,
+			// with its errors too.
+			command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/bin/bash", "-c", "sed -i -e 's#^  access_log .*#  access_log off;#' -e 's#^  error_log .*#  error_log /dev/null crit;#' /etc/nginx/sites-available/nginx-passbolt.conf && exec /docker-entrypoint.sh"]
 			dependsOn: ["passbolt-mariadb"]
 			environmentFromRoute: {
 				APP_FULL_BASE_URL: "https-base-url"

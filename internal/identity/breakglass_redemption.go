@@ -232,7 +232,7 @@ func (s *recoveryState) repeatable(deviceID string, now time.Time) *RecoveryRequ
 	var completed RecoveryNotice
 	for _, notice := range slices.Backward(s.Notices) {
 		if notice.Kind == RecoveryNoticeCodeRejected || notice.Kind == RecoveryNoticePublicCertificateRenewalFailing ||
-			notice.Kind == RecoveryNoticeVaultAdminLoginShown {
+			notice.Kind == RecoveryNoticeAppLoginShown || notice.Kind == RecoveryNoticeFirstAccountLink || notice.Kind == recoveryNoticeVaultAdminLoginShown {
 			continue
 		}
 		if notice.CreatedAt.Before(*s.Code.ConsumedAt) {

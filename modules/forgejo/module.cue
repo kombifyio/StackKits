@@ -149,7 +149,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for forgejo"
+		"owner-password": {purpose: "Custody secret slot owner-password for forgejo", person: {use: "sign-in", account: "owner"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"
@@ -216,7 +216,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/api/healthz", port: 3000}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}
 			labels: {}
-			traits: {}
+			traits: {
+				homeIdentityAccess: {caBundleTarget: "/etc/stackkit/ca-bundle.pem", caBundleEnvironment: ["SSL_CERT_FILE"]}
+				pocketIDClient: {
+					// The setup adds the sign-in to the running application and joins
+					// the owner's account; without it the password still opens the door.
+					besideOwnLogin:  true
+					callbackPath: "/user/oauth2/Homelab/callback"
+					environment: {}
+				}
+			}
 		},
 	]
 }

@@ -65,7 +65,7 @@ func (r osStandaloneComposeProcessRunner) run(
 		}
 	}
 	dockerRootQuery := slices.Equal(args, standaloneComposeDockerRootArgs)
-	majorHoldDiscoveryQuery := validJellyfinDiscoveryQuery(args) || validImmichDiscoveryQuery(args) || validApplicationReleaseDiscoveryQuery(args)
+	majorHoldDiscoveryQuery := validJellyfinDiscoveryQuery(args) || validImmichDiscoveryQuery(args) || validStalwartDiscoveryQuery(args) || validApplicationReleaseDiscoveryQuery(args)
 	if !routerMutation && !dockerRootQuery && !majorHoldDiscoveryQuery && !validOwnApplicationImageQuery(args) && !validOwnNetworkQuery(args) && !validNetworkGatewayQuery(args) && !validWorkloadManagerQuery(args) && !validWorkloadVolumeCreateQuery(args, directory) && (len(args) < 9 || args[0] != "compose" || args[1] != "--project-name" ||
 		args[3] != "--env-file" || filepath.Dir(args[4]) != directory ||
 		filepath.Base(args[4]) != ".env" || args[5] != "-f" ||

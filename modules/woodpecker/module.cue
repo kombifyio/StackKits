@@ -111,6 +111,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-woodpecker-runtime"
 	workloadRef:    "dev-ci"
 	alternativeRef: "woodpecker"
+	ownAccount:     "connected-app"
+	catalog: displayName: "Woodpecker CI"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "woodpecker-server"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

@@ -280,13 +280,15 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		for _, existing := range registry.Devices {
 			if existing.ID != device.ID && !slices.Contains(superseded, existing.ID) {
 				kept = append(kept, existing)
+			} else if existing.Approval.Mode != HomeApprovalPending {
+				registry.ForgotDevice = true
 			}
 		}
 		registry.Devices = append(kept, device)
 		registry.Notices = append(registry.Notices, notice)
 		// Only the response carries this hint. The eligible confirmer can change.
 		if !enrolled {
-			notice.Confirmer = homeConfirmerHint(registry.Devices, device, addresses, now)
+			notice.Confirmer = homeConfirmerHint(registry.Devices, device, addresses, account == trust.PocketID.Subject, now)
 		}
 		if homeRegistrySize(*registry) > homeDeviceRegistryGrowthBytes {
 			// Keep the counted attempt; refuse the entry.
@@ -663,10 +665,14 @@ func homeConfirmer(devices []HomeDevice, pending HomeDevice, now time.Time) stri
 // homeConfirmerHint is the confirmer the waiting device is told to turn to. It
 // names none when every other device of the person is a browser that was last
 // used at another address of the homelab: the key of such a browser lives under
-// that address. Who may confirm stays homeConfirmer's decision.
-func homeConfirmerHint(devices []HomeDevice, pending HomeDevice, addresses []homeAddressSince, now time.Time) string {
+// that address, and when the Owner has no device yet: nobody else could confirm
+// theirs. Who may confirm stays homeConfirmer's decision.
+func homeConfirmerHint(devices []HomeDevice, pending HomeDevice, addresses []homeAddressSince, owner bool, now time.Time) string {
 	confirmer := homeConfirmer(devices, pending, now)
 	if confirmer != HomeConfirmerOwnDevice {
+		if owner {
+			return ""
+		}
 		return confirmer
 	}
 	for _, device := range devices {

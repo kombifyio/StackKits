@@ -12,6 +12,9 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "Woodpecker CI"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -26,7 +29,20 @@
     "setupMode": "manual"
   },
   "moduleRef": "stackkits-woodpecker-runtime",
+  "ownAccount": "connected-app",
   "release": "v3.21.0",
+  "route": {
+    "serviceRef": "dev-ci",
+    "targetPort": 8000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "woodpecker-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
   "settings": [
     {
       "id": "forge-type",
@@ -116,18 +132,6 @@
     }
   ],
   "workloadRef": "dev-ci",
-  "route": {
-    "serviceRef": "dev-ci",
-    "targetPort": 8000,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "woodpecker-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
   "secrets": {
     "agent-secret": {
       "purpose": "Secret the server and its agent share"

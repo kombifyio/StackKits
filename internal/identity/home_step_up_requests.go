@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,16 +26,22 @@ import (
 // console itself verifies it (VerifyHomeStepUp, single use, at most 60 s old)
 // before it acts, so a server that stored a token decides nothing.
 const (
-	HomeStepUpRequestsPath  = "/api/v1/identity/home/step-up/requests"
-	homeStepUpRequestsDir   = ".stackkit/custody/home-verifier/step-up-requests"
-	homeStepUpRequestTTL    = 5 * time.Minute
-	homeStepUpRequestsLimit = 16
+	HomeStepUpRequestsPath = "/api/v1/identity/home/step-up/requests"
+	homeStepUpRequestsDir  = ".stackkit/custody/home-verifier/step-up-requests"
+	homeStepUpRequestTTL   = 5 * time.Minute
+	// HomeAgentLinkQuestionTTL is longer: no command waits for this answer, and the
+	// Owner often has to connect their first device before they can give it. The
+	// passkey sign-in that answers is at most 60 seconds old all the same.
+	HomeAgentLinkQuestionTTL = 15 * time.Minute
+	homeStepUpRequestsLimit  = 16
 )
 
 var (
 	homeStepUpRequestID = regexp.MustCompile(`^[A-Za-z0-9_-]{24}$`)
 	// ErrHomeStepUpRequestExpired ends a console wait without an approval.
 	ErrHomeStepUpRequestExpired = errors.New("identity: the Owner did not approve the step-up in time")
+	// ErrHomeStepUpRequestDeclined ends it because the Owner chose "Not now".
+	ErrHomeStepUpRequestDeclined = errors.New("identity: the Owner chose \"Not now\" in the Hub")
 )
 
 // HomeOwnerStepUpRequest is one pending console action awaiting the Owner's
@@ -47,13 +54,37 @@ type HomeOwnerStepUpRequest struct {
 	CreatedAt time.Time        `json:"createdAt"`
 	ExpiresAt time.Time        `json:"expiresAt"`
 	IDToken   string           `json:"idToken,omitempty"`
+	// Declined says that the Owner chose "Not now". It approves nothing and only
+	// ends the question, so it needs no passkey.
+	Declined bool `json:"declined,omitempty"`
+}
+
+// answered says that the Owner has nothing left to do with the request.
+func (r HomeOwnerStepUpRequest) answered() bool { return r.IDToken != "" || r.Declined }
+
+// lockHomeOwnerStepUpRequests makes reading an answer and writing one a single
+// step, for the core server, the signer and the commands alike. Whoever also
+// needs the agent link lock takes that one first.
+func lockHomeOwnerStepUpRequests(root string) (func(), error) {
+	release, err := localevidence.AcquireCustodyLock(root, homeStepUpRequestsDir, 101)
+	if err != nil {
+		return nil, err
+	}
+	// Through sudo the lock file is root's on its first use. The server that
+	// answers runs as the owner of the workspace and has to open it while the
+	// command still waits.
+	if err := localevidence.HandCoreCustodyToWorkspaceOwner(root, path.Dir(homeStepUpRequestsDir)+"/.stackkits-control"); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // RequestHomeOwnerStepUp records a console action for the Owner's approval.
 func RequestHomeOwnerStepUp(root string, action HomeStepUpAction, summary string, now time.Time) (HomeOwnerStepUpRequest, error) {
-	// The vault's admin login is asked for in the Hub alone: its challenge names a
+	// An application's login is asked for in the Hub alone: its challenge names a
 	// browser key, which no request may choose for the Owner.
-	if !validHomeStepUpClass(action.Class) || action.Class == HomeStepUpVaultAdminLogin || !validHomeDigest(action.Digest) || summary == "" || len(summary) > homeStepUpTextMax {
+	if !validHomeStepUpClass(action.Class) || action.Class == HomeStepUpAppLogin || !validHomeDigest(action.Digest) || summary == "" || len(summary) > homeStepUpTextMax {
 		return HomeOwnerStepUpRequest{}, ErrHomeStepUpDenied
 	}
 	if _, err := loadCurrentHomeTrust(root, now); err != nil {
@@ -68,7 +99,11 @@ func RequestHomeOwnerStepUp(root string, action HomeStepUpAction, summary string
 		return HomeOwnerStepUpRequest{}, err
 	}
 	challenge += id // 48 characters, inside the 32 to 128 challenge bounds
-	request := HomeOwnerStepUpRequest{ID: id, Summary: summary, Action: action, Challenge: challenge, CreatedAt: now.UTC(), ExpiresAt: now.UTC().Add(homeStepUpRequestTTL)}
+	lifetime := homeStepUpRequestTTL
+	if action.Class == HomeStepUpAgentLink {
+		lifetime = HomeAgentLinkQuestionTTL
+	}
+	request := HomeOwnerStepUpRequest{ID: id, Summary: summary, Action: action, Challenge: challenge, CreatedAt: now.UTC(), ExpiresAt: now.UTC().Add(lifetime)}
 	if open, err := listHomeOwnerStepUpRequests(root, now); err == nil && len(open) >= homeStepUpRequestsLimit {
 		return HomeOwnerStepUpRequest{}, ErrHomeEnrollmentRateLimited
 	}
@@ -95,6 +130,9 @@ func AwaitHomeOwnerStepUp(ctx context.Context, root string, request HomeOwnerSte
 		current, err := loadHomeOwnerStepUpRequest(root, request.ID)
 		if err != nil {
 			return "", err
+		}
+		if current.Declined {
+			return "", ErrHomeStepUpRequestDeclined
 		}
 		if current.IDToken != "" {
 			trust, trustErr := loadCurrentHomeTrust(root, time.Now())
@@ -133,7 +171,9 @@ func OpenHomeOwnerStepUpRequest(root string, action HomeStepUpAction, now time.T
 // registerHomeStepUpRequestRoutes mounts the Owner device's approval routes:
 //
 //	GET  HomeStepUpRequestsPath        open requests (without any token)
-//	POST HomeStepUpRequestsPath/{id}   {"stepUp": "<ID token>"} for one request
+//	POST HomeStepUpRequestsPath/{id}   {"stepUp": "<ID token>"} for one request,
+//	                                   or {"decline": true} for "Not now";
+//	                                   the first answer stands
 //
 // Both need an active device of the Owner's account and its proof, at home and
 // away alike. A device that came back by passkey alone waits out its undo
@@ -150,7 +190,7 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 			return
 		}
 		// An answered request only waits for its console to act.
-		requests = slices.DeleteFunc(requests, func(request HomeOwnerStepUpRequest) bool { return request.IDToken != "" })
+		requests = slices.DeleteFunc(requests, func(request HomeOwnerStepUpRequest) bool { return request.answered() })
 		// Only a device of the Owner has to look again for new ones.
 		answer := map[string]any{"requests": requests, "owner": true}
 		from, err := homeApprovableFrom(root, actor, time.Now())
@@ -169,20 +209,32 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 	}))
 	mux.Handle("POST "+HomeStepUpRequestsPath+"/{id}", homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
 		var body struct {
-			StepUp string `json:"stepUp"`
+			StepUp  string `json:"stepUp"`
+			Decline bool   `json:"decline"`
 		}
 		id := r.PathValue("id")
 		if !actor.Owner || !homeStepUpRequestID.MatchString(id) {
 			denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
 			return
 		}
-		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &body, false) || body.StepUp == "" || len(body.StepUp) > homeVerifierMaxProofBytes {
+		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &body, false) || (body.StepUp == "") != body.Decline || len(body.StepUp) > homeVerifierMaxProofBytes {
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
 			return
 		}
+		// The first answer stands: two devices that answer at once do it in turn.
+		unlock, err := lockHomeOwnerStepUpRequests(root)
+		if err != nil {
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+			return
+		}
+		defer unlock()
 		request, err := loadHomeOwnerStepUpRequest(root, id)
-		if err != nil || request.IDToken != "" || !time.Now().Before(request.ExpiresAt) {
+		if err != nil || !request.answered() && !time.Now().Before(request.ExpiresAt) {
 			denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
+			return
+		}
+		if request.answered() {
+			denyHomeIdentity(w, http.StatusConflict, "already_answered", false)
 			return
 		}
 		from, err := homeApprovableFrom(root, actor, time.Now())
@@ -200,11 +252,13 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 		}
 		// Only a sign-in the console will accept answers the request. Anything
 		// else leaves it open, so nothing can use up the Owner's approval.
-		if _, err := checkHomeStepUp(root, request.Action, HomeStepUpApprover{Account: actor.Account}, request.Challenge, body.StepUp, time.Now().UTC()); err != nil || request.Action.Class == HomeStepUpVaultAdminLogin {
-			denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
-			return
+		if !body.Decline {
+			if _, err := checkHomeStepUp(root, request.Action, HomeStepUpApprover{Account: actor.Account}, request.Challenge, body.StepUp, time.Now().UTC()); err != nil || request.Action.Class == HomeStepUpAppLogin {
+				denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
+				return
+			}
 		}
-		request.IDToken = body.StepUp
+		request.IDToken, request.Declined = body.StepUp, body.Decline
 		raw, err := json.Marshal(request)
 		if err == nil {
 			err = writeHomePrivate(root, homeStepUpRequestsDir+"/"+id+".json", raw, false)
@@ -297,7 +351,7 @@ func listHomeOwnerStepUpRequests(root string, now time.Time) ([]HomeOwnerStepUpR
 			continue
 		}
 		if !now.Before(request.ExpiresAt) {
-			removeHomeOwnerStepUpRequest(root, id)
+			pruneHomeOwnerStepUpRequest(root, id, now)
 			continue
 		}
 		requests = append(requests, request)
@@ -306,7 +360,32 @@ func listHomeOwnerStepUpRequests(root string, now time.Time) ([]HomeOwnerStepUpR
 	return requests, nil
 }
 
+// pruneHomeOwnerStepUpRequest removes an expired request. "Not now" to the agent
+// link stays until the signer has noted it, however late that is.
+func pruneHomeOwnerStepUpRequest(root, id string, now time.Time) {
+	unlock, err := lockHomeOwnerStepUpRequests(root)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	request, err := loadHomeOwnerStepUpRequest(root, id)
+	if err != nil || now.Before(request.ExpiresAt) || request.Declined && request.Action.Class == HomeStepUpAgentLink {
+		return
+	}
+	deleteHomeOwnerStepUpRequest(root, id)
+}
+
+// removeHomeOwnerStepUpRequest ends a request. An answer on its way finds it
+// gone instead of writing it again.
 func removeHomeOwnerStepUpRequest(root, id string) {
+	if unlock, err := lockHomeOwnerStepUpRequests(root); err == nil {
+		defer unlock()
+	}
+	deleteHomeOwnerStepUpRequest(root, id)
+}
+
+// deleteHomeOwnerStepUpRequest takes the file away. The caller holds the lock.
+func deleteHomeOwnerStepUpRequest(root, id string) {
 	if homeStepUpRequestID.MatchString(id) {
 		_ = os.Remove(filepath.Join(root, filepath.FromSlash(homeStepUpRequestsDir), id+".json"))
 	}

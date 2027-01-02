@@ -3,8 +3,35 @@
   "moduleRef": "stackkits-activepieces-runtime",
   "workloadRef": "automation-workflows",
   "alternativeRef": "activepieces",
-  "release": "0.95.0",
-  "entryComponent": "activepieces",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "allowAnyResources": true,
+    "bundleKind": "ActivepiecesWorkloadBundle",
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "displayName": "Activepieces",
+    "originOptional": true,
+    "routeNativeOnly": true,
+    "routePrivateOnly": true,
+    "routeProtocols": [
+      "https"
+    ],
+    "templateRef": "builtin://workloads/activepieces/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "unitRef": "activepieces"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,10 +39,25 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "activepieces",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "manual"
+  },
+  "ownAccount": "first-opening",
+  "release": "0.95.0",
+  "route": {
+    "serviceRef": "automation-workflows",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "activepieces-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
   },
   "settings": [
     {
@@ -93,47 +135,6 @@
       "label": "Log detail"
     }
   ],
-  "capabilities": {
-    "required": [
-      "runtime-paas",
-      "service-catalog",
-      "storage-data-policy",
-      "backup-core"
-    ],
-    "provided": [],
-    "conflicts": [],
-    "requiresWorkloads": []
-  },
-  "catalog": {
-    "allowAnyResources": true,
-    "bundleKind": "ActivepiecesWorkloadBundle",
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
-    "displayName": "Activepieces workflows",
-    "originOptional": true,
-    "routeNativeOnly": true,
-    "routePrivateOnly": true,
-    "routeProtocols": [
-      "https"
-    ],
-    "templateRef": "builtin://workloads/activepieces/bundle/v1.json",
-    "templateVersion": "1.0.0",
-    "unitRef": "activepieces"
-  },
-  "route": {
-    "serviceRef": "automation-workflows",
-    "targetPort": 80,
-    "upstreamProtocol": "http",
-    "ingressAuth": "native",
-    "healthRef": "activepieces-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
   "secrets": {
     "database-password": {
       "purpose": "Custody secret slot database-password for Activepieces"

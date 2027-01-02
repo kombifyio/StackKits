@@ -103,6 +103,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-paperclip-runtime"
 	workloadRef:    "ai-control-plane"
 	alternativeRef: "paperclip"
+	ownAccount:     "first-opening"
+	catalog: displayName: "Paperclip"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "paperclip"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

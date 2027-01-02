@@ -172,6 +172,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-n8n-runtime"
 	workloadRef:    "automation-workflows"
 	alternativeRef: "n8n"
+	ownAccount:     "first-opening"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "n8n"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -185,7 +186,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		provided: []
 	}
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["n8n"] & {
-		displayName:       "n8n workflows"
+		displayName:       "n8n"
 		bundleKind:        "N8nWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"

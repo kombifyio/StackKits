@@ -147,7 +147,7 @@
     ]
   },
   "catalog": {
-    "displayName": "ImmichKiosk",
+    "displayName": "Immich Kiosk",
     "bundleKind": "ImmichKioskWorkloadBundle",
     "routeProtocols": [
       "https"

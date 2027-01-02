@@ -385,11 +385,9 @@ func RemoveHomeAgentLink(root string, attempt int64) (bool, error) {
 	if attempt != 0 && attempt < state.Attempt {
 		return false, ErrHomeAgentLinkSuperseded
 	}
-	if err := dropHomeAgentLinkQuestion(root, &state); err != nil {
-		return false, err
-	}
-	state = homeAgentLinkState{Attempt: max(state.Attempt, attempt), State: homeAgentLinkRemoved, AskedAt: state.AskedAt}
-	if err := saveHomeAgentLinkState(root, state); err != nil {
+	if err := dropHomeAgentLinkQuestion(root, &state, func(state *homeAgentLinkState) {
+		*state = homeAgentLinkState{Attempt: max(state.Attempt, attempt), State: homeAgentLinkRemoved, AskedAt: state.AskedAt}
+	}); err != nil {
 		return false, err
 	}
 	clearErr := clearHomeKombifySignInPolicy(root)

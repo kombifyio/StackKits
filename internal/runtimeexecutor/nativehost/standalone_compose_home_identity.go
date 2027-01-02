@@ -104,15 +104,28 @@ var errJoinedCoreHomeIdentity = errors.New("home-identity workload refused: Clou
 
 // refuseJoinedCoreHomeIdentity refuses, before any custody read, a workload on
 // the joined Cloud core that needs the local identity provider: home identity
-// access, a Pocket ID client or the Home Assistant OIDC extension.
+// access, a Pocket ID client or the Home Assistant OIDC extension. An
+// application with a password of its own runs there without the home sign-in.
 func refuseJoinedCoreHomeIdentity(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
-	if bundle.Route.CoreModuleRef != cloudJoinedCoreModuleRef {
+	if bundle.Route.CoreModuleRef != cloudJoinedCoreModuleRef || bundle.SignInBesideOwnLogin() {
 		return nil
 	}
 	for _, component := range bundle.Components {
 		if component.HomeIdentityAccess != nil || component.PocketIDClient != nil || component.HomeAssistantOIDC != nil {
 			return errJoinedCoreHomeIdentity
 		}
+	}
+	return nil
+}
+
+// HomeIdentityAccessReady says why an application of this server cannot reach
+// the home sign-in, or nil when it can. applyHomeIdentityAccess needs the same.
+func HomeIdentityAccessReady(workspace string) error {
+	if _, err := localowner.ApplicationSignInIssuer(workspace); err != nil {
+		return fmt.Errorf("the address of the home sign-in is unknown: %w", err)
+	}
+	if _, err := homeIdentityCABundle(workspace); err != nil {
+		return fmt.Errorf("the home's certificates cannot be read: %w", err)
 	}
 	return nil
 }
@@ -200,7 +213,9 @@ func applyDevCIFabricTrust(
 		if component.ID != "gitea" && component.ID != "forgejo" {
 			return nil
 		}
-		if err := mountDevCIFabricCABundle(workspace, service, configFiles, false); err != nil {
+		// Without the home's CA the forge still runs; only its webhooks to the
+		// sibling CI and its home sign-in have to wait for the next Apply.
+		if err := mountDevCIFabricCABundle(workspace, service, configFiles, false); err != nil && !bundle.SignInBesideOwnLogin() {
 			return err
 		}
 		if ciHost := siblingDevCIHostname(bundle.Route.Host); ciHost != "" {
@@ -288,7 +303,7 @@ func applyPocketIDClientEnvironment(
 	configFiles map[string][]byte,
 ) error {
 	client := component.PocketIDClient
-	if client == nil {
+	if client == nil || client.BesideOwnLogin {
 		return nil
 	}
 	if bundle.Route.CoreModuleRef == cloudJoinedCoreModuleRef {
@@ -349,6 +364,9 @@ func pocketIDRouteOrigin(route architecturev2renderer.ApplicationDeliveryRouteDe
 func (o *osStandaloneComposeWorkloadOperations) ensurePocketIDClients(ctx context.Context, bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
 	if err := refuseJoinedCoreHomeIdentity(bundle); err != nil {
 		return err
+	}
+	if bundle.SignInBesideOwnLogin() {
+		return nil // Its setup registers the client once the application runs.
 	}
 	// A joined Basement server runs no Pocket ID either: the Authority registered
 	// the client, and it is bound here for exactly these addresses or not at all.

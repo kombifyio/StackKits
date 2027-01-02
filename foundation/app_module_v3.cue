@@ -340,6 +340,14 @@ import "list"
 // never carries material; the node adapter resolves the slot at Apply.
 #AppModuleV3SecretSlot: {
 	purpose: string & !=""
+	// person marks a secret the Owner types or hands on themselves, so the Hub
+	// shows it to them after their passkey: to sign in to the application, as the
+	// key other programs use it with, or for its administration page. account is
+	// the name that goes with it; without one the application asks for no name.
+	person?: {
+		use:      "sign-in" | "client" | "administration"
+		account?: "owner" | "admin" | "owner-email"
+	}
 }
 
 // #AppModuleV3Volume is one container mount.
@@ -559,6 +567,13 @@ import "list"
 	}
 	pocketIDClient?: {
 		publicClient:  bool | *false
+		// withoutPKCE is for an application that sends no PKCE challenge. Its
+		// client stays confidential: the secret guards the code exchange.
+		withoutPKCE?:  true
+		// besideOwnLogin is for an application with a password of its own beside
+		// the home sign-in. It starts without the sign-in, which its setup adds
+		// to the running application; a failure leaves the password.
+		besideOwnLogin?:  true
 		callbackPath?: =~"^/"
 		callbackURLs?: [...string]
 		environment: [#AppModuleV3EnvName]: string
@@ -671,6 +686,13 @@ import "list"
 	capabilities:   #AppModuleV3Capabilities | *{}
 	catalog?:       #AppModuleV3CatalogMeta
 	route?:         #AppModuleV3Route
+	// ownAccount says how a person gets their account where neither the home
+	// sign-in nor a secret of the Owner (secrets.person) opens the application:
+	// the setup prepares the Owner's account ("prepared"), they make it on the
+	// first opening, sign in with their mailbox or with the account of another
+	// application of this homelab, or the Hub
+	// hands them a one-time link to the first account ("hub-link").
+	ownAccount?: "prepared" | "first-opening" | "mailbox" | "connected-app" | "hub-link"
 	// Use the very same probe the compiler attaches to the route. Keep the
 	// ordinary [200] implicit so unchanged declarations retain their identity.
 	if route != _|_ if _appModuleV3RouteHealth[moduleRef] != _|_ {

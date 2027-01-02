@@ -162,6 +162,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-pelican-runtime"
 	workloadRef:    "game"
 	alternativeRef: "pelican"
+	catalog: displayName: "Pelican"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["pelican"]
@@ -184,7 +185,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"app-key": purpose:             "Application key of the Panel"
 		"application-api-key": purpose: "Application key of the setup action"
 		"client-api-key": purpose:      "The owner's client key"
-		"owner-password": purpose:      "Password of the owner account the bootstrap creates"
+		"owner-password": {purpose: "Password of the owner account the bootstrap creates", person: {use: "sign-in", account: "owner"}}
 	}
 	// The startup files carry no secret; custody values arrive as secret files.
 	let _files = [

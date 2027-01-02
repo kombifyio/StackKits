@@ -111,6 +111,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-comfyui-runtime"
 	workloadRef:    "ai-image-video"
 	alternativeRef: "comfyui"
+	catalog: displayName: "ComfyUI"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "comfyui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

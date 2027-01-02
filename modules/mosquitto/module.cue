@@ -93,6 +93,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-mosquitto-runtime"
 	workloadRef:    "smart-home-mqtt"
 	alternativeRef: "mosquitto"
+	catalog: displayName: "Mosquitto"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "mosquitto"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["mosquitto"] & {

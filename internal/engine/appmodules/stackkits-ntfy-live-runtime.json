@@ -84,7 +84,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "displayName": "ntfy live notifications",
+    "displayName": "ntfy",
     "bundleKind": "NtfyLiveWorkloadBundle",
     "routeProtocols": [
       "https"

@@ -13,7 +13,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "displayName": "AdguardHome",
+    "displayName": "AdGuard Home",
     "bundleKind": "AdguardHomeWorkloadBundle",
     "computeProfiles": {
       "low": {
@@ -207,7 +207,11 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for adguard-home"
+      "purpose": "Custody secret slot owner-password for adguard-home",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [],

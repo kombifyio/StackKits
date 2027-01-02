@@ -96,7 +96,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:      "Tika"
+		displayName:      "Apache Tika"
 		bundleKind:       "TikaWorkloadBundle"
 		routeProtocols:   ["https"]
 		dataBinding:      "none"

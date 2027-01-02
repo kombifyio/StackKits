@@ -94,6 +94,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-private-ai-runtime"
 	workloadRef:    "ai"
 	alternativeRef: "private-ai"
+	catalog: displayName: "Open WebUI"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "open-webui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -115,7 +116,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	secrets: {
 		"external-provider-api-key": purpose:  "API key of the owner's external provider"
 		"kombify-ai-connector-token": purpose: "Tunnel token of the kombify connector"
-		"owner-password": purpose:             "Password of the Open WebUI administrator"
+		"owner-password": {purpose: "Password of the Open WebUI administrator", person: {use: "sign-in", account: "owner-email"}}
 		"session-key": purpose:                "Session signing key of Open WebUI"
 	}
 	backup: {

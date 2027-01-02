@@ -3,8 +3,6 @@
   "moduleRef": "stackkits-pelican-runtime",
   "workloadRef": "game",
   "alternativeRef": "pelican",
-  "release": "v1.0.1",
-  "entryComponent": "panel",
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -17,6 +15,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Pelican",
     "unitRef": "pelican",
     "templateRef": "builtin://workloads/pelican/bundle/v1.json",
     "templateVersion": "1.0.0"
@@ -28,6 +27,7 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "panel",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [
@@ -35,6 +35,7 @@
     ],
     "setupMode": "manual"
   },
+  "release": "v1.0.1",
   "settings": [],
   "route": {
     "serviceRef": "game",
@@ -60,7 +61,11 @@
       "purpose": "The owner's client key"
     },
     "owner-password": {
-      "purpose": "Password of the owner account the bootstrap creates"
+      "purpose": "Password of the owner account the bootstrap creates",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [

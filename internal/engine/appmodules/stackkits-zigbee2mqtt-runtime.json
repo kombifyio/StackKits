@@ -12,6 +12,9 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "Zigbee2MQTT"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",

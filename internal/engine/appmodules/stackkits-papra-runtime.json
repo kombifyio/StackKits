@@ -1,106 +1,16 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-papra-runtime",
-  "workloadRef": "documents",
   "alternativeRef": "papra",
-  "release": "26.8.0-rootless",
-  "entryComponent": "papra",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
+  "apiVersion": "stackkit.app-module/v3",
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "papra",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
   },
-  "lifecycle": {
-    "minFunctionalLevel": "clean",
-    "requiredSafetyInit": [],
-    "setupMode": "on-demand",
-    "setupActionRefs": [
-      "papra-owner-bootstrap"
-    ]
-  },
-  "settings": [
-    {
-      "id": "disable-registration",
-      "type": "boolean",
-      "required": false,
-      "default": false,
-      "label": "Disable new account registration",
-      "help": "Nobody can create another account; turn this on once everyone in your home has one."
-    },
-    {
-      "id": "max-upload-size",
-      "type": "integer",
-      "required": false,
-      "default": 25,
-      "help": "Larger files are refused.",
-      "label": "Largest upload",
-      "max": 2000,
-      "min": 1,
-      "unit": "MB"
-    },
-    {
-      "id": "trash-days",
-      "type": "integer",
-      "required": false,
-      "default": 30,
-      "help": "Deleted items can be restored for this long, then they are gone for good.",
-      "label": "Empty the trash after",
-      "max": 3650,
-      "min": 1,
-      "unit": "days"
-    },
-    {
-      "id": "read-text",
-      "type": "boolean",
-      "required": false,
-      "default": true,
-      "label": "Read text in documents",
-      "help": "You find a document by its content only while this is on."
-    },
-    {
-      "id": "ocr-languages",
-      "type": "enum",
-      "required": false,
-      "default": "eng",
-      "enumValues": [
-        "eng",
-        "deu",
-        "fra",
-        "spa",
-        "ita",
-        "deu+eng",
-        "fra+eng",
-        "spa+eng",
-        "ita+eng"
-      ],
-      "enumLabels": {
-        "eng": "English",
-        "deu": "Deutsch",
-        "fra": "Français",
-        "spa": "Español",
-        "ita": "Italiano",
-        "deu+eng": "Deutsch + English",
-        "fra+eng": "Français + English",
-        "spa+eng": "Español + English",
-        "ita+eng": "Italiano + English"
-      },
-      "help": "Text recognition reads these languages; the choice applies to new documents.",
-      "label": "Languages in your documents"
-    },
-    {
-      "id": "invitation-days",
-      "type": "integer",
-      "required": false,
-      "default": 7,
-      "help": "An invitation nobody uses stops working after this time.",
-      "label": "Invitations stay valid for",
-      "max": 90,
-      "min": 1,
-      "unit": "days"
-    }
-  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -131,39 +41,6 @@
       "home",
       "cloud"
     ]
-  },
-  "route": {
-    "serviceRef": "documents",
-    "targetPort": 1221,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "papra-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
-  "secrets": {
-    "session-key": {
-      "purpose": "Application session signing secret"
-    }
-  },
-  "configFiles": [],
-  "backup": {
-    "volumes": [
-      {
-        "componentRef": "papra",
-        "volumeRef": "data"
-      }
-    ],
-    "hookRef": "hook/quiesce-stop",
-    "probeRef": "probe/http-status"
-  },
-  "networks": {
-    "papra-internal": {
-      "internal": true
-    }
   },
   "components": [
     {
@@ -317,6 +194,14 @@
       "traits": {}
     }
   ],
+  "configFiles": [],
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
   "effects": {
     "egress": true,
     "hostNetwork": false,
@@ -332,5 +217,121 @@
     "dataClasses": [
       "personal"
     ]
-  }
+  },
+  "entryComponent": "papra",
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "papra-owner-bootstrap"
+    ]
+  },
+  "moduleRef": "stackkits-papra-runtime",
+  "networks": {
+    "papra-internal": {
+      "internal": true
+    }
+  },
+  "ownAccount": "first-opening",
+  "release": "26.8.0-rootless",
+  "route": {
+    "serviceRef": "documents",
+    "targetPort": 1221,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "papra-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "session-key": {
+      "purpose": "Application session signing secret"
+    }
+  },
+  "settings": [
+    {
+      "id": "disable-registration",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Disable new account registration",
+      "help": "Nobody can create another account; turn this on once everyone in your home has one."
+    },
+    {
+      "id": "max-upload-size",
+      "type": "integer",
+      "required": false,
+      "default": 25,
+      "help": "Larger files are refused.",
+      "label": "Largest upload",
+      "max": 2000,
+      "min": 1,
+      "unit": "MB"
+    },
+    {
+      "id": "trash-days",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "Deleted items can be restored for this long, then they are gone for good.",
+      "label": "Empty the trash after",
+      "max": 3650,
+      "min": 1,
+      "unit": "days"
+    },
+    {
+      "id": "read-text",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "label": "Read text in documents",
+      "help": "You find a document by its content only while this is on."
+    },
+    {
+      "id": "ocr-languages",
+      "type": "enum",
+      "required": false,
+      "default": "eng",
+      "enumValues": [
+        "eng",
+        "deu",
+        "fra",
+        "spa",
+        "ita",
+        "deu+eng",
+        "fra+eng",
+        "spa+eng",
+        "ita+eng"
+      ],
+      "enumLabels": {
+        "eng": "English",
+        "deu": "Deutsch",
+        "fra": "Français",
+        "spa": "Español",
+        "ita": "Italiano",
+        "deu+eng": "Deutsch + English",
+        "fra+eng": "Français + English",
+        "spa+eng": "Español + English",
+        "ita+eng": "Italiano + English"
+      },
+      "help": "Text recognition reads these languages; the choice applies to new documents.",
+      "label": "Languages in your documents"
+    },
+    {
+      "id": "invitation-days",
+      "type": "integer",
+      "required": false,
+      "default": 7,
+      "help": "An invitation nobody uses stops working after this time.",
+      "label": "Invitations stay valid for",
+      "max": 90,
+      "min": 1,
+      "unit": "days"
+    }
+  ],
+  "workloadRef": "documents"
 }

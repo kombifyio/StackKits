@@ -36,7 +36,7 @@ func init() {
 			"change. install pins the key document for this node's own Guard enrollment and maps the owner's kombify subject " +
 			"to the Owner of this node's custody and each linked member to their account. Pinning a key, re-keying and changing " +
 			"the owner need the Owner's passkey step-up in the Hub, which also covers what the assistant may do in the apps; a change of " +
-			"the linked members under the pinned key does not. The identity signer waits for the approval, for five minutes, and pins " +
+			"the linked members under the pinned key does not. The identity signer waits for the approval, for 15 minutes, and pins " +
 			"the link at once. A request with an attempt number asks once: the same number reads its state again, a higher one or a " +
 			"removal ends it together with its answer. " +
 			"A higher binding generation or a new Gateway key id replaces the pin; an unchanged request changes nothing. " +
@@ -212,7 +212,7 @@ func runIdentityAgentLinkInstall(cmd *cobra.Command, _ []string) error {
 		if address, addressErr := localevidence.LocalIdentityRuntimeAddress(root); addressErr == nil {
 			hub = "https://" + address.ServiceHost("base") + identity.HomeHubPathPrefix
 		}
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s\nApprove this with your passkey on an enrolled Owner device: open %s and choose Approve (request %s, valid for 5 minutes).\n", summary, hub, answer.StepUpID)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s\nApprove this with your passkey on an enrolled Owner device: open %s and choose Approve (request %s, valid for %d minutes).\n", summary, hub, answer.StepUpID, int(identity.HomeAgentLinkQuestionTTL.Minutes()))
 	}
 	// The identity signer waits for the Owner and pins the link. This command only
 	// looks at its result for as long as the caller wants to wait.

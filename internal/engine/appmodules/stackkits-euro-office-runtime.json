@@ -58,7 +58,7 @@
     ]
   },
   "catalog": {
-    "displayName": "Eurooffice",
+    "displayName": "Euro-Office",
     "bundleKind": "EuroofficeWorkloadBundle",
     "routeProtocols": [
       "https"

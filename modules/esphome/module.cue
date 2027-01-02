@@ -116,7 +116,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		provided: []
 	}
 	catalog: {
-		displayName:       "Esphome"
+		displayName:       "ESPHome"
 		bundleKind:        "EsphomeWorkloadBundle"
 		routeProtocols:    ["https"]
 		dataBinding:       "workload"

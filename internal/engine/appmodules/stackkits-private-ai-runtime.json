@@ -12,6 +12,9 @@
     "conflicts": [],
     "requiresWorkloads": []
   },
+  "catalog": {
+    "displayName": "Open WebUI"
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -192,7 +195,11 @@
       "purpose": "Tunnel token of the kombify connector"
     },
     "owner-password": {
-      "purpose": "Password of the Open WebUI administrator"
+      "purpose": "Password of the Open WebUI administrator",
+      "person": {
+        "use": "sign-in",
+        "account": "owner-email"
+      }
     },
     "session-key": {
       "purpose": "Session signing key of Open WebUI"

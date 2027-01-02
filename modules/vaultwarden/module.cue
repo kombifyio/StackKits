@@ -239,7 +239,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"admin-token": purpose: "Custody secret slot admin-token for vaultwarden"
+		"admin-token": {purpose: "Custody secret slot admin-token for vaultwarden", person: {use: "administration"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"

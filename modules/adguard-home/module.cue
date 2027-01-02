@@ -92,7 +92,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "adguard-home"
 	catalog: foundation.AppModuleV3CatalogTemplates[moduleRef]["adguard-home"] & {
-		displayName:       "AdguardHome"
+		displayName:       "AdGuard Home"
 		bundleKind:        "AdguardHomeWorkloadBundle"
 		computeProfiles:   foundation.AppModuleV3CatalogComputeProfiles[moduleRef]
 		schemaFormat:      "workload-bundle/v3"
@@ -115,7 +115,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for adguard-home"
+		"owner-password": {purpose: "Custody secret slot owner-password for adguard-home", person: {use: "sign-in", account: "owner"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"

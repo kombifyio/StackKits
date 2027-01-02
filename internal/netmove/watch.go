@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -267,7 +268,7 @@ func SaveState(workspace string, state State) error {
 }
 
 // AcquireLock takes the watcher lock. ok is false when another run holds it.
-// A lock older than staleLockAge belongs to a killed process and is replaced.
+// A lock whose process is gone, or older than staleLockAge, is replaced.
 func AcquireLock(workspace string, now time.Time) (release func(), ok bool, err error) {
 	dir := filepath.Join(workspace, ".stackkit")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -285,12 +286,31 @@ func AcquireLock(workspace string, now time.Time) (release func(), ok bool, err 
 			return nil, false, openErr
 		}
 		info, statErr := os.Stat(path)
-		if statErr != nil || now.Sub(info.ModTime()) < staleLockAge {
+		if statErr != nil || (now.Sub(info.ModTime()) < staleLockAge && !lockOwnerGone(path)) {
 			return nil, false, nil
 		}
 		_ = os.Remove(path)
 	}
 	return nil, false, nil
+}
+
+// lockOwnerGone reports that the run named in the lock has ended, for example
+// because the server was switched off. A process number that is in use again by
+// another program counts as gone; anything unreadable does not.
+func lockOwnerGone(path string) bool {
+	raw, err := os.ReadFile(path) //nolint:gosec // fixed path under the workspace
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 {
+		return false
+	}
+	running, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	return err == nil && !strings.HasPrefix(filepath.Base(running), "stackkit")
 }
 
 const optOutFile = "network-watch.disabled"

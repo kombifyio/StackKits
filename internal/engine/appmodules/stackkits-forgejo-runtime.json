@@ -189,7 +189,11 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Custody secret slot owner-password for forgejo"
+      "purpose": "Custody secret slot owner-password for forgejo",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [],
@@ -391,7 +395,20 @@
         "memoryReservation": "256m"
       },
       "labels": {},
-      "traits": {}
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "SSL_CERT_FILE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "besideOwnLogin": true,
+          "callbackPath": "/user/oauth2/Homelab/callback",
+          "environment": {}
+        }
+      }
     }
   ],
   "effects": {

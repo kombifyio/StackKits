@@ -154,7 +154,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Password of the owner sign-in"
+		"owner-password": {purpose: "Password of the owner sign-in", person: {use: "sign-in", account: "owner"}}
 	}
 	networks: "guacamole-internal": {}
 	components: [

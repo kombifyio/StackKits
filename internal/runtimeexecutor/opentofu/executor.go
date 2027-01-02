@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
+	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -326,15 +328,65 @@ func healthTargetsRuntime(health runtimeexecutor.HealthTarget, target runtimeexe
 type ApplyExitFailure struct {
 	exitCode int
 	code     string
+	detail   string
 	// unhealthy reports a container that runs but fails its health check.
 	unhealthy bool
 }
 
 func (err *ApplyExitFailure) Error() string {
+	if err.detail != "" {
+		return fmt.Sprintf("tofu apply failed with exit code %d (%s): %s", err.exitCode, err.code, err.detail)
+	}
 	return fmt.Sprintf("tofu apply failed with exit code %d (%s)", err.exitCode, err.code)
 }
 
 func (err *ApplyExitFailure) DiagnosticCode() string { return err.code }
+
+var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
+// summarizeTofuFailureOutput extracts a bounded, secret-redacted error excerpt
+// (and any missing/denied image reference) from OpenTofu output so failed
+// applies name their cause without leaking credentials.
+func summarizeTofuFailureOutput(output string) string {
+	cleaned := ansiEscapePattern.ReplaceAllString(output, "")
+	imageRef := applyoutcome.MissingImageRef(cleaned)
+	rawLines := strings.Split(cleaned, "\n")
+	var allLines, errorLines []string
+	for _, raw := range rawLines {
+		line := strings.TrimSpace(strings.TrimLeft(raw, "│╷╵"))
+		if line == "" || strings.Trim(line, "─-=") == "" {
+			continue
+		}
+		line = rollout.Redact(line)
+		allLines = append(allLines, line)
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "error:") || strings.Contains(lower, "failed") ||
+			strings.Contains(lower, "not found") || strings.Contains(lower, "denied") ||
+			strings.Contains(lower, "manifest unknown") || strings.Contains(lower, "unhealthy") {
+			errorLines = append(errorLines, line)
+		}
+	}
+	picked := errorLines
+	if len(picked) == 0 {
+		picked = allLines
+	}
+	if len(picked) > 4 {
+		picked = picked[len(picked)-4:]
+	}
+	summary := strings.Join(picked, "; ")
+	if imageRef != "" && !strings.Contains(summary, imageRef) {
+		if summary == "" {
+			summary = "image " + imageRef
+		} else {
+			summary = "image " + imageRef + ": " + summary
+		}
+	}
+	const maxLen = 512
+	if len(summary) > maxLen {
+		summary = summary[:maxLen-3] + "..."
+	}
+	return summary
+}
 
 func requireTofuStep(step string, result *tofu.Result, err error) error {
 	if err != nil {
@@ -342,10 +394,11 @@ func requireTofuStep(step string, result *tofu.Result, err error) error {
 	}
 	if result == nil || !result.Success {
 		exitCode := -1
+		output := ""
 		if result != nil {
 			exitCode = result.ExitCode
+			output = result.Stderr + "\n" + result.Stdout
 			if step == "apply" {
-				output := result.Stderr + "\n" + result.Stdout
 				class := applyoutcome.Classify(output).Class
 				code := "opentofu_apply_exit"
 				switch {
@@ -360,13 +413,14 @@ func requireTofuStep(step string, result *tofu.Result, err error) error {
 				}
 				return &ApplyExitFailure{
 					exitCode: exitCode, code: code,
+					detail:    summarizeTofuFailureOutput(output),
 					unhealthy: strings.Contains(output, "is unhealthy"),
 				}
 			}
 		}
-		// OpenTofu diagnostics may quote encryption configuration or provider
-		// values. Keep the lifecycle error secret-free; operators can rerun the
-		// exact local command interactively when they own the workspace.
+		if detail := summarizeTofuFailureOutput(output); detail != "" {
+			return fmt.Errorf("tofu %s failed with exit code %d: %s", step, exitCode, detail)
+		}
 		return fmt.Errorf("tofu %s failed with exit code %d", step, exitCode)
 	}
 	return nil

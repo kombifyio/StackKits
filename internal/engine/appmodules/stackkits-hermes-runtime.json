@@ -135,7 +135,11 @@
   },
   "secrets": {
     "dashboard-password": {
-      "purpose": "Custody secret slot dashboard-password for hermes"
+      "purpose": "Custody secret slot dashboard-password for hermes",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     },
     "dashboard-session-secret": {
       "purpose": "Custody secret slot dashboard-session-secret for hermes"

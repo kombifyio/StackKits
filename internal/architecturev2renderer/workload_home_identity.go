@@ -56,8 +56,11 @@ func validateHomeIdentityRights(moduleRef string, component selectedPaaSRuntimeC
 	if client == nil {
 		return nil
 	}
-	if (client.CallbackPath == "") == (len(client.CallbackURLs) == 0) || (len(client.Environment) == 0 && client.Configuration == nil) {
+	if (client.CallbackPath == "") == (len(client.CallbackURLs) == 0) || (len(client.Environment) == 0 && client.Configuration == nil) != client.BesideOwnLogin {
 		return fail(ErrInvalidPlan, path+".pocketIDClient", "requires exactly one callback representation and its sign-in settings")
+	}
+	if client.WithoutPKCE && client.Public {
+		return fail(ErrInvalidPlan, path+".pocketIDClient.withoutPKCE", "a public client has only PKCE to guard its code")
 	}
 	if client.CallbackPath != "" && !strings.HasPrefix(client.CallbackPath, "/") {
 		return fail(ErrInvalidPlan, path+".pocketIDClient.callbackPath", "must be an absolute same-origin path")
@@ -108,10 +111,14 @@ type ApplicationDeliveryHomeIdentityAccess struct {
 // ApplicationDeliveryPocketIDClient is the governed Pocket ID client of one
 // component; Environment values are unsubstituted templates.
 type ApplicationDeliveryPocketIDClient struct {
-	Public        bool
-	CallbackURLs  []string
-	Environment   map[string]string
-	Configuration *ApplicationDeliveryPocketIDClientConfiguration
+	Public      bool
+	WithoutPKCE bool
+	// BesideOwnLogin names an application that also has a password of its own: it
+	// starts without this sign-in, which its setup adds to the running one.
+	BesideOwnLogin bool
+	CallbackURLs   []string
+	Environment    map[string]string
+	Configuration  *ApplicationDeliveryPocketIDClientConfiguration
 }
 
 // ApplicationDeliveryPocketIDClientConfiguration is an owner-only runtime
@@ -132,10 +139,12 @@ func appModuleIdentityTraits(traits engine.AppModuleV3Traits) (*selectedPaaSHome
 	}
 	if client := traits.PocketIDClient; client != nil {
 		pc := &selectedPaaSPocketIDClient{
-			Public:       client.PublicClient,
-			CallbackPath: client.CallbackPath,
-			CallbackURLs: slices.Clone(client.CallbackURLs),
-			Environment:  maps.Clone(client.Environment),
+			Public:         client.PublicClient,
+			WithoutPKCE:    client.WithoutPKCE,
+			BesideOwnLogin: client.BesideOwnLogin,
+			CallbackPath:   client.CallbackPath,
+			CallbackURLs:   slices.Clone(client.CallbackURLs),
+			Environment:    maps.Clone(client.Environment),
 		}
 		if client.Configuration != nil {
 			pc.Configuration = &selectedPaaSPocketIDClientConfiguration{
@@ -163,9 +172,11 @@ func homeIdentityDescriptors(component selectedPaaSRuntimeComponent) (*Applicati
 			callbackURLs = []string{"{{origin}}" + component.PocketIDClient.CallbackPath}
 		}
 		client = &ApplicationDeliveryPocketIDClient{
-			CallbackURLs: callbackURLs,
-			Public:       component.PocketIDClient.Public,
-			Environment:  maps.Clone(component.PocketIDClient.Environment),
+			CallbackURLs:   callbackURLs,
+			Public:         component.PocketIDClient.Public,
+			WithoutPKCE:    component.PocketIDClient.WithoutPKCE,
+			BesideOwnLogin: component.PocketIDClient.BesideOwnLogin,
+			Environment:    maps.Clone(component.PocketIDClient.Environment),
 		}
 		if configuration := component.PocketIDClient.Configuration; configuration != nil {
 			client.Configuration = &ApplicationDeliveryPocketIDClientConfiguration{Target: configuration.Target, Body: configuration.Body}

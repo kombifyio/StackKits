@@ -3,8 +3,6 @@
   "moduleRef": "stackkits-passbolt-runtime",
   "workloadRef": "vault",
   "alternativeRef": "passbolt",
-  "release": "5.19.0-1-ce-non-root",
-  "entryComponent": "passbolt",
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -40,10 +38,26 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "passbolt",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "manual"
+  },
+  "ownAccount": "hub-link",
+  "release": "5.19.0-1-ce-non-root",
+  "route": {
+    "serviceRef": "vault",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "passbolt-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
   },
   "settings": [
     {
@@ -87,19 +101,6 @@
       "min": 2
     }
   ],
-  "route": {
-    "serviceRef": "vault",
-    "targetPort": 8080,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "passbolt-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private",
-      "public"
-    ]
-  },
   "secrets": {
     "database-password": {
       "purpose": "Custody secret slot database-password for passbolt"
@@ -149,7 +150,9 @@
         "0",
         "passbolt-mariadb:3306",
         "--",
-        "/docker-entrypoint.sh"
+        "/bin/bash",
+        "-c",
+        "sed -i -e 's#^  access_log .*#  access_log off;#' -e 's#^  error_log .*#  error_log /dev/null crit;#' /etc/nginx/sites-available/nginx-passbolt.conf && exec /docker-entrypoint.sh"
       ],
       "settingVariants": [
         {

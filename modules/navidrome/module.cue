@@ -116,6 +116,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-navidrome-runtime"
 	workloadRef:    "media-music"
 	alternativeRef: "navidrome"
+	ownAccount:     "prepared"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "navidrome"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

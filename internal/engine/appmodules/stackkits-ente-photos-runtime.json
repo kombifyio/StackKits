@@ -13,6 +13,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Ente Photos",
     "unitRef": "ente-gateway",
     "templateRef": "builtin://workloads/ente-photos/bundle/v1.json",
     "templateVersion": "1.0.0"
@@ -31,7 +32,25 @@
     "setupMode": "manual"
   },
   "moduleRef": "stackkits-ente-photos-runtime",
+  "ownAccount": "first-opening",
   "release": "163f45c26f130090abed03649530f53d2d976565",
+  "route": {
+    "serviceRef": "photos",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "ente-photos-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ],
+    "companionSubdomains": [
+      "accounts",
+      "api",
+      "s3"
+    ]
+  },
   "settings": [
     {
       "id": "disable-registration",
@@ -64,23 +83,6 @@
     }
   ],
   "workloadRef": "photos",
-  "route": {
-    "serviceRef": "photos",
-    "targetPort": 8080,
-    "upstreamProtocol": "http",
-    "ingressAuth": "native",
-    "healthRef": "ente-photos-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ],
-    "companionSubdomains": [
-      "accounts",
-      "api",
-      "s3"
-    ]
-  },
   "secrets": {
     "database-password": {
       "purpose": "Custody secret slot database-password for ente-photos"

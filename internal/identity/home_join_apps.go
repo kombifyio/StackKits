@@ -74,13 +74,17 @@ type homeJoinApp struct {
 	RequiredPrivilege string                  `json:"requiredPrivilege,omitempty"`
 	Audience          *householdapps.Audience `json:"audience,omitempty"`
 	Public            bool                    `json:"public,omitempty"`
+	WithoutPKCE       bool                    `json:"withoutPKCE,omitempty"`
+	// BesideOwnLogin tells Homelab that the application also runs without this
+	// sign-in, so a refused registration does not hold the deploy.
+	BesideOwnLogin bool `json:"besideOwnLogin,omitempty"`
 	// NewSecret asks for a new secret; the earlier one ends.
 	NewSecret bool `json:"newSecret,omitempty"`
 }
 
 func (app homeJoinApp) request() localowner.ApplicationOIDCClientRequest {
 	return localowner.ApplicationOIDCClientRequest{
-		Public: app.Public, ClientID: localowner.ApplicationOIDCClientID(app.WorkloadRef), RequiredPrivilege: app.RequiredPrivilege,
+		Public: app.Public, WithoutPKCE: app.WithoutPKCE, ClientID: localowner.ApplicationOIDCClientID(app.WorkloadRef), RequiredPrivilege: app.RequiredPrivilege,
 		Audience: app.Audience, CallbackURLs: app.CallbackURLs,
 	}
 }
@@ -161,8 +165,8 @@ func RequestHomeJoinedApps(root string, bundles []architecturev2renderer.Applica
 			return HomeJoinAppsDocument{}, nil, "", errors.New("identity: application " + deployed.WorkloadRef + " does not declare exactly one sign-in client")
 		}
 		request := requests[0]
-		app := homeJoinApp{WorkloadRef: deployed.WorkloadRef, CallbackURLs: request.CallbackURLs, RequiredPrivilege: request.RequiredPrivilege,
-			Audience: request.Audience, Public: request.Public}
+		app := homeJoinApp{WorkloadRef: deployed.WorkloadRef, CallbackURLs: request.CallbackURLs, WithoutPKCE: request.WithoutPKCE, RequiredPrivilege: request.RequiredPrivilege,
+			Audience: request.Audience, Public: request.Public, BesideOwnLogin: deployed.SignInBesideOwnLogin()}
 		if !app.Public {
 			_, boundErr := localevidence.JoinedApplicationClientFor(root, deployed.WorkloadRef, "")
 			secret, secretErr := localevidence.ResolveLocalSecretMaterial(root, request.SecretRef)

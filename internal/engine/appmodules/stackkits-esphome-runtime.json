@@ -59,7 +59,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
-    "displayName": "Esphome",
+    "displayName": "ESPHome",
     "bundleKind": "EsphomeWorkloadBundle",
     "routeProtocols": [
       "https"

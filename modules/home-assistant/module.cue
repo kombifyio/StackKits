@@ -236,6 +236,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-home-assistant-runtime"
 	workloadRef:    "smart-home"
 	alternativeRef: "home-assistant"
+	catalog: displayName: "Home Assistant"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "home-assistant"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

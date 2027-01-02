@@ -1,87 +1,16 @@
 {
-  "apiVersion": "stackkit.app-module/v3",
-  "moduleRef": "stackkits-pihole-runtime",
-  "workloadRef": "network",
   "alternativeRef": "pihole",
-  "release": "2026.12.0",
-  "entryComponent": "pihole",
-  "delivery": {
-    "contract": "opentofu-stage1",
-    "managedBy": "opentofu-stage1",
-    "resourcePrefix": "workload",
-    "noWait": false,
-    "adoptNoRecreate": false
+  "apiVersion": "stackkit.app-module/v3",
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "pihole",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
   },
-  "lifecycle": {
-    "minFunctionalLevel": "clean",
-    "requiredSafetyInit": [],
-    "setupMode": "on-demand",
-    "setupActionRefs": [
-      "pihole-filter-lists-check"
-    ]
-  },
-  "settings": [
-    {
-      "id": "lan-listener",
-      "type": "boolean",
-      "required": false,
-      "default": false,
-      "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
-      "label": "Open to devices in your home network",
-      "planInput": true
-    },
-    {
-      "id": "query-log",
-      "type": "boolean",
-      "required": false,
-      "default": false,
-      "label": "Write down requests",
-      "help": "You see which device asked for which address, and so does everyone else who can open the app."
-    },
-    {
-      "id": "query-history-days",
-      "type": "integer",
-      "required": false,
-      "default": 0,
-      "help": "0 keeps no history on the disk.",
-      "label": "Keep the history for",
-      "max": 365,
-      "min": 0,
-      "unit": "days"
-    },
-    {
-      "id": "default-theme",
-      "type": "enum",
-      "required": false,
-      "default": "auto",
-      "enumValues": [
-        "auto",
-        "light",
-        "dark",
-        "high-contrast"
-      ],
-      "enumLabels": {
-        "auto": "Follow the device",
-        "light": "Light",
-        "dark": "Dark",
-        "high-contrast": "High contrast"
-      },
-      "help": "The look people see until they choose their own.",
-      "label": "Default look"
-    },
-    {
-      "id": "session-minutes",
-      "type": "integer",
-      "required": false,
-      "default": 30,
-      "help": "After this time people sign in again.",
-      "label": "Stay signed in for",
-      "max": 1440,
-      "min": 5,
-      "step": 5,
-      "unit": "minutes"
-    }
-  ],
   "capabilities": {
     "required": [
       "runtime-paas",
@@ -111,39 +40,6 @@
     "supportedSiteKinds": [
       "home"
     ]
-  },
-  "route": {
-    "serviceRef": "network",
-    "targetPort": 8080,
-    "upstreamProtocol": "http",
-    "ingressAuth": "forward-auth",
-    "healthRef": "pihole-http",
-    "requiredPrivilege": "admin",
-    "allowedExposures": [
-      "local",
-      "remote-private"
-    ]
-  },
-  "secrets": {
-    "owner-password": {
-      "purpose": "Application administrator access"
-    }
-  },
-  "configFiles": [],
-  "backup": {
-    "volumes": [
-      {
-        "componentRef": "pihole",
-        "volumeRef": "config"
-      }
-    ],
-    "hookRef": "hook/quiesce-stop",
-    "probeRef": "probe/http-status"
-  },
-  "networks": {
-    "pihole-internal": {
-      "internal": true
-    }
   },
   "components": [
     {
@@ -265,6 +161,14 @@
       }
     }
   ],
+  "configFiles": [],
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
   "effects": {
     "egress": true,
     "hostNetwork": false,
@@ -280,5 +184,104 @@
     "dataClasses": [
       "personal"
     ]
-  }
+  },
+  "entryComponent": "pihole",
+  "lifecycle": {
+    "minFunctionalLevel": "clean",
+    "requiredSafetyInit": [],
+    "setupMode": "on-demand",
+    "setupActionRefs": [
+      "pihole-filter-lists-check"
+    ]
+  },
+  "moduleRef": "stackkits-pihole-runtime",
+  "networks": {
+    "pihole-internal": {
+      "internal": true
+    }
+  },
+  "release": "2026.12.0",
+  "route": {
+    "serviceRef": "network",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "pihole-http",
+    "requiredPrivilege": "admin",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "owner-password": {
+      "purpose": "Application administrator access",
+      "person": {
+        "use": "sign-in"
+      }
+    }
+  },
+  "settings": [
+    {
+      "id": "lan-listener",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "help": "Your router and other devices at home can use the app directly; it stays unreachable from the internet.",
+      "label": "Open to devices in your home network",
+      "planInput": true
+    },
+    {
+      "id": "query-log",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "label": "Write down requests",
+      "help": "You see which device asked for which address, and so does everyone else who can open the app."
+    },
+    {
+      "id": "query-history-days",
+      "type": "integer",
+      "required": false,
+      "default": 0,
+      "help": "0 keeps no history on the disk.",
+      "label": "Keep the history for",
+      "max": 365,
+      "min": 0,
+      "unit": "days"
+    },
+    {
+      "id": "default-theme",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "enumValues": [
+        "auto",
+        "light",
+        "dark",
+        "high-contrast"
+      ],
+      "enumLabels": {
+        "auto": "Follow the device",
+        "light": "Light",
+        "dark": "Dark",
+        "high-contrast": "High contrast"
+      },
+      "help": "The look people see until they choose their own.",
+      "label": "Default look"
+    },
+    {
+      "id": "session-minutes",
+      "type": "integer",
+      "required": false,
+      "default": 30,
+      "help": "After this time people sign in again.",
+      "label": "Stay signed in for",
+      "max": 1440,
+      "min": 5,
+      "step": 5,
+      "unit": "minutes"
+    }
+  ],
+  "workloadRef": "network"
 }

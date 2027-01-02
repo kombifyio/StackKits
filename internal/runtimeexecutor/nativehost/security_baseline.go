@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/securitybaseline"
 )
 
@@ -217,9 +218,9 @@ func (osCommandRunner) Run(ctx context.Context, command Command) error {
 	cmd.Stdout = output
 	cmd.Stderr = output
 	if err := cmd.Run(); err != nil {
-		// The policy ends with a sentence for the person in front of the server.
-		// An exit status alone would leave them without a way on.
-		if reason := output.lastLine(); reason != "" && ctx.Err() == nil {
+		// Include the last redacted error lines so a failed security-baseline
+		// run names its cause without leaking host secrets.
+		if reason := output.lastLines(4, 512); reason != "" && ctx.Err() == nil {
 			return errors.New(reason)
 		}
 		return fmt.Errorf("security-baseline process failed: %w", err)
@@ -236,9 +237,26 @@ type boundedBuffer struct {
 	exceeded  bool
 }
 
-func (b *boundedBuffer) lastLine() string {
-	lines := strings.Split(strings.TrimSpace(b.content.String()), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
+func (b *boundedBuffer) lastLines(maxLines, maxChars int) string {
+	var kept []string
+	for _, raw := range strings.Split(b.content.String(), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		kept = append(kept, rollout.Redact(line))
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	if len(kept) > maxLines {
+		kept = kept[len(kept)-maxLines:]
+	}
+	summary := strings.Join(kept, "; ")
+	if maxChars > 3 && len(summary) > maxChars {
+		summary = summary[:maxChars-3] + "..."
+	}
+	return summary
 }
 
 func (b *boundedBuffer) Write(value []byte) (int, error) {

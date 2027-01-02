@@ -13,6 +13,7 @@
     "requiresWorkloads": []
   },
   "catalog": {
+    "displayName": "Mosquitto",
     "computeProfiles": {
       "low": {
         "components": [
@@ -123,6 +124,7 @@
         }
       }
     },
+    "forbidAccelerator": true,
     "retainedProfileHashes": {
       "low": [
         "sha256:bfb0b7eceff16ea7f2e70c561eefb22bd6c20830ca073b73569a1696826bf626"
@@ -134,12 +136,11 @@
         "sha256:a5c6c0e4453b6c862358b81c128fb8594c5296c16335eb3238395462ef5462b8"
       ]
     },
-    "unitRef": "mosquitto",
+    "schemaBoundary": "provider-lifecycle:not-owned|components:mosquitto|release:2.1.4-alpine|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network",
+    "schemaFormat": "workload-bundle/v3",
     "templateRef": "builtin://workloads/mosquitto/bundle/v3.json",
     "templateVersion": "3.0.0",
-    "forbidAccelerator": true,
-    "schemaBoundary": "provider-lifecycle:not-owned|components:mosquitto|release:2.1.4-alpine|secret-material:mqtt-password-reference|lan-listener:1883-owner-setting|compute:module-compute-profile-v1|limits:reservation-plus-headroom|mqtt-flow-control:upstream-count-bounds|home-assistant-link:owner-setting-private-peer-network",
-    "schemaFormat": "workload-bundle/v3"
+    "unitRef": "mosquitto"
   },
   "delivery": {
     "contract": "opentofu-stage1",

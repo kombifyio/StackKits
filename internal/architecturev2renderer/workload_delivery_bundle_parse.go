@@ -154,7 +154,7 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 		if err := validateHomeAssistantNotify(bundle.Workload.ModuleRef, component, componentPath); err != nil {
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
-		if component.PocketIDClient != nil && bundle.DeliveryRoute == nil {
+		if component.PocketIDClient != nil && !component.PocketIDClient.BesideOwnLogin && bundle.DeliveryRoute == nil {
 			return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".pocketIDClient", "a Pocket ID client needs the declared HTTPS route for its callback")
 		}
 		homeIdentityAccess, pocketIDClient := homeIdentityDescriptors(component)

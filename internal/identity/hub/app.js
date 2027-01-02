@@ -21,7 +21,7 @@ const paths = {
   appPasses: '/api/v1/identity/home/app-passes',
   appOidcSessions: '/api/v1/identity/home/app-oidc-sessions',
   appHosts: '/api/v1/identity/home/app-hosts',
-  vaultAdminLogin: '/api/v1/identity/home/vault-admin-login',
+  appLogin: '/api/v1/identity/home/app-login',
   kombifyStart: '/api/v1/identity/hub/kombify/start',
   kombifyComplete: '/api/v1/identity/hub/kombify/complete',
 };
@@ -193,6 +193,8 @@ async function finishSignIn() {
   const flow = await stored('flow');
   await stored('flow', null);
   history.replaceState(null, '', '/device/');
+  // Whoever turns back on the sign-in page finds everything as it was.
+  if (flow && params.get('state') === flow.state && params.get('error') === 'access_denied') throw new Error(copy.signInCancelled);
   if (!flow || params.get('state') !== flow.state || !params.get('code') || Date.now() - flow.at > 10 * 60 * 1000) {
     throw new Error(copy.signInMismatch);
   }
@@ -206,7 +208,7 @@ async function finishSignIn() {
     if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state, flow.then.launch.page);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
     if (flow.then && flow.then.phoneApp) return requestPhoneApp(flow.then.phoneApp);
-    if (flow.then && flow.then.vaultAdminLogin) return requestVaultAdminLogin();
+    if (flow.then && flow.then.appLogin) return requestAppLogin(flow.then.appLogin);
     if (flow.then && flow.then.revoke) return revokeDevice(flow.then.revoke);
     if (flow.then && flow.then.undo) return undoNotice(flow.then.undo.id, flow.then.undo.deviceId);
     return status(copy.passkeyConfirmed);
@@ -214,7 +216,7 @@ async function finishSignIn() {
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
   if (flow.action === 'approve') {
     await deviceRequest('POST', paths.approvals + '/' + encodeURIComponent(flow.id), { stepUp: idToken });
-    return status(copy.approved);
+    return status(flow.agent ? copy.approvedAgent : copy.approved);
   }
   if (flow.action === 'revoke') {
     await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(flow.deviceId) + '/revoke', { challenge: flow.challenge, stepUp: idToken });
@@ -232,7 +234,7 @@ async function finishSignIn() {
     const { address } = await deviceRequest('POST', paths.appHosts, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
     return showPhoneApp(flow, address);
   }
-  if (flow.action === 'vault-admin-login') return openVaultAdminLogin(flow, idToken);
+  if (flow.action === 'app-login') return openAppLogin(flow, idToken);
   throw new Error(copy.unknownStep);
 }
 
@@ -605,44 +607,48 @@ function showPhoneApp(app, address, startsWithinSeconds) {
   homeApps.before(section);
 }
 
-// ---- the vault's admin login -------------------------------------------------
-// The server's Owner custody holds it. It leaves the server only sealed to a key
-// pair of this one request (internal/identity/home_vault_admin_login.go). The
-// passkey sign-in names the public half, so nobody on the way can put in another
-// key. The private half cannot be exported and waits with the sign-in in IndexedDB.
-const vaultAdminLogin = {
-  class: 'vault-admin-login',
-  action: '{"workload":"vault","module":"stackkits-vaultwarden-runtime","slot":"admin-token"}',
-  schema: 'stackkit.vault-admin-login-envelope/v1',
+// ---- the logins the setup made -----------------------------------------------
+// The password or key of an application, which the server's Owner custody holds.
+// It leaves the server only sealed to a key pair of this one request
+// (internal/identity/home_app_login.go). The passkey sign-in names the public
+// half, so nobody on the way can put in another key. The private half cannot be
+// exported and waits with the sign-in in IndexedDB.
+const appLogin = {
+  class: 'app-login',
+  schema: 'stackkit.app-login-envelope/v1',
+  firstAccount: 'first-account',
   hiddenLimit: 60 * 1000,
+  shownLimit: 5 * 60 * 1000,
 };
-async function requestVaultAdminLogin() {
-  afterVerification = { vaultAdminLogin: true };
+const appLoginLabel = (login) => ({ client: copy.appKeyShow, administration: copy.adminLoginShow, [appLogin.firstAccount]: copy.firstAccount }[login.use] || copy.passwordShow);
+async function requestAppLogin(login) {
+  afterVerification = { appLogin: login };
   try {
     await currentCredential();
   } finally {
-    if (afterVerification && afterVerification.vaultAdminLogin) afterVerification = null;
+    if (afterVerification && afterVerification.appLogin) afterVerification = null;
   }
   const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
   const key = b64u(await crypto.subtle.exportKey('raw', pair.publicKey));
-  const challenge = await sha256('stackkit-vault-admin-login/v1\0' + key);
+  const challenge = await sha256('stackkit-app-login/v1\0' + key);
+  const action = JSON.stringify({ workload: login.workload, slot: login.slot });
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-    enc.encode('stackkit.homelab-step-up-action/v1\0' + vaultAdminLogin.class + '\0' + vaultAdminLogin.action))),
+    enc.encode('stackkit.homelab-step-up-action/v1\0' + appLogin.class + '\0' + action))),
   (byte) => byte.toString(16).padStart(2, '0')).join('');
-  const nonce = await sha256('stackkit.homelab-step-up/v1\0' + vaultAdminLogin.class + '\0' + digest + '\0' + challenge);
-  await signIn({ action: 'vault-admin-login', pair, key }, nonce);
+  const nonce = await sha256('stackkit.homelab-step-up/v1\0' + appLogin.class + '\0' + digest + '\0' + challenge);
+  await signIn({ action: 'app-login', pair, key, login }, nonce);
 }
-async function openVaultAdminLogin(flow, idToken) {
+async function openAppLogin(flow, idToken) {
   let sealed;
   try {
-    sealed = await deviceRequest('POST', paths.vaultAdminLogin, { key: flow.key, stepUp: idToken });
+    sealed = await deviceRequest('POST', paths.appLogin, { key: flow.key, stepUp: idToken, workload: flow.login.workload, slot: flow.login.slot });
   } catch (error) {
     if (error.status === 503) throw new Error(copy.tryLater);
     throw error.reason === 'step_up_required' ? new Error(copy.wrong) : error;
   }
-  let token;
+  let content;
   try {
-    const { schema } = vaultAdminLogin;
+    const { schema } = appLogin;
     if (sealed.schema !== schema) throw new Error();
     const sender = fromB64u(sealed.ephemeralKey);
     const shared = await crypto.subtle.deriveBits({ name: 'ECDH',
@@ -650,36 +656,62 @@ async function openVaultAdminLogin(flow, idToken) {
     const salt = new Uint8Array([...sender, ...fromB64u(flow.key)]);
     const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode(schema) },
       await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    token = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromB64u(sealed.nonce), additionalData: enc.encode(schema + '\n') }, key, fromB64u(sealed.ciphertext)))).adminToken;
-    if (typeof token !== 'string' || !token) throw new Error();
+    content = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64u(sealed.nonce), additionalData: enc.encode(schema + '\n') }, key, fromB64u(sealed.ciphertext))));
+    if (typeof content.secret !== 'string' || !content.secret) throw new Error();
   } catch {
     throw new Error(copy.wrong);
   }
-  showVaultAdminLogin(token);
+  showAppLogin(flow.login, content);
 }
-function showVaultAdminLogin(token) {
+function showAppLogin(login, content) {
   const section = document.createElement('section');
-  section.id = 'vault-admin-login';
+  section.id = 'app-login';
   section.className = 'card';
-  section.innerHTML = '<h2></h2><label for="vault-admin-token"></label><input id="vault-admin-token" dir="ltr" readonly autocomplete="off" spellcheck="false"><button type="button"></button>';
-  section.querySelector('h2').textContent = appName('vault') + ' · ' + copy.adminLogin;
-  section.querySelector('label').textContent = copy.adminLoginHelp;
-  const field = section.querySelector('input');
-  field.value = token;
-  const button = section.querySelector('button');
-  button.textContent = copy.adminLoginCopy;
-  button.addEventListener('click', () => {
-    field.select();
-    navigator.clipboard?.writeText(field.value).then(() => { button.textContent = copy.copied; }, () => {});
-  });
-  // It goes with the page: on leaving, and when the page stays hidden. A browser
-  // may stop the timer of a hidden page, so the return checks the time as well.
+  const title = document.createElement('h2');
+  title.textContent = (typeof login.name === 'string' && login.name) || appName(login.service);
+  const help = document.createElement('p');
+  help.textContent = [{ client: copy.appKeyHelp, administration: copy.adminLoginHelp, [appLogin.firstAccount]: copy.firstAccountHelp }[login.use] || (login.passkey ? copy.passwordPasskeyHelp : copy.passwordHelp),
+    login.use === appLogin.firstAccount ? '' : copy.loginGone].join(' ');
+  section.append(title, help);
+  const fields = [];
+  const show = (id, label, value) => {
+    const name = document.createElement('label');
+    name.htmlFor = id;
+    name.textContent = label;
+    const field = document.createElement('input');
+    Object.assign(field, { id, dir: 'ltr', readOnly: true, autocomplete: 'off', spellcheck: false, value });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = copy.adminLoginCopy;
+    button.setAttribute('aria-label', copy.adminLoginCopy + ' · ' + label);
+    button.addEventListener('click', () => {
+      field.select();
+      navigator.clipboard?.writeText(field.value).then(() => { button.textContent = copy.copied; }, () => {});
+    });
+    fields.push(field);
+    section.append(name, field, button);
+  };
+  if (typeof content.account === 'string' && content.account) show('app-login-account', copy.loginAccount, content.account);
+  if (login.use === appLogin.firstAccount) {
+    const url = URL.canParse(content.secret) ? new URL(content.secret) : null;
+    if (url?.protocol !== 'https:' || !servedHost(url.hostname)) throw new Error(copy.wrong);
+    const open = document.createElement('button');
+    Object.assign(open, { id: 'app-first-account', type: 'button', textContent: copy.firstAccountOpen });
+    open.addEventListener('click', () => window.open(url.href, '_blank', 'noopener,noreferrer'));
+    section.append(open);
+  } else show('app-login-secret', { client: copy.loginKey, administration: copy.adminLogin }[login.use] || copy.loginPassword, content.secret);
+  // It goes with the page: on leaving, when the page stays hidden and after a few
+  // minutes. A browser may stop the timer of a hidden page, so the return checks
+  // the time as well.
+  const shownAt = Date.now();
   let hiddenAt = 0;
   let timer;
+  const over = setTimeout(() => forget(), appLogin.shownLimit);
   const forget = () => {
     clearTimeout(timer);
-    field.value = '';
+    clearTimeout(over);
+    for (const field of fields) field.value = '';
     section.remove();
     window.removeEventListener('pagehide', forget);
     document.removeEventListener('visibilitychange', watch);
@@ -688,13 +720,14 @@ function showVaultAdminLogin(token) {
     clearTimeout(timer);
     if (document.hidden) {
       hiddenAt = Date.now();
-      timer = setTimeout(forget, vaultAdminLogin.hiddenLimit);
-    } else if (hiddenAt && Date.now() - hiddenAt >= vaultAdminLogin.hiddenLimit) forget();
+      timer = setTimeout(forget, appLogin.hiddenLimit);
+    } else if (Date.now() - shownAt >= appLogin.shownLimit || hiddenAt && Date.now() - hiddenAt >= appLogin.hiddenLimit) forget();
   }
   window.addEventListener('pagehide', forget);
   document.addEventListener('visibilitychange', watch);
-  $('#vault-admin-login')?.remove();
+  $('#app-login')?.remove();
   homeApps.before(section);
+  section.scrollIntoView({ block: 'nearest' });
   if (document.hidden) watch();
 }
 
@@ -734,9 +767,16 @@ async function undoNotice(id, deviceId) {
 // for the Owner's passkey step-up bound to exactly its action digest.
 async function approve(request) {
   // This one is asked for on this page alone. An approval would name a stranger's key.
-  if (request.stepUp.class === vaultAdminLogin.class) throw new Error(copy.wrong);
+  if (request.stepUp.class === appLogin.class) throw new Error(copy.wrong);
   const nonce = await sha256('stackkit.homelab-step-up/v1\0' + request.stepUp.class + '\0' + request.stepUp.digest + '\0' + request.challenge);
-  await signIn({ action: 'approve', id: request.id }, nonce);
+  await signIn({ action: 'approve', id: request.id, agent: asksForAgent(request) }, nonce);
+}
+const asksForAgent = (request) => request.stepUp?.class === 'agent-link';
+// "Not now" ends the question on the server, which remembers it. It approves
+// nothing, so it asks for no passkey.
+async function decline(request) {
+  await deviceRequest('POST', paths.approvals + '/' + encodeURIComponent(request.id), { decline: true });
+  status(asksForAgent(request) ? copy.declinedAgent : copy.declined);
 }
 async function enablePush() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error(copy.noWebPush);
@@ -755,7 +795,7 @@ function fail(error) {
   const text = {
     enrollment_denied: copy.again, sign_in_failed: copy.again, device_key_revoked: copy.again, device_conflict: copy.nameTaken,
     device_cap_reached: copy.deviceLimit, registry_full: copy.deviceLimit, acting_device_in_undo_window: copy.undoWindow,
-    rate_limited: copy.tooMany, not_found: copy.gone,
+    rate_limited: copy.tooMany, not_found: copy.gone, already_answered: copy.alreadyAnswered, account_exists: copy.accountExists,
     registry_unavailable: copy.tryLater, hub_unavailable: copy.tryLater,
     workspace_unavailable: copy.tryLater, routes_unavailable: copy.tryLater, enrollment_unavailable: copy.noNewDevices, origin_refused: copy.wrongAddress,
     home_presence_expired: copy.notAtHome, not_at_home: copy.notAtHome, enrollment_listener_required: copy.notAtHome,
@@ -843,7 +883,20 @@ const messages = {
     copied: "Copied.",
     adminLoginShow: "Show admin login",
     adminLogin: "Admin login",
-    adminLoginHelp: "Enter this on the admin page of your vault. Keep it to yourself: it opens the vault's settings and accounts. It disappears when you reload or leave this page.",
+    adminLoginHelp: "Enter this on the app’s administration page. Keep it to yourself: it opens the app’s settings and accounts.",
+    passwordShow: "Show password",
+    appKeyShow: "Show key",
+    loginAccount: "User name",
+    loginPassword: "Password",
+    loginKey: "Key",
+    passwordHelp: "The setup gave your account this password. If you changed it in the app, use the new one.",
+    passwordPasskeyHelp: "You sign in with your passkey. This password is for programs and devices that cannot use a passkey. If you changed it in the app, use the new one.",
+    appKeyHelp: "Other programs and devices use this key to reach the app. You do not sign in with it.",
+    loginGone: "It disappears after five minutes, or when you leave this page.",
+    firstAccount: "Create your account",
+    firstAccountHelp: "Install this app’s browser extension in this browser, on a computer. Open the app once and sign in if it asks. Then open your one-time link. The app makes you its administrator and shows you a recovery kit: keep it safe, nobody can replace it. The link stays here for five minutes or until you leave this page. After that, get a new one here.",
+    firstAccountOpen: "Open your link",
+    accountExists: "This app already has its first account. Open the app and sign in with it.",
     adminLoginCopy: "Copy",
     phoneApps: "Phone and desktop apps",
     quickConnect: "Choose Quick Connect in the app and enter its code here",
@@ -866,7 +919,12 @@ const messages = {
     kombifyUnavailable: "Sign in with kombify is not available for this service. Use your homelab passkey.",
     approvals: "Owner approvals",
     approve: "Approve",
-    approved: "Approved. The command on your server continues now.",
+    approved: "Approved. Your server continues now.",
+    approvedAgent: "Confirmed. Your server now sets up the link to your assistant. Homelab shows whether it worked.",
+    notNow: "Not now",
+    declinedAgent: "Nothing changes for now, and the question does not come back by itself. You can ask for it again in Homelab, in this server’s settings under “Your assistant”.",
+    declined: "Nothing was changed. The request has ended.",
+    signInCancelled: "You cancelled the sign-in. Nothing was changed.",
     approveFrom: "This device connected with the passkey alone. It can approve from",
     servedAway: "Your homelab's applications now also open away from home, with the same sign-in, on devices registered at home. Applications with sign-in that you added yourself follow with their next update.",
     servedAwaySeen: "Got it",
@@ -923,6 +981,7 @@ const messages = {
     noNewDevices: "This server does not take new devices yet. Whoever runs the homelab has to finish its setup first.",
     tooMany: "Too many attempts right now. Wait a moment and try again.",
     gone: "This is no longer there, or its time has run out. Refresh the Hub.",
+    alreadyAnswered: "This was already answered on one of your devices. That answer stands.",
     tryLater: "Your homelab cannot answer right now. Try again shortly.",
   },
   de: {
@@ -980,7 +1039,20 @@ const messages = {
     copied: "Kopiert.",
     adminLoginShow: "Admin-Zugang zeigen",
     adminLogin: "Admin-Zugang",
-    adminLoginHelp: "Gib das auf der Admin-Seite deines Tresors ein. Behalte es für dich: Es öffnet die Einstellungen und Konten des Tresors. Es verschwindet, wenn du diese Seite neu lädst oder verlässt.",
+    adminLoginHelp: "Gib das auf der Admin-Seite der App ein. Behalte es für dich: Es öffnet die Einstellungen und Konten der App.",
+    passwordShow: "Passwort zeigen",
+    appKeyShow: "Schlüssel zeigen",
+    loginAccount: "Benutzername",
+    loginPassword: "Passwort",
+    loginKey: "Schlüssel",
+    passwordHelp: "Dieses Passwort hat die Einrichtung deinem Konto gegeben. Hast du es in der App geändert, gilt deins.",
+    passwordPasskeyHelp: "Du meldest dich mit deinem Passkey an. Dieses Passwort ist für Programme und Geräte, die keinen Passkey nutzen können. Hast du es in der App geändert, gilt deins.",
+    appKeyHelp: "Mit diesem Schlüssel erreichen andere Programme und Geräte die App. Du selbst meldest dich nicht damit an.",
+    loginGone: "Es verschwindet nach fünf Minuten oder wenn du diese Seite verlässt.",
+    firstAccount: "Konto anlegen",
+    firstAccountHelp: "Installiere die Browser-Erweiterung dieser App in diesem Browser, an einem Computer. Öffne die App einmal und melde dich an, falls sie fragt. Öffne dann deinen Einmal-Link. Die App macht dich zum Administrator und zeigt dir ein Wiederherstellungs-Kit: Bewahre es gut auf, niemand kann es ersetzen. Der Link bleibt fünf Minuten hier, oder bis du diese Seite verlässt. Danach holst du dir hier einen neuen.",
+    firstAccountOpen: "Link öffnen",
+    accountExists: "Diese App hat schon ihr erstes Konto. Öffne die App und melde dich damit an.",
     adminLoginCopy: "Kopieren",
     phoneApps: "Apps auf Handy und Computer",
     quickConnect: "Wähle in der App Quick Connect und gib ihren Code hier ein",
@@ -1003,7 +1075,12 @@ const messages = {
     kombifyUnavailable: "Die Anmeldung mit kombify ist für diesen Dienst nicht verfügbar. Nutze den Homelab-Passkey.",
     approvals: "Freigaben des Owners",
     approve: "Freigeben",
-    approved: "Freigegeben. Der Befehl auf deinem Server läuft jetzt weiter.",
+    approved: "Freigegeben. Dein Server macht jetzt weiter.",
+    approvedAgent: "Bestätigt. Dein Server richtet jetzt die Verbindung zu deinem Assistenten ein. Homelab zeigt, ob es geklappt hat.",
+    notNow: "Jetzt nicht",
+    declinedAgent: "Vorerst ändert sich nichts, und die Frage kommt nicht von selbst wieder. Du kannst sie in Homelab neu stellen, in den Einstellungen dieses Servers unter „Dein Assistent“.",
+    declined: "Es wurde nichts geändert. Die Anfrage ist beendet.",
+    signInCancelled: "Du hast die Anmeldung abgebrochen. Es wurde nichts geändert.",
     approveFrom: "Dieses Gerät hat sich nur mit dem Passkey verbunden. Es kann freigeben ab",
     servedAway: "Die Anwendungen deines Homelabs öffnen sich jetzt auch unterwegs, mit derselben Anmeldung und auf Geräten, die zu Hause registriert sind. Selbst hinzugefügte Anwendungen mit Anmeldung folgen mit ihrem nächsten Update.",
     servedAwaySeen: "Verstanden",
@@ -1060,6 +1137,7 @@ const messages = {
     noNewDevices: "Dieser Server nimmt noch keine neuen Geräte an. Wer das Homelab betreibt, muss zuerst die Einrichtung abschließen.",
     tooMany: "Gerade gibt es zu viele Versuche. Warte kurz und versuche es noch einmal.",
     gone: "Das gibt es nicht mehr oder die Zeit dafür ist abgelaufen. Aktualisiere den Hub.",
+    alreadyAnswered: "Das wurde schon auf einem deiner Geräte beantwortet. Diese Antwort gilt.",
     tryLater: "Dein Homelab kann gerade nicht antworten. Versuche es gleich noch einmal.",
   },
   fr: {
@@ -1117,7 +1195,20 @@ const messages = {
     copied: "Copiée.",
     adminLoginShow: "Afficher l’accès admin",
     adminLogin: "Accès admin",
-    adminLoginHelp: "Saisissez ceci sur la page d’administration de votre coffre. Gardez-le pour vous : il ouvre les réglages et les comptes du coffre. Il disparaît si vous rechargez ou quittez cette page.",
+    adminLoginHelp: "Saisissez ceci sur la page d’administration de l’application. Gardez-le pour vous : il ouvre ses réglages et ses comptes.",
+    passwordShow: "Afficher le mot de passe",
+    appKeyShow: "Afficher la clé",
+    loginAccount: "Nom d’utilisateur",
+    loginPassword: "Mot de passe",
+    loginKey: "Clé",
+    passwordHelp: "L’installation a donné ce mot de passe à votre compte. Si vous l’avez changé dans l’application, c’est le vôtre qui compte.",
+    passwordPasskeyHelp: "Vous vous connectez avec votre clé d’accès. Ce mot de passe sert aux programmes et appareils qui ne peuvent pas l’utiliser. Si vous l’avez changé dans l’application, c’est le vôtre qui compte.",
+    appKeyHelp: "D’autres programmes et appareils utilisent cette clé pour accéder à l’application. Vous ne vous connectez pas avec.",
+    loginGone: "Il disparaît au bout de cinq minutes ou quand vous quittez cette page.",
+    firstAccount: "Créer votre compte",
+    firstAccountHelp: "Installez l’extension de cette application dans ce navigateur, sur un ordinateur. Ouvrez l’application une fois et connectez-vous si elle le demande. Ouvrez ensuite votre lien à usage unique. L’application vous nomme administrateur et vous montre un kit de récupération : gardez-le en lieu sûr, personne ne peut le remplacer. Le lien reste ici cinq minutes, ou jusqu’à ce que vous quittiez cette page. Ensuite, demandez-en un nouveau ici.",
+    firstAccountOpen: "Ouvrir votre lien",
+    accountExists: "Cette application a déjà son premier compte. Ouvrez-la et connectez-vous avec ce compte.",
     adminLoginCopy: "Copier",
     phoneApps: "Applications sur téléphone et ordinateur",
     quickConnect: "Choisissez Quick Connect dans l’application et saisissez son code ici",
@@ -1140,7 +1231,12 @@ const messages = {
     kombifyUnavailable: "La connexion avec kombify n’est pas disponible pour ce service. Utilisez la clé d’accès du homelab.",
     approvals: "Approbations du propriétaire",
     approve: "Approuver",
-    approved: "Approuvé. La commande continue sur votre serveur.",
+    approved: "Approuvé. Votre serveur continue maintenant.",
+    approvedAgent: "Confirmé. Votre serveur établit maintenant la connexion avec votre assistant. Homelab indique si elle a réussi.",
+    notNow: "Pas maintenant",
+    declinedAgent: "Rien ne change pour l’instant et la question ne revient pas d’elle-même. Vous pouvez la poser à nouveau dans Homelab, dans les réglages de ce serveur, sous « Votre assistant ».",
+    declined: "Rien n’a été modifié. La demande est terminée.",
+    signInCancelled: "Vous avez annulé la connexion. Rien n’a été modifié.",
     approveFrom: "Cet appareil s’est connecté avec la seule clé d’accès. Il peut approuver à partir du",
     servedAway: "Les applications de votre homelab s’ouvrent maintenant aussi hors de chez vous, avec la même connexion, sur les appareils enregistrés à la maison. Les applications avec connexion que vous avez ajoutées vous-même suivent à leur prochaine mise à jour.",
     servedAwaySeen: "Compris",
@@ -1197,6 +1293,7 @@ const messages = {
     noNewDevices: "Ce serveur n’accepte pas encore de nouveaux appareils. La personne qui gère le homelab doit d’abord terminer sa configuration.",
     tooMany: "Trop de tentatives pour le moment. Attendez un peu et réessayez.",
     gone: "Cet élément n’existe plus ou son délai est écoulé. Actualisez le Hub.",
+    alreadyAnswered: "Une réponse a déjà été donnée sur l’un de vos appareils. C’est elle qui compte.",
     tryLater: "Votre homelab ne peut pas répondre pour le moment. Réessayez bientôt.",
   },
   es: {
@@ -1254,7 +1351,20 @@ const messages = {
     copied: "Copiada.",
     adminLoginShow: "Mostrar acceso de administrador",
     adminLogin: "Acceso de administrador",
-    adminLoginHelp: "Introdúcelo en la página de administración de tu bóveda. No lo compartas: abre los ajustes y las cuentas de la bóveda. Desaparece al recargar o salir de esta página.",
+    adminLoginHelp: "Introdúcelo en la página de administración de la aplicación. No lo compartas: abre sus ajustes y sus cuentas.",
+    passwordShow: "Mostrar contraseña",
+    appKeyShow: "Mostrar clave",
+    loginAccount: "Nombre de usuario",
+    loginPassword: "Contraseña",
+    loginKey: "Clave",
+    passwordHelp: "La instalación dio esta contraseña a tu cuenta. Si la cambiaste en la aplicación, vale la tuya.",
+    passwordPasskeyHelp: "Tú inicias sesión con tu clave de acceso. Esta contraseña es para programas y dispositivos que no pueden usarla. Si la cambiaste en la aplicación, vale la tuya.",
+    appKeyHelp: "Otros programas y dispositivos usan esta clave para acceder a la aplicación. Tú no inicias sesión con ella.",
+    loginGone: "Desaparece a los cinco minutos o al salir de esta página.",
+    firstAccount: "Crear tu cuenta",
+    firstAccountHelp: "Instala la extensión de esta aplicación en este navegador, en un ordenador. Abre la aplicación una vez e inicia sesión si lo pide. Luego abre tu enlace de un solo uso. La aplicación te hace administrador y te muestra un kit de recuperación: guárdalo bien, nadie puede reemplazarlo. El enlace permanece aquí cinco minutos o hasta que salgas de esta página. Después, pide uno nuevo aquí.",
+    firstAccountOpen: "Abrir tu enlace",
+    accountExists: "Esta aplicación ya tiene su primera cuenta. Ábrela e inicia sesión con ella.",
     adminLoginCopy: "Copiar",
     phoneApps: "Aplicaciones en el móvil y el ordenador",
     quickConnect: "Elige Quick Connect en la aplicación y escribe su código aquí",
@@ -1277,7 +1387,12 @@ const messages = {
     kombifyUnavailable: "El inicio de sesión con kombify no está disponible para este servicio. Usa la clave de acceso del homelab.",
     approvals: "Aprobaciones del propietario",
     approve: "Aprobar",
-    approved: "Aprobado. El comando continúa en tu servidor.",
+    approved: "Aprobado. Tu servidor continúa ahora.",
+    approvedAgent: "Confirmado. Tu servidor está creando ahora la conexión con tu asistente. Homelab muestra si ha funcionado.",
+    notNow: "Ahora no",
+    declinedAgent: "Por ahora no cambia nada y la pregunta no vuelve por sí sola. Puedes volver a hacerla en Homelab, en los ajustes de este servidor, en «Tu asistente».",
+    declined: "No se ha cambiado nada. La solicitud ha terminado.",
+    signInCancelled: "Has cancelado el inicio de sesión. No se ha cambiado nada.",
     approveFrom: "Este dispositivo se conectó solo con la clave de acceso. Puede aprobar a partir del",
     servedAway: "Las aplicaciones de tu homelab ahora también se abren fuera de casa, con el mismo inicio de sesión, en los dispositivos registrados en casa. Las aplicaciones con inicio de sesión que añadiste tú se abrirán con su próxima actualización.",
     servedAwaySeen: "Entendido",
@@ -1334,6 +1449,7 @@ const messages = {
     noNewDevices: "Este servidor aún no admite dispositivos nuevos. Quien administra el homelab debe terminar antes la configuración.",
     tooMany: "Hay demasiados intentos ahora mismo. Espera un momento e inténtalo de nuevo.",
     gone: "Esto ya no existe o su plazo ha terminado. Actualiza el Hub.",
+    alreadyAnswered: "Ya se respondió en uno de tus dispositivos. Esa respuesta es la que vale.",
     tryLater: "Tu homelab no puede responder ahora mismo. Inténtalo de nuevo en un momento.",
   },
   ar: {
@@ -1391,7 +1507,20 @@ const messages = {
     copied: "تم النسخ.",
     adminLoginShow: "إظهار دخول المدير",
     adminLogin: "دخول المدير",
-    adminLoginHelp: "أدخل هذا في صفحة إدارة الخزنة. احتفظ به لنفسك: فهو يفتح إعدادات الخزنة وحساباتها. يختفي عند إعادة تحميل هذه الصفحة أو مغادرتها.",
+    adminLoginHelp: "أدخل هذا في صفحة إدارة التطبيق. احتفظ به لنفسك: فهو يفتح إعدادات التطبيق وحساباته.",
+    passwordShow: "إظهار كلمة المرور",
+    appKeyShow: "إظهار المفتاح",
+    loginAccount: "اسم المستخدم",
+    loginPassword: "كلمة المرور",
+    loginKey: "المفتاح",
+    passwordHelp: "أعطى الإعداد حسابك كلمة المرور هذه. إذا غيّرتها في التطبيق، فكلمتك هي الصالحة.",
+    passwordPasskeyHelp: "تسجّل الدخول بمفتاح المرور. كلمة المرور هذه للبرامج والأجهزة التي لا يمكنها استخدام مفتاح المرور. إذا غيّرتها في التطبيق، فكلمتك هي الصالحة.",
+    appKeyHelp: "تستخدم البرامج والأجهزة الأخرى هذا المفتاح للوصول إلى التطبيق. أنت لا تسجّل الدخول به.",
+    loginGone: "يختفي بعد خمس دقائق أو عند مغادرة هذه الصفحة.",
+    firstAccount: "إنشاء حسابك",
+    firstAccountHelp: "ثبّت إضافة هذا التطبيق في هذا المتصفح على جهاز كمبيوتر. افتح التطبيق مرة واحدة وسجّل الدخول إذا طُلب منك ذلك. ثم افتح رابطك الذي يُستخدم مرة واحدة. يجعلك التطبيق مديرًا ويعرض لك حزمة استرداد: احفظها جيدًا، فلا أحد يستطيع استبدالها. يبقى الرابط هنا خمس دقائق أو حتى تغادر هذه الصفحة. بعد ذلك احصل على رابط جديد هنا.",
+    firstAccountOpen: "افتح رابطك",
+    accountExists: "لهذا التطبيق حسابه الأول بالفعل. افتح التطبيق وسجّل الدخول به.",
     adminLoginCopy: "نسخ",
     phoneApps: "تطبيقات الهاتف والكمبيوتر",
     quickConnect: "اختر Quick Connect في التطبيق وأدخل رمزه هنا",
@@ -1414,7 +1543,12 @@ const messages = {
     kombifyUnavailable: "تسجيل الدخول عبر kombify غير متاح لهذه الخدمة. استخدم مفتاح مرور homelab.",
     approvals: "موافقات المالك",
     approve: "موافقة",
-    approved: "تمت الموافقة. يتابع الأمر الآن على خادمك.",
+    approved: "تمت الموافقة. يتابع خادمك الآن.",
+    approvedAgent: "تم التأكيد. يُعدّ خادمك الآن الاتصال بمساعدك. يعرض Homelab ما إذا نجح ذلك.",
+    notNow: "ليس الآن",
+    declinedAgent: "لن يتغير شيء الآن، ولن يعود السؤال من تلقاء نفسه. يمكنك طلبه مجددًا في Homelab، في إعدادات هذا الخادم ضمن «مساعدك».",
+    declined: "لم يتغير شيء. انتهى الطلب.",
+    signInCancelled: "ألغيت تسجيل الدخول. لم يتغير شيء.",
     approveFrom: "اتصل هذا الجهاز بمفتاح المرور وحده. يمكنه الموافقة ابتداءً من",
     servedAway: "تفتح تطبيقات homelab الخاص بك الآن خارج المنزل أيضًا، بتسجيل الدخول نفسه وعلى الأجهزة المسجّلة في المنزل. أما التطبيقات ذات تسجيل الدخول التي أضفتها بنفسك فستفتح خارج المنزل مع تحديثها التالي.",
     servedAwaySeen: "حسنًا",
@@ -1471,6 +1605,7 @@ const messages = {
     noNewDevices: "لا يقبل هذا الخادم أجهزة جديدة بعد. على من يدير homelab إكمال الإعداد أولًا.",
     tooMany: "المحاولات كثيرة الآن. انتظر قليلًا ثم حاول مجددًا.",
     gone: "لم يعد هذا موجودًا أو انتهت مدته. حدّث Hub.",
+    alreadyAnswered: "تمت الإجابة عن هذا بالفعل على أحد أجهزتك. تلك الإجابة هي المعتمدة.",
     tryLater: "لا يستطيع homelab الرد الآن. حاول مجددًا بعد قليل.",
   },
   hi: {
@@ -1528,7 +1663,20 @@ const messages = {
     copied: "कॉपी हो गया।",
     adminLoginShow: "एडमिन लॉगिन दिखाएँ",
     adminLogin: "एडमिन लॉगिन",
-    adminLoginHelp: "इसे अपने वॉल्ट के एडमिन पेज पर डालें। इसे अपने तक रखें: इससे वॉल्ट की सेटिंग और खाते खुलते हैं। यह पेज दोबारा लोड करने या छोड़ने पर यह गायब हो जाता है।",
+    adminLoginHelp: "इसे ऐप के एडमिन पेज पर डालें। इसे अपने तक रखें: इससे ऐप की सेटिंग और खाते खुलते हैं।",
+    passwordShow: "पासवर्ड दिखाएँ",
+    appKeyShow: "कुंजी दिखाएँ",
+    loginAccount: "उपयोगकर्ता नाम",
+    loginPassword: "पासवर्ड",
+    loginKey: "कुंजी",
+    passwordHelp: "सेटअप ने आपके खाते को यह पासवर्ड दिया है। अगर आपने इसे ऐप में बदला है, तो आपका पासवर्ड मान्य है।",
+    passwordPasskeyHelp: "आप अपनी पासकी से साइन इन करते हैं। यह पासवर्ड उन प्रोग्रामों और डिवाइसों के लिए है जो पासकी इस्तेमाल नहीं कर सकते। अगर आपने इसे ऐप में बदला है, तो आपका पासवर्ड मान्य है।",
+    appKeyHelp: "दूसरे प्रोग्राम और डिवाइस इस कुंजी से ऐप तक पहुँचते हैं। आप खुद इससे साइन इन नहीं करते।",
+    loginGone: "यह पाँच मिनट बाद या यह पेज छोड़ने पर गायब हो जाता है।",
+    firstAccount: "अपना खाता बनाएँ",
+    firstAccountHelp: "कंप्यूटर पर इस ब्राउज़र में इस ऐप का एक्सटेंशन इंस्टॉल करें। ऐप को एक बार खोलें और पूछे जाने पर साइन इन करें। फिर अपना एक बार चलने वाला लिंक खोलें। ऐप आपको एडमिन बनाता है और एक रिकवरी किट दिखाता है: इसे संभालकर रखें, कोई इसे दोबारा नहीं दे सकता। लिंक यहाँ पाँच मिनट तक या आपके यह पेज छोड़ने तक रहता है। उसके बाद यहाँ से नया लें।",
+    firstAccountOpen: "अपना लिंक खोलें",
+    accountExists: "इस ऐप का पहला खाता पहले से है। ऐप खोलें और उसी से साइन इन करें।",
     adminLoginCopy: "कॉपी करें",
     phoneApps: "फ़ोन और कंप्यूटर के ऐप",
     quickConnect: "ऐप में Quick Connect चुनें और उसका कोड यहाँ डालें",
@@ -1551,7 +1699,12 @@ const messages = {
     kombifyUnavailable: "इस सेवा के लिए kombify साइन-इन उपलब्ध नहीं है। होमलैब की पासकी इस्तेमाल करें।",
     approvals: "मालिक की मंज़ूरी",
     approve: "मंज़ूर करें",
-    approved: "मंज़ूर हो गया। आपके सर्वर पर कमांड अब आगे बढ़ रही है।",
+    approved: "मंज़ूर हो गया। आपका सर्वर अब आगे बढ़ रहा है।",
+    approvedAgent: "पुष्टि हो गई। आपका सर्वर अब आपके असिस्टेंट से कनेक्शन बना रहा है। यह हुआ या नहीं, Homelab दिखाता है।",
+    notNow: "अभी नहीं",
+    declinedAgent: "फ़िलहाल कुछ नहीं बदलेगा और यह सवाल अपने आप दोबारा नहीं आएगा। इसे Homelab में इस सर्वर की सेटिंग में “आपका असिस्टेंट” के नीचे दोबारा पूछ सकते हैं।",
+    declined: "कुछ नहीं बदला गया। अनुरोध समाप्त हो गया।",
+    signInCancelled: "आपने साइन इन रद्द कर दिया। कुछ नहीं बदला गया।",
     approveFrom: "यह डिवाइस केवल पासकी से जुड़ा है। यह इस समय से मंज़ूरी दे सकता है:",
     servedAway: "आपके homelab के ऐप अब घर के बाहर भी खुलते हैं, उसी साइन-इन के साथ, घर पर पंजीकृत डिवाइसों पर। साइन-इन वाले जो ऐप आपने खुद जोड़े हैं, वे अपने अगले अपडेट के साथ बाहर भी खुलेंगे।",
     servedAwaySeen: "समझ गया",
@@ -1608,6 +1761,7 @@ const messages = {
     noNewDevices: "यह सर्वर अभी नए डिवाइस नहीं जोड़ता। होमलैब चलाने वाले को पहले सेटअप पूरा करना होगा।",
     tooMany: "अभी बहुत ज़्यादा कोशिशें हो रही हैं। थोड़ा रुककर फिर कोशिश करें।",
     gone: "यह अब मौजूद नहीं है या इसका समय खत्म हो गया है। Hub रीफ़्रेश करें।",
+    alreadyAnswered: "इसका जवाब आपके किसी डिवाइस पर पहले ही दिया जा चुका है। वही जवाब मान्य है।",
     tryLater: "आपका होमलैब अभी जवाब नहीं दे सकता। थोड़ी देर में फिर कोशिश करें।",
   },
   zh: {
@@ -1665,7 +1819,20 @@ const messages = {
     copied: "已复制。",
     adminLoginShow: "显示管理员登录信息",
     adminLogin: "管理员登录信息",
-    adminLoginHelp: "在保险库的管理页面输入此内容。请勿告诉他人：它可以打开保险库的设置和账户。重新加载或离开此页面后，它会消失。",
+    adminLoginHelp: "在应用的管理页面输入此内容。请勿告诉他人：它可以打开应用的设置和账户。",
+    passwordShow: "显示密码",
+    appKeyShow: "显示密钥",
+    loginAccount: "用户名",
+    loginPassword: "密码",
+    loginKey: "密钥",
+    passwordHelp: "安装时为你的账户设置了此密码。如果你在应用中更改过，以你的密码为准。",
+    passwordPasskeyHelp: "你使用通行密钥登录。此密码供无法使用通行密钥的程序和设备使用。如果你在应用中更改过，以你的密码为准。",
+    appKeyHelp: "其他程序和设备使用此密钥访问该应用。你自己不用它登录。",
+    loginGone: "五分钟后或离开此页面时，它会消失。",
+    firstAccount: "创建你的账户",
+    firstAccountHelp: "请在电脑上为此浏览器安装该应用的扩展程序。先打开一次该应用，如有提示请登录。然后打开你的一次性链接。应用会将你设为管理员，并显示一份恢复套件：请妥善保管，任何人都无法替你补发。链接会在这里保留五分钟，或直到你离开此页面。之后可在此处获取新的链接。",
+    firstAccountOpen: "打开你的链接",
+    accountExists: "此应用已有第一个账户。请打开应用并用它登录。",
     adminLoginCopy: "复制",
     phoneApps: "手机和电脑上的应用",
     quickConnect: "在应用中选择 Quick Connect，并在此输入其代码",
@@ -1688,7 +1855,12 @@ const messages = {
     kombifyUnavailable: "此服务不支持使用 kombify 登录。请使用 homelab 通行密钥。",
     approvals: "所有者批准",
     approve: "批准",
-    approved: "已批准。服务器上的命令现在继续执行。",
+    approved: "已批准。你的服务器现在继续执行。",
+    approvedAgent: "已确认。你的服务器正在建立与助手的连接。Homelab 会显示是否成功。",
+    notNow: "暂时不要",
+    declinedAgent: "目前不会有任何变化，这个问题也不会自动再次出现。你可以在 Homelab 中这台服务器的设置里，在“你的助手”下重新发起。",
+    declined: "没有任何更改。请求已结束。",
+    signInCancelled: "你取消了登录。没有任何更改。",
     approveFrom: "此设备仅通过通行密钥连接。从以下时间起可以批准：",
     servedAway: "您的 homelab 中的应用现在在外面也能打开，登录方式不变，适用于在家中注册的设备。您自己添加的需要登录的应用会在下次更新后同样可以在外打开。",
     servedAwaySeen: "知道了",
@@ -1745,6 +1917,7 @@ const messages = {
     noNewDevices: "此服务器尚不接受新设备。homelab 的管理者需要先完成设置。",
     tooMany: "当前尝试次数过多。请稍等片刻后重试。",
     gone: "此项已不存在或已超过期限。请刷新 Hub。",
+    alreadyAnswered: "你已在自己的某台设备上作出回答，以那次回答为准。",
     tryLater: "你的 homelab 目前无法响应。请稍后重试。",
   },
 };
@@ -2005,7 +2178,7 @@ const servicePages = { vault: '#/sso?identifier=00000000-01DC-01DC-01DC-00000000
 function showApps(apps) {
   const entries = (Array.isArray(apps) ? apps : [])
     .filter(app => typeof app.service === 'string' && typeof app.path === 'string' && app.path.startsWith('/') && serviceOrigin(app.host))
-    .map(app => ({ ...app, name: appName(app.service) }))
+    .map(app => ({ ...app, title: app.name, name: appName(app.service) }))
     .sort((a, b) => a.name.localeCompare(b.name, homeApps.lang));
   homeApps.hidden = entries.length === 0;
   homeApps.querySelector('ul').replaceChildren(...entries.map(app => {
@@ -2019,6 +2192,12 @@ function showApps(apps) {
     const name = document.createElement('strong');
     name.textContent = app.name;
     tile.append(appIcon(app.service), name);
+    // A person looks for the application, not only for its area.
+    if (typeof app.title === 'string' && app.title && app.title !== app.name) {
+      const title = document.createElement('span');
+      title.append(own(app.title));
+      tile.append(title);
+    }
     // What another server of the home reports always shows where it is, so it
     // cannot pass for an application of the home server.
     if (app.joined === true) {
@@ -2049,16 +2228,19 @@ function showApps(apps) {
       phone.addEventListener('click', () => requestPhoneApp({ host: app.host, service: app.service, phoneApp: app.phoneApp, phoneHost: app.phoneHost === true }).catch(fail));
       row.append(phone);
     }
-    if (app.adminLogin === 'show' || app.adminLogin === 'wait') {
-      const admin = document.createElement('button');
-      admin.type = 'button';
-      admin.textContent = copy.adminLoginShow;
-      admin.addEventListener('click', () => {
+    for (const login of Array.isArray(app.logins) ? app.logins : []) {
+      if (![login.service, login.workload, login.slot].every(value => typeof value === 'string')) continue;
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.textContent = appLoginLabel(login);
+      show.setAttribute('aria-label', show.textContent + ' · ' + app.name);
+      show.addEventListener('click', () => {
         // A new device is refused, so nobody uses the passkey for nothing.
-        if (app.adminLogin === 'wait') return status(copy.undoWindow);
-        return requestVaultAdminLogin().catch(fail);
+        if (app.loginsWait === true) return status(copy.undoWindow);
+        const { service, workload, slot, use, passkey } = login;
+        return requestAppLogin({ service, workload, slot, use, passkey: passkey === true, name: app.title || app.name }).catch(fail);
       });
-      row.append(admin);
+      row.append(show);
     }
     return row;
   }));
@@ -2366,7 +2548,7 @@ async function showApprovals(view) {
       $('#approvals-section').hidden = !requests.length;
       $('#approvals').replaceChildren(...requests.map((request) => item(
         [approvalText(request) + (from ? ' ' + copy.approveFrom + ' ' + new Date(from).toLocaleString() : '')],
-        from ? [] : [[copy.approve, () => approve(request)]],
+        from ? [] : [[copy.approve, () => approve(request)], [copy.notNow, () => decline(request)]],
       )));
     }
     const ends = requests.map((request) => Date.parse(request.expiresAt) - homeNow()).filter(Number.isFinite);

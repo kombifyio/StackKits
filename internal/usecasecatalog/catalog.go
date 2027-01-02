@@ -289,6 +289,20 @@ type AuthoringAlternative struct {
 	Name                      string               `json:"name"`
 	Modules                   []AuthoringModule    `json:"modules"`
 	ProvidesRuntimeAdapterRef string               `json:"providesRuntimeAdapterRef,omitempty"`
+	SignIn                    *AlternativeSignIn   `json:"signIn,omitempty"`
+}
+
+// AlternativeSignIn is how a person gets into the application, as its module
+// declares it (#AppModuleV3). Without any of it the application has no account
+// of its own and the home's own sign-in in front of it is all a person meets.
+type AlternativeSignIn struct {
+	// Passkey: the home sign-in opens the application.
+	Passkey bool `json:"passkey,omitempty"`
+	// Hub lists what the Owner reads in the Hub: "sign-in" a password, "client" a
+	// key for other programs, "administration" the administration login.
+	Hub []string `json:"hub,omitempty"`
+	// OwnAccount is #AppModuleV3.ownAccount.
+	OwnAccount string `json:"ownAccount,omitempty"`
 }
 
 type AuthoringWorkload struct {

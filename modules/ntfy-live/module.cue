@@ -122,7 +122,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		provided: []
 	}
 	catalog: {
-		displayName:      "ntfy live notifications"
+		displayName:      "ntfy"
 		bundleKind:       "NtfyLiveWorkloadBundle"
 		routeProtocols:   ["https"]
 		routeAuthRequired: true

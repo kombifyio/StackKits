@@ -77,6 +77,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-redroid-runtime"
 	workloadRef:    "dev-test-devices"
 	alternativeRef: "redroid"
+	catalog: displayName: "Redroid (Android)"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "redroid"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

@@ -131,7 +131,10 @@
   },
   "secrets": {
     "admin-token": {
-      "purpose": "Custody secret slot admin-token for vaultwarden"
+      "purpose": "Custody secret slot admin-token for vaultwarden",
+      "person": {
+        "use": "administration"
+      }
     }
   },
   "configFiles": [],

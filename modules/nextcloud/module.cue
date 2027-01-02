@@ -350,7 +350,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for nextcloud"
-		"owner-password": purpose:    "Custody secret slot owner-password for nextcloud"
+		"owner-password": {purpose: "Custody secret slot owner-password for nextcloud", person: {use: "sign-in", account: "owner"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"

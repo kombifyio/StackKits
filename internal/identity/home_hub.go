@@ -232,7 +232,7 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts, options.AppAddressHosts)
 	registerHomeAppHostRoutes(mux, root, options.AppHostServices)
 	registerHomeStepUpRequestRoutes(mux, root)
-	registerHomeVaultAdminLoginRoute(mux, root, options.Signer)
+	registerHomeAppLoginRoute(mux, root, options.Signer)
 }
 
 func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, error) {

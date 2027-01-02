@@ -36,7 +36,11 @@
   },
   "secrets": {
     "owner-password": {
-      "purpose": "Password of the owner sign-in"
+      "purpose": "Password of the owner sign-in",
+      "person": {
+        "use": "sign-in",
+        "account": "owner"
+      }
     }
   },
   "configFiles": [],

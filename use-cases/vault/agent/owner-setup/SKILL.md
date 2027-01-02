@@ -12,7 +12,7 @@ Vault has two executable alternatives of the same `vault` workload.
 | Installed alternative | How the owner gets in | What StackKits does |
 | --- | --- | --- |
 | **Vaultwarden** (default) | The owner finishes the encrypted personal account in the Web Vault and uses official Bitwarden clients. | Prepares the invitation with `stackkit setup vault` and reads back only bounded user fields. |
-| **Passbolt CE** | The owner creates the first administrator with Passbolt's own `register_user` step and completes registration in the Passbolt browser extension, which creates the OpenPGP key locally. | Nothing. The workload declares manual setup with no action, and StackKits holds no Passbolt credential. |
+| **Passbolt CE** | The owner chooses **Create your account** at the vault in the Homelab Hub and completes registration in the Passbolt browser extension, which creates the OpenPGP key locally. | Has Passbolt make the owner's administrator account and shows its one-time link in the Hub after a passkey. StackKits keeps no Passbolt credential. |
 
 Read the applied Plan or `stackkit status` first. Follow **only** the section for
 the installed alternative. Do not run `stackkit setup vault`, the Vaultwarden
@@ -24,9 +24,16 @@ their own OpenPGP keys and passphrases.
 
 ## Passbolt CE first administrator
 
-Passbolt's onboarding is the operator's own step on the host. StackKits does not
-run it, script it, store any Passbolt account credential, or verify Passbolt
-logins. Never invent a StackKits command that creates, resets, or reads back a
+Send the owner to the Hub first: on a computer, in a browser with the official
+**Passbolt browser extension**, open Passbolt once and sign in to the homelab if it
+asks, then choose **Create your
+account**, confirm with the passkey and open the link. The link works once; the
+Hub makes a new one until the owner has opened it, and only the newest one works.
+Afterwards, or when Passbolt ever had another user, there is no button; a
+container from before this way gets it with the next Apply. Continue with step 4 below.
+
+The steps on the host are for a home whose Hub cannot be opened. StackKits stores no
+Passbolt account credential and verifies no Passbolt login. Never invent a StackKits command that creates, resets, or reads back a
 Passbolt account, never put a Passbolt passphrase, private key, Recovery Kit, or
 activation or recovery link in a StackKits file, CLI or MCP argument, log, or chat
 message, and never claim a Passbolt login succeeded when only the container is
@@ -63,7 +70,7 @@ with `docker.io/library/mariadb:11.8.9`.
    `stackkit status`, and verify the Passbolt container is healthy (for example,
    locate the running container on the host with
    `docker ps --filter label=com.docker.compose.service=passbolt`).
-2. **Operator runs `register_user` directly on the host** (an agent must not run
+2. **Without the Hub, the operator runs `register_user` on the host** (an agent must not run
    this with real user data or capture its output).
 
    ```sh

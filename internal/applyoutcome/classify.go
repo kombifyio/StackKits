@@ -86,10 +86,18 @@ var matchers = []matcher{
 		"requested access to the resource is denied",
 		"authentication required",
 	}},
+	{class: ClassImagePullDenied, requires: []string{"failed to resolve reference"}, markers: []string{
+		"unauthorized",
+		"forbidden",
+		"denied",
+	}},
 	{class: ClassImageNotFound, markers: []string{
 		"manifest unknown",
 		"repository does not exist",
 		"not found: manifest",
+	}},
+	{class: ClassImageNotFound, requires: []string{"failed to resolve reference", "not found"}, markers: []string{
+		"failed to resolve reference",
 	}},
 	{class: ClassRegistryUnreachable, markers: []string{
 		"tls handshake timeout",
@@ -197,6 +205,25 @@ func AuthorityRetryAfter(text string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return parsed.UTC(), true
+}
+
+// imageRefPattern extracts the container image reference from containerd,
+// Docker, or Compose pull errors so failures name the missing or denied image.
+var imageRefPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)failed to resolve reference\s+"([^"\s]+)"`),
+	regexp.MustCompile(`(?i)manifest for ([^\s:]+(?::[^\s@]+)?(?:@sha256:[0-9a-f]+)?) not found`),
+	regexp.MustCompile(`(?i)pull access denied for ([^\s,]+)`),
+}
+
+// MissingImageRef returns the first container image reference named in a pull
+// error, or empty when none is present.
+func MissingImageRef(text string) string {
+	for _, pattern := range imageRefPatterns {
+		if match := pattern.FindStringSubmatch(text); len(match) >= 2 {
+			return strings.TrimRight(match[1], ".,:;)")
+		}
+	}
+	return ""
 }
 
 // Recognized reports whether Classify produced a closed class for this text.

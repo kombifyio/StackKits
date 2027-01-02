@@ -105,6 +105,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-zigbee2mqtt-runtime"
 	workloadRef:    "smart-home-zigbee"
 	alternativeRef: "zigbee2mqtt"
+	catalog: displayName: "Zigbee2MQTT"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "zigbee2mqtt"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}

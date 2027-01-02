@@ -3,8 +3,34 @@
   "moduleRef": "stackkits-roundcube-runtime",
   "workloadRef": "mail",
   "alternativeRef": "roundcube",
-  "release": "1.7.7-apache",
-  "entryComponent": "roundcube",
+  "capabilities": {
+    "required": [
+      "runtime-paas",
+      "service-catalog",
+      "storage-data-policy",
+      "backup-core"
+    ],
+    "provided": [],
+    "conflicts": [],
+    "requiresWorkloads": []
+  },
+  "catalog": {
+    "displayName": "Roundcube",
+    "bundleKind": "RoundcubeWorkloadBundle",
+    "unitRef": "roundcube",
+    "templateRef": "builtin://workloads/roundcube/bundle/v1.json",
+    "templateVersion": "1.0.0",
+    "routeProtocols": [
+      "https"
+    ],
+    "dataBinding": "workload",
+    "dataClasses": [
+      "personal"
+    ],
+    "routeRequired": true,
+    "allowAnyResources": true,
+    "omitDescriptorComponents": true
+  },
   "delivery": {
     "contract": "opentofu-stage1",
     "managedBy": "opentofu-stage1",
@@ -12,12 +38,28 @@
     "noWait": false,
     "adoptNoRecreate": false
   },
+  "entryComponent": "roundcube",
   "lifecycle": {
     "minFunctionalLevel": "clean",
     "requiredSafetyInit": [],
     "setupMode": "on-demand",
     "setupActionRefs": [
       "roundcube-mailbox-login"
+    ]
+  },
+  "ownAccount": "mailbox",
+  "release": "1.7.7-apache",
+  "route": {
+    "serviceRef": "mail",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "roundcube-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
     ]
   },
   "settings": [
@@ -69,47 +111,6 @@
       "unit": "MB"
     }
   ],
-  "capabilities": {
-    "required": [
-      "runtime-paas",
-      "service-catalog",
-      "storage-data-policy",
-      "backup-core"
-    ],
-    "provided": [],
-    "conflicts": [],
-    "requiresWorkloads": []
-  },
-  "catalog": {
-    "displayName": "Roundcube",
-    "bundleKind": "RoundcubeWorkloadBundle",
-    "unitRef": "roundcube",
-    "templateRef": "builtin://workloads/roundcube/bundle/v1.json",
-    "templateVersion": "1.0.0",
-    "routeProtocols": [
-      "https"
-    ],
-    "dataBinding": "workload",
-    "dataClasses": [
-      "personal"
-    ],
-    "routeRequired": true,
-    "allowAnyResources": true,
-    "omitDescriptorComponents": true
-  },
-  "route": {
-    "serviceRef": "mail",
-    "targetPort": 80,
-    "upstreamProtocol": "http",
-    "ingressAuth": "native",
-    "healthRef": "roundcube-http",
-    "requiredPrivilege": "user",
-    "allowedExposures": [
-      "local",
-      "remote-private",
-      "public"
-    ]
-  },
   "secrets": {
     "session-key": {
       "purpose": "Custody secret slot session-key for roundcube"

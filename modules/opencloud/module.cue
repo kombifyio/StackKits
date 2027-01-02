@@ -229,7 +229,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for opencloud"
+		"owner-password": {purpose: "Custody secret slot owner-password for opencloud", person: {use: "sign-in", account: "admin"}}
 	}
 	backup: {
 		hookRef:  "hook/quiesce-stop"

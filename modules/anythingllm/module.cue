@@ -130,6 +130,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-anythingllm-runtime"
 	workloadRef:    "ai"
 	alternativeRef: "anythingllm"
+	catalog: displayName: "AnythingLLM"
 	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "anythingllm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
@@ -148,7 +149,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for anythingllm"
+		"owner-password": {purpose: "Custody secret slot owner-password for anythingllm", person: {use: "sign-in"}}
 		"session-key": purpose: "Custody secret slot session-key for anythingllm"
 	}
 	backup: {

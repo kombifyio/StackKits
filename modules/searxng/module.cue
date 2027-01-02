@@ -102,7 +102,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		}]
 	}
 	catalog: {
-		displayName:      "Searxng"
+		displayName:      "SearXNG"
 		bundleKind:       "SearxngWorkloadBundle"
 		routeProtocols:   ["https"]
 		dataBinding:      "none"
